@@ -1,0 +1,50 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from report_mail import display_name, session_text  # noqa: E402
+
+
+class DisplayNameTest(unittest.TestCase):
+    def test_names(self):
+        rep = {"file": "ZOOM0001_Tr1.WAV", "content": "speech", "source_type": "studio"}
+        self.assertEqual(display_name(rep, {"name": "Person A"}, lang="en"), "Person A, voice track, studio, mic 1")
+        self.assertEqual(display_name(rep, lang="de"), "Sprecherspur, Studio, Mic 1")
+        self.assertEqual(display_name({"file": "ZOOM0001_TrLR.WAV", "content": "ambience", "source_type": "field_recorder"},
+                                      lang="en"), "ambience, field recorder")
+
+    def test_mail_shows_display_names(self):
+        g = {"kind": "multitrack_interview", "id": "s1"}
+        reps = [{"file": f"ZOOM0001_Tr{i}.WAV", "content": "speech", "session": g, "duration_s": 60.0,
+                 "display_name": f"Person {c}, voice track, studio, mic {i}"} for i, c in ((1, "A"), (2, "B"))]
+        text = session_text(reps, {"episode_dir": "X"}, ["", ""], lang="en")
+        self.assertIn("(“Person A, voice track, studio, mic 1”, “Person B, voice track, studio, mic 2”)", text)
+        self.assertNotIn("ZOOM0001", text)
+
+
+class LinkTest(unittest.TestCase):
+    def test_link_points_to_original_without_copy(self):
+        try:
+            from check_new_recordings import link_original
+        except ImportError:
+            self.skipTest("Google client libraries not installed")
+        with tempfile.TemporaryDirectory() as d:
+            original = Path(d, "src", "ZOOM0001_Tr1.WAV")
+            original.parent.mkdir()
+            original.write_bytes(b"audio")
+            folder = Path(d, "episode")
+            link = link_original(folder, original, "Person A, voice track, studio, mic 1")
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), original.resolve())
+            self.assertEqual(link_original(folder, original, "Person A, voice track, studio, mic 1"), link)  # idempotent
+            other = Path(d, "src", "ZOOM0002_Tr1.WAV")
+            other.write_bytes(b"audio")
+            self.assertNotEqual(link_original(folder, other, "Person A, voice track, studio, mic 1"), link)  # no clash
+            (folder / "real.WAV").write_bytes(b"keep")
+            self.assertEqual(link_original(folder, other, "real").name, "real (ZOOM0002_Tr1).WAV")  # never overwrites
+
+
+if __name__ == "__main__":
+    unittest.main()
