@@ -220,3 +220,94 @@ class QualityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+A, B, C = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]  # stand-ins for voice fingerprints
+
+
+class VoiceTest(unittest.TestCase):
+    def track(self, name, *vecs, first=True):
+        # each track loud while its own speaker talks, 30 dB lower otherwise: no level bleed
+        lv = [(i * 0.5, -20.0 if (i < 10) == first else -50.0) for i in range(20)]
+        return {"file": name, "content": "speech", "_levels": lv,
+                "_voices": [{"seconds": 60.0 / (i + 1), "vec": v} for i, v in enumerate(vecs)]}
+
+    def test_names_from_voice_not_order(self):
+        people = [{"name": "Host A", "role": "host"}, {"name": "Guest B", "role": "guest"}]
+        library = {"Host A": {"vec": A, "n": 3}}
+        # Host A sits on Tr2: plan order would get it wrong, the voice gets it right; Guest B is the one left
+        names = detection.name_tracks([self.track("Tr1", B), self.track("Tr2", A)], people, library)
+        self.assertEqual(names["Tr2"], {"name": "Host A", "role": "host", "by": "voice"})
+        self.assertEqual(names["Tr1"]["by"], "deduced")
+        self.assertEqual(detection.name_tracks([self.track("Tr1", B), self.track("Tr2", A)], people)["Tr1"]["by"], "plan")
+
+    def test_learn_and_who(self):
+        library = {}
+        detection.learn(library, "Host A", A)
+        detection.learn(library, "Host A", [0.8, 0.6, 0.0])
+        self.assertEqual(library["Host A"]["n"], 2)
+        self.assertEqual(detection.who([0.9, 0.1, 0.0], library), "Host A")
+        self.assertIsNone(detection.who(C, library))
+        rep = self.track("ZOOM0001.WAV", A, C)
+        rep["speakers"] = detection.speakers(rep, library)
+        self.assertEqual(rep["speakers"], [{"name": "Host A", "share": 0.67}, {"name": None, "share": 0.33}])
+        text = mail_text(dict(rep, content="speech"), {"episode_dir": "X"}, "", lang="en")
+        self.assertIn("Voices: Host A 67%, voice 2 33%.", text)
+
+    def test_bleed_per_speaker(self):
+        # Tr2 also carries Tr1's voice; Tr1 carries a voice nobody else has
+        mt = detection.multitrack_check([self.track("Tr1", A, C), self.track("Tr2", B, A, first=False)])
+        self.assertEqual(mt["bleed"], [
+            {"code": "second_voice", "source": "Tr1", "tracks": [], "seconds": 30.0},
+            {"code": "voice_bleed", "source": "Tr1", "tracks": ["Tr2"], "seconds": 30.0}])
+
+    def test_double_ender_aligned(self):
+        reps = [{"file": "riverside.wav", "source_type": "remote", "recorded_at": "2026-11-03T10:00:00",
+                 "duration_s": 1800, "_path": "/r.wav"},
+                {"file": "guest_local.wav", "source_type": "voice_memo", "recorded_at": "2026-11-03T09:59:00",
+                 "duration_s": 1790, "_path": "/l.wav"}]
+        orig = detection.align
+        detection.align = lambda a, b: {"offset_s": 3.21, "match": 0.8, "drift_ms_per_h": 72}
+        try:
+            detection.link_double_enders(reps)
+        finally:
+            detection.align = orig
+        self.assertEqual(reps[0]["tips"], [{"code": "double_ender", "file": "guest_local.wav", "offset_s": 3.21,
+                                            "drift_ms_per_h": 72}])
+        text = mail_text(dict(reps[0], content="speech"), {"episode_dir": "X"}, "", lang="en")
+        self.assertIn("guest_local.wav lines up with it: place it 3.21 s in, clocks drift 72 ms per hour", text)
+
+
+@unittest.skipUnless((Path.home() / ".cache/avmapper/wespeaker_resnet34.onnx").exists() and shutil.which("ffmpeg"),
+                     "voice model or ffmpeg missing (runs in .venv-analysis)")
+class VoiceModelTest(unittest.TestCase):
+    """Self-check of the real model on synthetic speech: two voices told apart, offset and drift found."""
+
+    def test_voices_and_align(self):
+        try:
+            import librosa
+            import numpy as np
+            import soundfile as sf
+            import analyse_audio as aa
+        except ImportError:
+            self.skipTest("analysis libraries missing")
+        if not shutil.which("espeak-ng"):
+            self.skipTest("espeak-ng missing")
+        voices = ["en-us+m3", "en-us+f4"]
+        tmp = Path(tempfile.mkdtemp())
+        clips = []
+        for i, v in enumerate(voices * 3):
+            p = tmp / f"{i}.wav"
+            subprocess.run(["espeak-ng", "-v", v, "-w", str(p), "This is sentence number %d, spoken slowly and clearly "
+                            "for the voice fingerprint check of the nightly run." % i], check=True)
+            clips.append(librosa.load(str(p), sr=16000)[0])
+        talk = np.concatenate([np.concatenate([c, np.zeros(8000, "float32")]) for c in clips])
+        sf.write(tmp / "talk.wav", talk, 16000)
+        found = aa.voices(str(tmp / "talk.wav"), None)
+        self.assertEqual(len(found), 2)
+        drift = 1 + 100e-6
+        remote = np.interp(np.arange(0, len(talk) * drift) / drift, np.arange(len(talk)), talk).astype("float32")
+        sf.write(tmp / "remote.wav", np.concatenate([np.zeros(32000, "float32"), remote]), 16000)
+        a = aa.align(str(tmp / "remote.wav"), str(tmp / "talk.wav"), chunk_s=5)
+        self.assertAlmostEqual(a["offset_s"], 2.0, delta=0.02)
+        self.assertGreater(a["match"], 0.5)

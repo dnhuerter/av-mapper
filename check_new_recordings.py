@@ -15,7 +15,8 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from detection import describe, group_sessions, link_double_enders, multitrack_check, script_fidelity, tokenize_name
+from detection import (describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
+                       speakers, tokenize_name)
 from project_docs import build_index, match_plan, plan_check, read_text
 from report_mail import session_text, subject
 
@@ -816,17 +817,29 @@ def main() -> None:
     save_seen_state(state)
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    # Known voices (name → fingerprint): private, local only, gitignored
+    voices_file = BASE_DIR / ".cache" / "voices.json"
+    library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
+    for p in processed:
+        p["report"]["speakers"] = speakers(p["report"], library)
     link_double_enders([p["report"] for p in processed])
     sessions = group_sessions([p["report"] for p in processed])
     plan = project.get("plan") or []
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
-        check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan))
+        check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan), library)
+        for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
+            n = (check.get("names") or {}).get(p["report"]["file"])
+            if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):
+                learn(library, n["name"], p["report"]["_voices"][0]["vec"])
         mt = multitrack_check([p["report"] for p in members])
         g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
             p["report"]["session"], p["plan"] = g, check
             p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None
+    if library:
+        voices_file.parent.mkdir(parents=True, exist_ok=True)
+        voices_file.write_text(json.dumps(library), encoding="utf-8")
 
     if processed:
         names = ", ".join(p["file"].get("name", "") for p in processed)
