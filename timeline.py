@@ -108,29 +108,34 @@ PAGE = r"""<!DOCTYPE html>
 --mute:light-dark(#6b675e,#a29d92);--rule:light-dark(#e3dfd4,#38362f);--grid:light-dark(#14141312,#efece412);
 --interview:#d9503f;--studio:#6f9bd6;--ambience:#5f8f5a;--memo:#d89aa8;--field:#3f6b5c;--other:var(--mute)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Helvetica Neue",sans-serif}
-main{max-width:1240px;margin:0 auto;padding:48px 24px 72px}
-h1{font:400 clamp(30px,4vw,44px)/1.15 ui-serif,Georgia,"Times New Roman",serif;margin:0 0 8px;letter-spacing:-.01em}
+main{max-width:1240px;margin:0 auto;padding:72px 32px 96px}
+h1{font:400 clamp(32px,4.4vw,56px)/1.12 ui-serif,Georgia,"Times New Roman",serif;margin:0 0 56px;letter-spacing:-.015em;max-width:30ch}
+h1 b{font:600 1em/1 ui-sans-serif,system-ui,-apple-system,"Helvetica Neue",sans-serif;letter-spacing:-.02em}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px 48px;margin:48px 0 24px}
+.cols h2{font-size:20px;font-weight:600;margin:0 0 8px}.cols p{margin:0;color:var(--mute)}
 .mute{color:var(--mute)}.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--mute);font-size:14px}
 input{width:100%;font:inherit;padding:10px 18px;border-radius:999px;border:1px solid var(--rule);background:var(--card);color:var(--ink);margin:24px 0 18px}
 .keys{display:flex;flex-wrap:wrap;gap:18px;margin:0 0 12px;font-size:14px;color:var(--mute)}
-.wrap{border-radius:6px;overflow-x:auto;background:var(--card) repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 16px),
-repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 16px)}
+.wrap{border-radius:6px;padding:12px 8px;overflow-x:auto;background:repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 16px),
+repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 16px),var(--card)}
 svg text{fill:var(--mute);font:12px ui-monospace,"SF Mono",Menlo,monospace}
-ul{list-style:none;padding:0;margin:28px 0 0}li{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--rule);padding:14px 0}
+ul{list-style:none;padding:0;margin:40px 0 0}li{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--rule);padding:14px 0}
 li b{font-weight:600}a{color:var(--ink);text-decoration-color:var(--rule);text-underline-offset:3px}a:hover{text-decoration-color:var(--ink)}
 mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 </style></head><body><main>
-<p class="mono">avmapper · archive</p><h1 id="head"></h1><p class="mute">Generated /*STAMP*/. Display names only; a click opens the untouched original.</p>
+<p class="mono">avmapper · archive · /*STAMP*/</p><h1 id="head"></h1>
 <div class="keys">${KEYS}</div>
 <input id="q" type="search" placeholder="Search names, scripts and transcripts" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
+<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track. Above the line it was recorded indoors, below it outdoors. Faint strands scored low on quality.</p></div>
+<div><h2>Search and open</h2><p>The search covers display names, scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
 <ul id="list"></ul>
 </main><script>{
 const S=/*DATA*/[];
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fileUrl=p=>'file://'+encodeURI(p).replace(/#/g,'%23').replace(/\?/g,'%3F');
 const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
-$('head').textContent=`${S.length} sessions, ${hours.toFixed(1)} h, ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks`;
+$('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
 const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
 const hit=(s,w)=>w.every(x=>s.tracks.some(t=>(t.name+' '+(t.script||'')+' '+t.text).toLowerCase().includes(x)));
 function draw(w){
