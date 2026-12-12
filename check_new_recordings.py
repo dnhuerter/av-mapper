@@ -7,7 +7,7 @@ import re
 import shutil
 import smtplib
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -16,8 +16,8 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 from detection import describe, group_sessions, link_double_enders, multitrack_check, script_fidelity, tokenize_name
-from project_docs import build_index, match_plan, plan_check, read_text
-from report_mail import display_name, session_text, subject
+from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text
+from report_mail import display_name, missed_text, session_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -585,7 +585,12 @@ def load_project_index(service) -> dict:
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
     docs: list[tuple[str, str]] = []
     exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
-    for f in list_files(service, PROJECT_FOLDER_ID):
+    files, folders = [], [PROJECT_FOLDER_ID] if PROJECT_FOLDER_ID else []
+    while folders:  # whole tree: plans often sit in subfolders (editorial, production, ...)
+        for f in list_files(service, folders.pop()):
+            is_folder = f.get("mimeType") == "application/vnd.google-apps.folder"
+            (folders if is_folder else files).append(f["id"] if is_folder else f)
+    for f in files:
         name, mime = f.get("name", ""), f.get("mimeType") or ""
         try:
             if mime in exports:
@@ -760,6 +765,18 @@ def main() -> None:
                 continue
             audio_items.append(f)
 
+    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    plan = project.get("plan") or []
+    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
+    # Heads-up once per planned appointment that has no recording (also on days without new files)
+    alerted = set(state.get("missed_alerted", []))
+    missed = [e for e in missed_recordings(plan, [a["recorded_at"] for a in archive.values() if a.get("recorded_at")],
+                                           [f["createdTime"] for f in audio_items if f.get("createdTime")], date.today())
+              if f"{e['date']} {e.get('time')}" not in alerted]
+    if missed and send_email(*missed_text(missed)):
+        state["missed_alerted"] = sorted(alerted | {f"{e['date']} {e.get('time')}" for e in missed})
+        save_seen_state(state)
+
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
         print("No new audio recordings found.")
@@ -816,10 +833,8 @@ def main() -> None:
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
 
-    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     link_double_enders([p["report"] for p in processed])
     sessions = group_sessions([p["report"] for p in processed])
-    plan = project.get("plan") or []
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan))
@@ -830,7 +845,6 @@ def main() -> None:
             p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None
 
     # Index, not copies: every track gets a display name that points to the untouched original
-    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     for p in processed:
         rep, ws, original = p["report"], p["workspace"], p["original"]
         rep["display_name"] = display_name(rep, ((p.get("plan") or {}).get("names") or {}).get(rep["file"]))
