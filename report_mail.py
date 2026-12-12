@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import date
 
 from detection import _track_base
@@ -40,6 +41,9 @@ TEXT = {
         "update_nodate": "New files have landed.",
         "interview_files": "The {device} files belong to an interview: {n} voice tracks are there ({tracks})",
         "planned_interview": "The {device} files belong to the planned interview{place}: {tracks} {are} there",
+        "dn": {"content": {"speech": "voice track", "ambience": "ambience"}, "other": "recording",
+               "source": {"studio": "studio", "field_recorder": "field recorder", "voice_memo": "voice memo",
+                          "messenger": "messenger", "remote": "remote"}, "mic": "mic {n}"},
         "track_of": "{name}'s track ({track})", "are": ["is", "are"], "at": " at {place}",
         "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
@@ -97,6 +101,9 @@ TEXT = {
         "update_nodate": "Neue Files sind gelandet.",
         "interview_files": "Die {device}-Dateien gehören zu einem Interview: {n} Sprecherspuren sind da ({tracks})",
         "planned_interview": "Die {device}-Dateien gehören zum geplanten Interview{place}: {tracks} {are} da",
+        "dn": {"content": {"speech": "Sprecherspur", "ambience": "Atmo"}, "other": "Aufnahme",
+               "source": {"studio": "Studio", "field_recorder": "Feldrekorder", "voice_memo": "Sprachmemo",
+                          "messenger": "Messenger", "remote": "Remote"}, "mic": "Mic {n}"},
         "track_of": "die Spur von {name} ({track})", "are": ["ist", "sind"], "at": " in {place}",
         "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
@@ -131,6 +138,16 @@ def _fmt(template: str, item: dict) -> str:
     return template.format(**{k: ", ".join(v) if isinstance(v, list) else v for k, v in item.items() if k != "code"})
 
 
+def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str:
+    """Readable track name for index, mail and folders, e.g. "Person A, voice track, studio, mic 1".
+    The original file keeps its name and place; this name only points to it."""
+    t = TEXT[lang]["dn"]
+    mic = re.fullmatch(r"(?:tr|mic|ch)(\d+)", _track(rep["file"]).lower())
+    parts = [(person or {}).get("name"), t["content"].get(rep.get("content"), t["other"]),
+             t["source"].get(rep.get("source_type")), t["mic"].format(n=int(mic.group(1))) if mic else None]
+    return ", ".join(p for p in parts if p)
+
+
 def subject(files: list[str], lang: str = LANG) -> str:
     t = TEXT[lang]
     return t["subject_one"].format(file=files[0]) if len(files) == 1 else t["subject_many"].format(n=len(files))
@@ -152,10 +169,11 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
 
     g = rep.get("session") or {}
     if g.get("kind") and g["kind"] != "single":
-        others = ", ".join(f for f in g["files"] if f != rep.get("file"))
+        shown = g.get("display_names") or {}
+        others = ", ".join(shown.get(f, f) for f in g["files"] if f != rep.get("file"))
         kind = t["interview"] if g["kind"] == "multitrack_interview" else t["multitrack"]
         out.append(t["session"].format(kind=kind, others=others) +
-                   (t["session_ambience"].format(files=", ".join(g["ambience"])) if g.get("ambience") else "."))
+                   (t["session_ambience"].format(files=", ".join(shown.get(f, f) for f in g["ambience"])) if g.get("ambience") else "."))
 
     q, r = rep.get("quality"), rep.get("room")
     if q:
@@ -183,7 +201,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         why = t["tie"].format(names=", ".join(reason["names"])) if reason.get("code") == "tie" else t["no_match"]
         out.append(f"{t['no_script']}: {why}.")
 
-    lines = [t["new"].format(file=rep.get("file")), "", " ".join(x for x in out if x), ""]
+    lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", " ".join(x for x in out if x), ""]
     if rep.get("tips"):
         lines += [t["tip"] + "; ".join(_fmt(t["tips"][x["code"]], x) for x in rep["tips"]) + ".", ""]
     if link:
@@ -209,6 +227,8 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     plan = project_docs.plan_check() result: names per track and what is missing."""
     t, plan = TEXT[lang], plan or {}
     g = reps[0].get("session") or {}
+    shown = {r["file"]: r["display_name"] for r in reps if r.get("display_name")}
+    lab = lambda f: f"“{shown[f]}”" if f in shown else _track(f)  # noqa: E731
     if g.get("kind") != "multitrack_interview" and plan.get("kind") != "interview":
         return "\n\n".join(mail_text(r, ws, link, lang) for r, link in zip(reps, links))
     when = next((r["recorded_at"] for r in reps if r.get("recorded_at")), None)
@@ -219,16 +239,16 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     names = plan.get("names") or {}
     if names:
         place = (plan.get("entry") or {}).get("location")
-        tracks = [t["track_of"].format(name=names[r["file"]]["name"], track=_track(r["file"])) if r["file"] in names
-                  else _track(r["file"]) for r in voices]
+        tracks = [lab(r["file"]) if r["file"] in shown or r["file"] not in names
+                  else t["track_of"].format(name=names[r["file"]]["name"], track=_track(r["file"])) for r in voices]
         line = t["planned_interview"].format(device=dev or "Zoom", place=t["at"].format(place=place) if place else "",
                                              tracks=" & ".join(tracks), are=t["are"][len(voices) > 1])
     else:
-        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(_track(r["file"]) for r in voices))
+        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(lab(r["file"]) for r in voices))
     if amb:
         longest = max(r.get("duration_s") or 0 for r in voices) if voices else 0
         short = (amb[0].get("duration_s") or 0) < longest - 1
-        line += t["ambience_short" if short else "ambience_ok"].format(file=_track(amb[0]["file"]))
+        line += t["ambience_short" if short else "ambience_ok"].format(file=lab(amb[0]["file"]))
     else:
         line += t["no_ambience"]
     out.append(line)
@@ -237,26 +257,25 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
         q = r.get("quality")
         if q:
             ded = [_fmt(t["ded"][d["code"]], d) for d in q["deductions"]]
-            items.append(f"{_track(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
+            items.append(f"{lab(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
     if items:
         out.append(t["track_quality"].format(items=", ".join(items)))
     if g.get("lead_share"):
-        out.append(t["lead"].format(items=", ".join(f"{_track(f)} {v:.0%}" for f, v in g["lead_share"].items())))
+        out.append(t["lead"].format(items=", ".join(f"{lab(f)} {v:.0%}" for f, v in g["lead_share"].items())))
     r0 = next((r.get("room") for r in voices if r.get("room")), None)
     if r0 and (r0.get("place") or r0.get("reverb")):
         place = t["place"].get(r0.get("place")) if r0.get("place") else None
         reverb = t["reverb"].get(r0.get("reverb")) if r0.get("reverb") else None
         out.append(t["sounds_like"] + (t["like"].format(place=place) if place else "") + ("," if place and reverb else "")
                    + (f" {reverb}" if reverb else "") + ".")
-    cut = [_track(r["file"]) for r in voices if r.get("cut_off")]
+    cut = [lab(r["file"]) for r in voices if r.get("cut_off")]
     if voices and all(r.get("cut_off") is False for r in voices):
         out.append(t["complete"])
     lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
     heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
-    who = lambda f: names[f]["name"] if f in names else _track(f)  # noqa: E731  speaker name where known
-    heads += [_fmt(t["tips"][x["code"]], dict(x, source=who(x["source"]), tracks=[_track(f) for f in x["tracks"]]))
+    heads += [_fmt(t["tips"][x["code"]], dict(x, source=lab(x["source"]), tracks=[lab(f) for f in x["tracks"]]))
               for x in g.get("bleed") or []]
-    heads += [f"{_track(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
+    heads += [f"{lab(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
     if cut:
         heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())
     if heads:
