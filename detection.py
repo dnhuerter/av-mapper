@@ -348,18 +348,97 @@ def multitrack_check(reports: list[dict]) -> dict:
             if gap < BLEED_MIN_DB:
                 others = [r["file"] for b, r in enumerate(voices) if b != a]
                 bleed.append({"code": "bleed", "source": ra["file"], "tracks": others, "db": gap})
+    # per speaker: a second voice on a track that is another track's main voice = that person bleeds in;
+    # a second voice nobody else carries = two people on one mic
+    for a, ra in enumerate(voices):
+        for v in (ra.get("_voices") or [])[1:]:
+            owner = next((rb for b, rb in enumerate(voices) if b != a and rb.get("_voices")
+                          and _sim(v["vec"], rb["_voices"][0]["vec"]) >= VOICE_MATCH), None)
+            if owner and not any(x["source"] == owner["file"] and ra["file"] in x["tracks"] for x in bleed):
+                bleed.append({"code": "voice_bleed", "source": owner["file"], "tracks": [ra["file"]], "seconds": v["seconds"]})
+            elif not owner:
+                bleed.append({"code": "second_voice", "source": ra["file"], "tracks": [], "seconds": v["seconds"]})
     return {"lead_share": share, "bleed": bleed}
 
 
+def align(remote: str, local: str) -> dict:
+    """Offset and clock drift of a double-ender (analyse_audio.py --align). Empty if the venv is missing or it fails."""
+    if not ANALYSIS_PYTHON.exists():
+        return {}
+    try:
+        out = subprocess.run([str(ANALYSIS_PYTHON), "-I", str(Path(__file__).resolve().parent / "analyse_audio.py"),
+                              "--align", remote, local, FFMPEG], capture_output=True, text=True, check=True,
+                             timeout=1800).stdout
+        return json.loads(out.strip().splitlines()[-1])
+    except Exception:
+        return {}
+
+
+ALIGN_MIN = 0.3  # loudness curves correlate at least this much: the two files really are the same conversation
+
+
 def link_double_enders(reports: list[dict]) -> None:
-    """Remote recordings: look for a local recording of the same day and length (±10 %) as backup/double-ender."""
+    """Remote recordings: look for a local recording of the same day and length (±10 %) as backup/double-ender,
+    and line it up: offset and clock drift, so it can be dropped in under the remote take."""
     for r in reports:
         if r.get("source_type") != "remote" or not r.get("recorded_at") or not r.get("duration_s"):
             continue
-        local = [o["file"] for o in reports if o is not r and o.get("source_type") != "remote"
+        local = [o for o in reports if o is not r and o.get("source_type") != "remote"
                  and (o.get("recorded_at") or "")[:10] == r["recorded_at"][:10]
                  and o.get("duration_s") and abs(o["duration_s"] - r["duration_s"]) <= 0.1 * r["duration_s"]]
-        r.setdefault("tips", []).append({"code": "remote_local", "files": local} if local else {"code": "remote_no_local"})
+        fits = []
+        for o in local:
+            a = align(r["_path"], o["_path"]) if r.get("_path") and o.get("_path") else {}
+            if (a.get("match") or 0) >= ALIGN_MIN:
+                fits.append({"code": "double_ender", "file": o["file"], "offset_s": a["offset_s"],
+                             "drift_ms_per_h": a.get("drift_ms_per_h") or 0})
+        r.setdefault("tips", []).extend(
+            fits or [{"code": "remote_local", "files": [o["file"] for o in local]} if local else {"code": "remote_no_local"}])
+
+
+VOICE_MATCH = float(os.environ.get("AVMAPPER_VOICE_MATCH", "0.5"))  # fingerprint similarity from which it is the same person
+
+
+def _sim(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / ((sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5 or 1.0)
+
+
+def who(vec: list[float], library: dict) -> str | None:
+    """Known person with the most similar voice, if similar enough. library = {name: {"vec", "n"}}, kept locally."""
+    best = max(library, key=lambda k: _sim(vec, library[k]["vec"]), default=None)
+    return best if best and _sim(vec, library[best]["vec"]) >= VOICE_MATCH else None
+
+
+def learn(library: dict, name: str, vec: list[float]) -> None:
+    """Fold one more voice sample into a person's fingerprint (running mean)."""
+    old = library.get(name) or {"vec": [0.0] * len(vec), "n": 0}
+    n = old["n"]
+    library[name] = {"vec": [round((x * n + y) / (n + 1), 4) for x, y in zip(old["vec"], vec)], "n": n + 1}
+
+
+def speakers(rep: dict, library: dict) -> list[dict]:
+    """Voices in one file with their share of speaking time; known people by name."""
+    vs = rep.get("_voices") or []
+    total = sum(v["seconds"] for v in vs) or 1
+    return [{"name": who(v["vec"], library), "share": round(v["seconds"] / total, 2)} for v in vs]
+
+
+def name_tracks(voices: list[dict], people: list[dict], library: dict | None = None) -> dict:
+    """Plan people → voice tracks. A track whose main voice is a known person gets that person ("voice");
+    if exactly one track and one person are left, they belong together ("deduced"); the rest in plan order ("plan")."""
+    names, left = {}, list(people)
+    for r in voices:
+        main = (r.get("_voices") or [{}])[0].get("vec")
+        known = [p for p in left if main and p["name"] in (library or {})]
+        p = max(known, key=lambda p: _sim(main, library[p["name"]]["vec"]), default=None)
+        if p and _sim(main, library[p["name"]]["vec"]) >= VOICE_MATCH:
+            names[r["file"]] = dict(p, by="voice")
+            left.remove(p)
+    rest = [r for r in voices if r["file"] not in names]
+    for r, p in zip(rest, left):
+        names[r["file"]] = dict(p, by="deduced" if len(rest) == len(left) == 1 else "plan")
+    return names
 
 
 def _track_base(name: str) -> str:
@@ -442,6 +521,8 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "analysis_errors": ana.get("errors") or None,
         "_script": match["script"],
         "_levels": lv,  # kept in memory for the multitrack check, not written to the report file
+        "_voices": ana.get("voices") or [],  # voice fingerprints: private, never written to the report file
+        "_path": str(audio_path),  # for the double-ender alignment
     }
     rep["tips"] = tips(rep)
     return rep

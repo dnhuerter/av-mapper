@@ -49,6 +49,7 @@ TEXT = {
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
         "no_ambience": ", no ambience track.",
         "track_quality": "Quality: {items}.", "device_files": "the", "lead": "In front: {items}.",
+        "voices": "Voices: {items}.", "voice_n": "voice {n}",
         "missed_subject": "[avmapper] Planned recording missing",
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
@@ -68,6 +69,9 @@ TEXT = {
             "bleed": "{source} bleeds into {tracks} (only {db} dB apart): check gating or phase in the edit",
             "remote_local": "local recording of the same length found ({files}), use it as double-ender if it sounds better",
             "remote_no_local": "no local recording of the guest found, ask for a double-ender if possible",
+            "double_ender": "the local recording {file} lines up with it: place it {offset_s} s in, clocks drift {drift_ms_per_h} ms per hour",
+            "voice_bleed": "{source}'s voice is clearly on {tracks} too ({seconds} s): check gating in the edit",
+            "second_voice": "a second voice on {source} ({seconds} s): two people on one mic?",
         },
     },
     "de": {
@@ -109,6 +113,7 @@ TEXT = {
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
         "no_ambience": ", keine Atmo-Spur.",
         "track_quality": "Qualität: {items}.", "device_files": "", "lead": "Im Vordergrund: {items}.",
+        "voices": "Stimmen: {items}.", "voice_n": "Stimme {n}",
         "missed_subject": "[avmapper] Geplante Aufnahme fehlt",
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
@@ -129,6 +134,9 @@ TEXT = {
             "bleed": "{source} spricht in {tracks} über (nur {db} dB Abstand): im Schnitt Gate oder Phase prüfen",
             "remote_local": "lokale Aufnahme gleicher Länge gefunden ({files}), als Double-Ender nutzen, wenn sie besser klingt",
             "remote_no_local": "keine lokale Aufnahme des Gastes gefunden, wenn möglich Double-Ender anfragen",
+            "double_ender": "die lokale Aufnahme {file} passt dazu: bei {offset_s} s anlegen, die Uhren driften {drift_ms_per_h} ms pro Stunde",
+            "voice_bleed": "die Stimme von {source} ist deutlich auch auf {tracks} ({seconds} s): im Schnitt Gate prüfen",
+            "second_voice": "eine zweite Stimme auf {source} ({seconds} s): zwei Personen an einem Mikro?",
         },
     },
 }
@@ -196,6 +204,9 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         reverb = t["reverb"].get(r.get("reverb")) if r.get("reverb") else None
         out.append(t["sounds_like"] + (t["like"].format(place=place) if place else "") + ("," if place and reverb else "")
                    + (f" {reverb}" if reverb else "") + ".")
+    if len(rep.get("speakers") or []) >= 2:
+        out.append(t["voices"].format(items=", ".join(f"{s['name'] or t['voice_n'].format(n=i + 1)} {s['share']:.0%}"
+                                                       for i, s in enumerate(rep["speakers"]))))
     if rep.get("content") == "speech":
         out.append({True: t["cut_off"], False: t["complete"]}.get(rep.get("cut_off")))
 
@@ -281,7 +292,7 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
         out.append(t["complete"])
     lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
     heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
-    heads += [_fmt(t["tips"]["bleed"], dict(x, source=lab(x["source"]), tracks=[lab(f) for f in x["tracks"]]))
+    heads += [_fmt(t["tips"][x["code"]], dict(x, source=lab(x["source"]), tracks=[lab(f) for f in x["tracks"]]))
               for x in g.get("bleed") or []]
     heads += [f"{lab(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
     if cut:

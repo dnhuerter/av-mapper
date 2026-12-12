@@ -15,6 +15,8 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
+from detection import name_tracks
+
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
     "script": r"skript|script|manuskript|moderation|sprechertext|vo[-_ ]?text",
@@ -222,14 +224,15 @@ def project_setup(setups: list[dict]) -> dict | None:
             "voices": first["voices"], "scripts": n}
 
 
-def setup_check(session_reports: list[dict], setup: dict | None) -> dict:
+def setup_check(session_reports: list[dict], setup: dict | None, library: dict | None = None) -> dict:
     """Without a plan entry: name the voice track after the host when the production is a solo show.
     Same shape as plan_check() so names and kind flow into display names and the mail."""
     if not setup or setup.get("format") != "solo" or not setup.get("host"):
         return {}
     voices = [r for r in session_reports if r.get("content") == "speech"]
-    # shortcut: only a single voice track is named; several tracks in a solo show need the voice matching
-    names = {voices[0]["file"]: {"name": setup["host"], "role": "host"}} if len(voices) == 1 else {}
+    # one voice track: it is the host ("deduced"); several: only the track whose voice is the host's
+    names = name_tracks(voices, [{"name": setup["host"], "role": "host"}], library)
+    names = {f: p for f, p in names.items() if len(voices) == 1 or p["by"] == "voice"}
     return {"entry": None, "names": names, "missing": [], "kind": "host",
             "expected_speakers": setup.get("expected_speakers")}
 
@@ -292,14 +295,13 @@ def missed_recordings(plan: list[dict], recorded: list[str], uploaded: list[str]
     return out
 
 
-def plan_check(session_reports: list[dict], entry: dict | None) -> dict:
-    """Display names per voice track and what is missing compared to the plan."""
+def plan_check(session_reports: list[dict], entry: dict | None, library: dict | None = None) -> dict:
+    """Display names per voice track and what is missing compared to the plan. library = known voices."""
     if not entry:
         return {}
     voices = [r for r in session_reports if r.get("content") == "speech"]
     people = entry.get("people") or []
-    # shortcut: tracks get people in plan order (host first, then guests); level/voice matching comes later
-    names = {r["file"]: p for r, p in zip(voices, people)}
+    names = name_tracks(voices, people, library)
     missing = []
     planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview" else None)
     if planned and len(voices) < planned:
