@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import io
 import json
 import os
@@ -15,10 +16,11 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from detection import (describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
+import timeline
+from detection import (ANALYSIS_PYTHON, describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
                        speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
-from report_mail import display_name, missed_text, session_text, subject
+from report_mail import display_name, missed_text, session_text, status_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -65,6 +67,7 @@ RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELP
 # Local mirror of the recordings folder (e.g. Google Drive for desktop): read originals there instead of downloading
 RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
 ARCHIVE_INDEX = BASE_DIR / ".cache" / "archive_index.json"  # display name -> original, local only
+TIMELINE = BASE_DIR / ".cache" / "timeline.html"  # open in a browser: all sessions, searchable
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
 PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")
 PROJECT_DIR = _env_first("AVMAPPER_PROJECT_DIR")
@@ -561,7 +564,7 @@ def notify_macos(title: str, message: str) -> None:
         pass
 
 
-def send_email(subject: str, body: str) -> bool:
+def send_email(subject: str, body: str, picture: bytes | None = None) -> bool:
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return False
@@ -570,6 +573,10 @@ def send_email(subject: str, body: str) -> bool:
     msg["From"] = EMAIL_SENDER
     msg["To"] = EMAIL_RECEIVER
     msg.set_content(body)
+    if picture:  # HTML part only to show the timeline picture above the same text
+        msg.add_alternative(f'<img src="cid:timeline" alt="" style="max-width:600px;width:100%"><pre style="font:inherit;'
+                            f'white-space:pre-wrap">{html.escape(body)}</pre>', subtype="html")
+        msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
     try:
         with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
             smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
@@ -615,7 +622,30 @@ def load_project_index(service) -> dict:
     return index
 
 
-def notify_new_recordings(processed: list[dict]) -> None:
+def timeline_kind(rep: dict) -> str:
+    """Colour family on the timeline."""
+    if rep.get("content") == "ambience":
+        return "ambience"
+    if rep.get("source_type") in ("voice_memo", "messenger"):
+        return "memo"
+    if rep.get("source_type") == "remote" or (rep.get("session") or {}).get("kind") == "multitrack_interview":
+        return "interview"
+    return {"studio": "studio", "field_recorder": "field"}.get(rep.get("source_type"), "other")
+
+
+def timeline_png(archive: dict, new: list[str]) -> bytes | None:
+    """Mail picture of the archive with the new session highlighted; None without matplotlib (.venv-analysis)."""
+    out = BASE_DIR / ".cache" / "timeline.png"
+    try:
+        subprocess.run([str(ANALYSIS_PYTHON), "-I", str(BASE_DIR / "timeline.py"), "png", str(ARCHIVE_INDEX), str(out), *new],
+                       check=True, capture_output=True, timeout=120)
+        return out.read_bytes()
+    except Exception as exc:
+        print(f"Note: no timeline picture ({exc!r})")
+        return None
+
+
+def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None) -> None:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
@@ -625,7 +655,11 @@ def notify_new_recordings(processed: list[dict]) -> None:
                           plan=group[0].get("plan"))
              for group in by_session.values()]
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
-    send_email(subject(shown), "\n\n――――――――――\n\n".join(parts) + "\n")
+    body = "\n\n――――――――――\n\n".join(parts) + "\n"
+    if archive:
+        body += f"\n{status_text(timeline.status(archive), project or {}, date.today())}\n{TIMELINE.as_uri()}\n"
+    picture = timeline_png(archive, [str(p["original"]) for p in processed]) if archive else None
+    send_email(subject(shown), body, picture)
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -832,7 +866,8 @@ def main() -> None:
 
         seen_ids.add(file_id)
         processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report,
-                          "original": local_audio, "episode_dir": episode_dir})
+                          "original": local_audio, "episode_dir": episode_dir,
+                          "transcript": " ".join(s.get("text", "") for s in segments)})
 
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
@@ -881,14 +916,18 @@ def main() -> None:
                 encoding="utf-8")
         archive[str(original)] = {"display_name": rep["display_name"], "drive_link": rep["drive_link"],
                                   "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
-                                  "episode_dir": str(p["episode_dir"])}
+                                  "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
+                                  "kind": timeline_kind(rep), "outdoors": ((rep.get("room") or {}).get("place") or "").startswith("outdoors"),
+                                  "score": (rep.get("quality") or {}).get("score"), "script": rep.get("script"),
+                                  "transcript": p["transcript"]}
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
+    TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
-        notify_new_recordings(processed)
+        notify_new_recordings(processed, archive, project)
 
 
 if __name__ == "__main__":
