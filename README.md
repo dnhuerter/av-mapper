@@ -39,8 +39,9 @@ With a production plan in the project folder it names the scheduled people ("Hos
 - **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
 - **Reads your project folder** (a Drive folder and/or a local folder): Google Docs, Sheets, PDFs, Word, text and Markdown files. It decides on its own what is a production plan, a script or an outline, and pulls dates, places, hosts and guests, planned tracks and devices out of the plan. Nothing extracted leaves your machine; the index is cached locally in `.cache/`.
 - **Checks every session against the plan**: names the tracks after the scheduled people ("Guest B's track") and gives a heads-up when something is missing ("the interview was planned with 2 tracks, only 1 arrived").
-- **Recognizes messenger, phone and remote audio**: WhatsApp, Telegram, Signal, iMessage, iPhone and Android voice memos, and call recordings from Riverside, Zencastr, SquadCast, Cleanfeed, Zoom and Teams (file name patterns, extensions, encoder tags). Phone and messenger audio is judged by milder standards, with a heads-up when it runs too long for broadcast. Remote recordings get a heads-up to check the guest's mic, and avmapper looks for a local recording of the same length as a double-ender.
-- **Checks multitrack interviews for bleed**: compares the parallel tracks every half second, shows who is in front how often, and warns when one voice is too loud on another mic (less than 15 dB apart).
+- **Knows people by their voice**: every recording gets voice fingerprints (WeSpeaker, a 26 MB model that runs offline on the CPU), grouped into who speaks when. avmapper learns each regular voice once, from a host take or an interview where everyone else is already known, and from then on names tracks by voice instead of guessing from track order. A file with several voices shows who talks how much ("Voices: Host A 62%, voice 2 38%"). Fingerprints stay on your machine in `.cache/voices.json`, never in reports or the repo.
+- **Recognizes messenger, phone and remote audio**: WhatsApp, Telegram, Signal, iMessage, iPhone and Android voice memos, and call recordings from Riverside, Zencastr, SquadCast, Cleanfeed, Zoom and Teams (file name patterns, extensions, encoder tags). Phone and messenger audio is judged by milder standards, with a heads-up when it runs too long for broadcast. Remote recordings get a heads-up to check the guest's mic, and avmapper looks for a local recording of the same length as a double-ender and lines it up: where to place it under the remote take and how far the two clocks drift per hour, so the edit starts in sync.
+- **Checks multitrack interviews for bleed, per speaker**: compares the parallel tracks every half second, shows who is in front how often, and warns when one voice is too loud on another mic (less than 15 dB apart). The voice fingerprints add who exactly bleeds into which track, and flag a second voice that belongs to no other track (two people on one mic).
 - **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
@@ -79,7 +80,7 @@ Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as 
 
 Audio first. Video comes later.
 
-- **Production plans, next steps:** plans written as free text (not only tables), several sessions on one day told apart by time, voice matching instead of track order for speaker names, and a heads-up when a scheduled recording never arrived.
+- **Production plans, next steps:** plans written as free text (not only tables), several sessions on one day told apart by time, and a heads-up when a scheduled recording never arrived.
 - **Project communication (stage 2):** pick up changes to the plan from the conversations around it, read-only and only from the labels, channels or projects you allow. Everything stays local and never lands in the repo.
   1. Gmail first: Google is already connected, so it only needs read access filtered by label or sender.
   2. Slack and Linear next: each needs its own app with a token, set up once.
@@ -89,7 +90,7 @@ Audio first. Video comes later.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
 - **Search and status:** a searchable full index of the whole archive, and the project and archive status in each mail, not just the new file.
 - **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, referencing the original files by path, with multitrack sessions in one session.
-- **Speakers per track:** voice-based speaker recognition (diarization) so names come from the voice, not from track order, and bleed checked per speaker instead of per track; real double-ender alignment (offset and drift) between a remote recording and the local one.
+- **Speakers, next steps:** overlapping speech, sub-frame drift precision, and dropping the aligned double-ender straight into the rough-cut session.
 - **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
 - **Video**, once audio is solid.
 
@@ -101,7 +102,7 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
 2. ffmpeg for metadata, levels and quality: `brew install ffmpeg`. Without it everything still runs, just without those fields.
 3. Analysis models (optional, each one works on its own): create `.venv-analysis` with Python 3.11 and install
    `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
-   The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB) to `~/panns_data` and `~/.cache/avmapper`.
+   The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB, WeSpeaker 26 MB) to `~/panns_data` and `~/.cache/avmapper`.
 4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
 5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs for recordings, scripts and the project folder, or a local project folder, editing folder, mail addresses, mail language). This file stays local.
 6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password; it runs daily at 06:00, change `StartCalendarInterval` for another time), copy it to `~/Library/LaunchAgents/` and load it:

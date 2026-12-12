@@ -13,6 +13,8 @@ import subprocess
 import zipfile
 from pathlib import Path
 
+from detection import name_tracks
+
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
     "script": r"skript|script|manuskript|moderation|sprechertext|vo[-_ ]?text",
@@ -158,14 +160,13 @@ def match_plan(session_reports: list[dict], plan: list[dict]) -> dict | None:
     return (fits or same_day or [None])[0]
 
 
-def plan_check(session_reports: list[dict], entry: dict | None) -> dict:
-    """Display names per voice track and what is missing compared to the plan."""
+def plan_check(session_reports: list[dict], entry: dict | None, library: dict | None = None) -> dict:
+    """Display names per voice track and what is missing compared to the plan. library = known voices."""
     if not entry:
         return {}
     voices = [r for r in session_reports if r.get("content") == "speech"]
     people = entry.get("people") or []
-    # shortcut: tracks get people in plan order (host first, then guests); level/voice matching comes later
-    names = {r["file"]: p for r, p in zip(voices, people)}
+    names = name_tracks(voices, people, library)
     missing = []
     planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview" else None)
     if planned and len(voices) < planned:
