@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import io
 import json
 import os
@@ -20,7 +19,7 @@ import timeline
 from detection import (ANALYSIS_PYTHON, describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
                        speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
-from report_mail import display_name, missed_text, session_text, status_text, subject
+from report_mail import display_name, mail_html, missed_text, session_text, status_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -564,7 +563,7 @@ def notify_macos(title: str, message: str) -> None:
         pass
 
 
-def send_email(subject: str, body: str, picture: bytes | None = None) -> bool:
+def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None) -> bool:
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return False
@@ -573,10 +572,10 @@ def send_email(subject: str, body: str, picture: bytes | None = None) -> bool:
     msg["From"] = EMAIL_SENDER
     msg["To"] = EMAIL_RECEIVER
     msg.set_content(body)
-    if picture:  # HTML part only to show the timeline picture above the same text
-        msg.add_alternative(f'<img src="cid:timeline" alt="" style="max-width:600px;width:100%"><pre style="font:inherit;'
-                            f'white-space:pre-wrap">{html.escape(body)}</pre>', subtype="html")
-        msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
+    if html_body:  # same text in the look of the timeline page, with the picture inline
+        msg.add_alternative(html_body, subtype="html")
+        if picture:
+            msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
     try:
         with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
             smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
@@ -656,10 +655,15 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
              for group in by_session.values()]
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
-    if archive:
-        body += f"\n{status_text(timeline.status(archive), project or {}, date.today())}\n{TIMELINE.as_uri()}\n"
-    picture = timeline_png(archive, [str(p["original"]) for p in processed]) if archive else None
-    send_email(subject(shown), body, picture)
+    if not archive:
+        send_email(subject(shown), body)
+        return
+    figures = timeline.status(archive)
+    body += f"\n{status_text(figures, project or {}, date.today())}\n{TIMELINE.as_uri()}\n"
+    picture = timeline_png(archive, [str(p["original"]) for p in processed])
+    title = subject(shown).replace("[avmapper] ", "")
+    html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
+    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, TIMELINE.as_uri(), bool(picture)))
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
