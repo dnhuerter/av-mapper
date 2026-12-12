@@ -54,6 +54,8 @@ TEXT = {
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
         "missed_any": "the planned recording", "missed_time": " at {time}",
+        "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
+        "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
         "ded": {"snr": "SNR {value} dB", "noise_floor": "noise floor {value} dBFS", "level_spread": "level spread {value} dB",
                 "reverberant": "reverberant", "very_reverberant": "very reverberant", "dnsmos": "DNSMOS {value}"},
@@ -118,6 +120,8 @@ TEXT = {
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
         "missed_any": "die geplante Aufnahme", "missed_time": " um {time} Uhr",
+        "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
+        "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
         "ded": {"snr": "Rauschabstand {value} dB", "noise_floor": "Grundrauschen {value} dBFS",
                 "level_spread": "Pegelschwankung {value} dB", "reverberant": "verhallt",
@@ -170,6 +174,18 @@ def missed_text(entries: list[dict], lang: str = LANG) -> tuple[str, str]:
                                 time=t["missed_time"].format(time=e["time"]) if e.get("time") else "")
              for e in entries]
     return t["missed_subject"], "\n\n".join(lines) + "\n"
+
+
+def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG) -> str:
+    """Archive and project status line for every update mail."""
+    t = TEXT[lang]
+    out = t["status"].format(**archive_status)
+    scripts = sum(d.get("kind") == "script" for d in project.get("documents") or [])
+    upcoming = sorted(e["date"] for e in project.get("plan") or [] if e.get("date") and e["date"] >= today.isoformat())
+    if scripts or upcoming:
+        out += t["status_project"].format(scripts=scripts) + (t["status_next"].format(day=_day(upcoming[0], t, lang))
+                                                              if upcoming else "") + "."
+    return out
 
 
 def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
