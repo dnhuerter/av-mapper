@@ -15,7 +15,8 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from detection import describe, group_sessions, link_double_enders, multitrack_check, script_fidelity, tokenize_name
+from detection import (describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
+                       speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
 from report_mail import display_name, missed_text, session_text, subject
 
@@ -836,13 +837,22 @@ def main() -> None:
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
 
+    # Known voices (name → fingerprint): private, local only, gitignored
+    voices_file = BASE_DIR / ".cache" / "voices.json"
+    library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
+    for p in processed:
+        p["report"]["speakers"] = speakers(p["report"], library)
     link_double_enders([p["report"] for p in processed])
     sessions = group_sessions([p["report"] for p in processed])
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         reps = [p["report"] for p in members]
         # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
-        check = plan_check(reps, match_plan(reps, plan)) or setup_check(reps, project.get("setup"))
+        check = plan_check(reps, match_plan(reps, plan), library) or setup_check(reps, project.get("setup"), library)
+        for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
+            n = (check.get("names") or {}).get(p["report"]["file"])
+            if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):
+                learn(library, n["name"], p["report"]["_voices"][0]["vec"])
         mt = multitrack_check([p["report"] for p in members])
         g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
@@ -851,6 +861,9 @@ def main() -> None:
             # for speaker diarization: how many voices this production usually has
             p["report"]["expected_speakers"] = (check.get("expected_speakers")
                                                 or (project.get("setup") or {}).get("expected_speakers"))
+    if library:
+        voices_file.parent.mkdir(parents=True, exist_ok=True)
+        voices_file.write_text(json.dumps(library), encoding="utf-8")
 
     # Index, not copies: every track gets a display name that points to the untouched original
     for p in processed:

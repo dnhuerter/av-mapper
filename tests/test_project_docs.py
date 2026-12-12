@@ -77,6 +77,11 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(check["kind"], "host")
         self.assertEqual(display_name(rep, check["names"]["take1.wav"], lang="en"), "Host, voice track, studio")
         self.assertEqual(setup_check([rep, dict(rep, file="take2.wav")], idx["setup"])["names"], {})
+        self.assertEqual(check["names"]["take1.wav"]["by"], "deduced")  # a solo take teaches the host's voice
+        # two tracks: only the one whose voice is the known host gets the name
+        two = [dict(rep, _voices=[{"vec": [0.0, 1.0]}]), dict(rep, file="take2.wav", _voices=[{"vec": [1.0, 0.0]}])]
+        names = setup_check(two, idx["setup"], {"Host": {"vec": [1.0, 0.0], "n": 2}})["names"]
+        self.assertEqual(list(names), ["take2.wav"])
 
     def test_dialogue_setup(self):
         text = "\n".join(f"Host A: line {i} with a few more words\nGuest B: answer {i} with words" for i in range(6))
