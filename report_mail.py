@@ -50,6 +50,10 @@ TEXT = {
         "no_ambience": ", no ambience track.",
         "track_quality": "Quality: {items}.", "device_files": "the", "lead": "In front: {items}.",
         "voices": "Voices: {items}.", "voice_n": "voice {n}",
+        "missed_subject": "[avmapper] Planned recording missing",
+        "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
+        "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
+        "missed_any": "the planned recording", "missed_time": " at {time}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
         "ded": {"snr": "SNR {value} dB", "noise_floor": "noise floor {value} dBFS", "level_spread": "level spread {value} dB",
                 "reverberant": "reverberant", "very_reverberant": "very reverberant", "dnsmos": "DNSMOS {value}"},
@@ -110,6 +114,10 @@ TEXT = {
         "no_ambience": ", keine Atmo-Spur.",
         "track_quality": "Qualität: {items}.", "device_files": "", "lead": "Im Vordergrund: {items}.",
         "voices": "Stimmen: {items}.", "voice_n": "Stimme {n}",
+        "missed_subject": "[avmapper] Geplante Aufnahme fehlt",
+        "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
+        "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
+        "missed_any": "die geplante Aufnahme", "missed_time": " um {time} Uhr",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
         "ded": {"snr": "Rauschabstand {value} dB", "noise_floor": "Grundrauschen {value} dBFS",
                 "level_spread": "Pegelschwankung {value} dB", "reverberant": "verhallt",
@@ -151,6 +159,17 @@ def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str
 def subject(files: list[str], lang: str = LANG) -> str:
     t = TEXT[lang]
     return t["subject_one"].format(file=files[0]) if len(files) == 1 else t["subject_many"].format(n=len(files))
+
+
+def missed_text(entries: list[dict], lang: str = LANG) -> tuple[str, str]:
+    """Subject and body for planned appointments without a recording (project_docs.missed_recordings)."""
+    t = TEXT[lang]
+    lines = [t["missed"].format(what=t["missed_kind"].get(e.get("kind"), t["missed_any"])
+                                + (t["at"].format(place=e["location"]) if e.get("location") else ""),
+                                day=_day(e["date"], t, lang),
+                                time=t["missed_time"].format(time=e["time"]) if e.get("time") else "")
+             for e in entries]
+    return t["missed_subject"], "\n\n".join(lines) + "\n"
 
 
 def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
