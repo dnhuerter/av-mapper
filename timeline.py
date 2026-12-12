@@ -82,18 +82,18 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
         top = max(top, k + 1)
         n = len(s["tracks"])
         for i in range(n):
-            o = (i - (n - 1) / 2) * 0.2
+            o = (i - (n - 1) / 2) * 0.28
             p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o)],
                       [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
             amb = s["tracks"][i].get("kind") == "ambience"
-            ax.add_patch(PathPatch(p, fill=False, lw=2.6 if s["new"] else 1.6, capstyle="round", zorder=3 if s["new"] else 1,
+            ax.add_patch(PathPatch(p, fill=False, lw=3.8 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
                                    ec=("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b", alpha=1 if s["new"] else .5))
         if s["new"]:
             ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
             voices = many.format(n=s["voices"]) if s["voices"] != 1 else one
             text = f"{word} · {kinds.get(s['kind'], kinds['other'])}, {voices}, {round(s['duration_s'] / 60)} min"
-            tag = (x0 + curve, y + (n / 2 * .2 + .6) * (1 if y > 0 else -1), s["kind"], text)
+            tag = (x0 + curve, y + (n / 2 * .28 + .6) * (1 if y > 0 else -1), s["kind"], text)
     lim = (top + 1) * lane_h
     for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
         ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
@@ -112,8 +112,8 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
         tx, ty, kind, text = tag
         fx, fy = fig.transFigure.inverted().transform(ax.transData.transform((tx, ty)))
         w, h = .3 / fig.get_figwidth(), .3 / fig.get_figheight()
-        right = fx + w + len(text) * .075 / 6 > .97  # keep the tag inside the picture
-        fx = min(fx, .97 - w - len(text) * .075 / 6) if right else fx
+        right = fx + w + len(text) * .09 / 6 > .97  # keep the tag inside the picture
+        fx = min(fx, .97 - w - len(text) * .09 / 6) if right else fx
         _tile(fig.add_axes([fx, fy - h / 2, w, h]), kind)
         fig.text(fx + w + .01, fy, f" {text} ", va="center", fontsize=7, family="monospace", color="#141413",
                  bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
@@ -205,7 +205,7 @@ const ART={studio:'<circle cx="29" cy="11" r="8" fill="#d89aa8"/><rect x="15" y=
  ambience:'<circle cx="28" cy="13" r="7" fill="#d89aa8"/><path d="M0 30c7-9 13-9 20-3s13 5 20-2v15H0z" fill="#faf9f5"/><path d="M3 21c4-4 7-4 11 0s7 4 11 0" fill="none" stroke="#141413" stroke-width="2"/>',
  memo:'<rect x="12" y="5" width="16" height="30" rx="3" fill="#141413"/><path d="M16 17v6M19 13v14M22 15v10M25 18v4" stroke="#faf9f5" stroke-width="1.8" stroke-linecap="round"/>',
  other:'<circle cx="20" cy="20" r="9" fill="#faf9f5"/>'};
-const TILE=(k,x,y,r)=>`<g transform="translate(${x} ${y}) rotate(${r} 20 20)"><rect width="40" height="40" rx="3" style="fill:var(--${k})"/>${ART[k]||ART.other}<rect width="40" height="40" rx="3" fill="url(#gp)"/></g>`;
+const TILE=(k,x,y)=>`<g transform="translate(${x} ${y})"><rect width="40" height="40" rx="3" style="fill:var(--${k})"/>${ART[k]||ART.other}<rect width="40" height="40" rx="3" fill="url(#gp)"/></g>`;
 const GRID='<defs><pattern id="gp" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#141413" stroke-opacity=".18" stroke-width=".6"/></pattern></defs>';
 const PERSON='<circle cx="4" cy="3" r="2.1"/><path d="M0.5 11c.3-3 1.6-4.6 3.5-4.6s3.2 1.6 3.5 4.6z"/>';
 const WAVE='<path d="M0 6c1.5-2 3-2 4.5 0s3 2 4.5 0" fill="none" stroke-width="1.4"/>';
@@ -219,7 +219,7 @@ function draw(w){
   const sy=44+Math.max(L.false.length,1)*LG+14,Hh=sy+Math.max(L.true.length,1)*LG+6;
   let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+8}" y="26">${d}</text>`).join('');
   g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
-  for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=4.5;let p='';
+  for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=7.5;let p='';
     s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${t.kind=='ambience'?'ambience':s.kind})"/>`});
     const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+26),ix=x0+C+4,px=ix+48,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
     const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
@@ -227,8 +227,8 @@ function draw(w){
       +Array.from({length:s.ambience},(_,i)=>`<g transform="translate(${wx+i*12} ${cy-3})" style="stroke:var(--ambience)">${WAVE}</g>`).join('');
     const lab=`${KIND[s.kind]}${n>1?' · '+n+' tracks':''} · ${dur(s)}`;
     g+=`<a href="#${encodeURIComponent(s.id)}" opacity="${op}"><title>${esc(s.tracks.map(t=>t.name).join('\n'))}</title>
-      <g fill="none" stroke-linecap="round" stroke-width="${s.new?3.6:3}">${p}</g>
-      ${TILE(s.kind,ix,cy-20,(S.indexOf(s)%3-1)*3)}
+      <g fill="none" stroke-linecap="round" stroke-width="${s.new?7:6}">${p}</g>
+      ${TILE(s.kind,ix,cy-20)}
       <g style="fill:var(--ink)">${ppl}</g>
       <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}</text>
       <path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="16"/></a>`}
