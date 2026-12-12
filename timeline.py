@@ -1,0 +1,174 @@
+"""Archive timeline: every session as a strand along the time axis, every track as a fibre.
+
+html(archive)  -> a self-contained page with full-text search (written to .cache/timeline.html, local only;
+                  `python3 timeline.py` rebuilds it)
+png(archive, new, out) -> small picture for the update mail, the new session highlighted (needs matplotlib;
+                          runs in .venv-analysis: `python timeline.py png archive.json out.png [original ...]`)
+archive = .cache/archive_index.json: {original path: {display_name, recorded_at, duration_s, kind, outdoors, ...}}
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime
+
+
+KINDS = ("interview", "studio", "field", "ambience", "memo")
+
+
+def sessions(archive: dict, new=()) -> list[dict]:
+    """Group the archive's tracks into sessions; sessions without a date sort to the end."""
+    out: dict[str, dict] = {}
+    for original, a in archive.items():
+        s = out.setdefault(a.get("session") or original, {
+            "id": a.get("session") or original, "at": a.get("recorded_at"), "kind": "other",
+            "outdoors": bool(a.get("outdoors")), "duration_s": 0.0, "score": None, "new": False, "tracks": []})
+        s["duration_s"] = max(s["duration_s"], a.get("duration_s") or 0.0)
+        if a.get("score") is not None:
+            s["score"] = a["score"] if s["score"] is None else min(s["score"], a["score"])
+        if a.get("kind") and s["kind"] in ("other", "ambience"):  # a voice track decides over an ambience track
+            s["kind"] = a["kind"]
+        s["new"] |= original in new
+        s["tracks"].append({"name": a.get("display_name") or original, "original": original, "link": a.get("drive_link"),
+                            "script": a.get("script"), "text": a.get("transcript") or ""})
+    return sorted(out.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
+
+
+def status(archive: dict) -> dict:
+    ss = sessions(archive)
+    return {"sessions": len(ss), "hours": sum(s["duration_s"] for s in ss) / 3600, "tracks": len(archive)}
+
+
+def html(archive: dict) -> str:
+    data = json.dumps(sessions(archive), ensure_ascii=False).replace("</", "<\\/")
+    keys = "".join(f'<span><i class="k" style="background:var(--{k})"></i>{k}</span>' for k in KINDS)
+    return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+def png(archive: dict, new, out: str, label: str = "new", days: int = 10) -> None:
+    """Grey archive, the new session in amber. Shows the last `days` recording days."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.path import Path as MPath
+    from matplotlib.patches import PathPatch
+
+    ss = [s for s in sessions(archive, set(new)) if s["at"]]
+    day_list = sorted({s["at"][:10] for s in ss})[-days:]
+    ss = [s for s in ss if s["at"][:10] in day_list]
+    h0, h1, curve, lane_h = 5.0, 22.5, 0.12, 1.0
+    x = lambda s, h: day_list.index(s["at"][:10]) + (min(max(h, h0), h1) - h0) / (h1 - h0)  # noqa: E731
+    fig, ax = plt.subplots(figsize=(6, 2.6), dpi=200)
+    lanes = {False: [], True: []}
+    top = 0
+    for s in ss:
+        start = int(s["at"][11:13] or 0) + int(s["at"][14:16] or 0) / 60 if len(s["at"]) > 15 else 12.0
+        x0 = x(s, start)
+        x1 = max(x(s, start + s["duration_s"] / 3600), x0 + curve + 0.05)
+        lane = lanes[s["outdoors"]]
+        k = next((i for i, e in enumerate(lane) if e + 0.05 < x0), len(lane))
+        lane[k:k + 1] = [x1]
+        y = (k + 1) * lane_h * (-1 if s["outdoors"] else 1)
+        top = max(top, k + 1)
+        n = len(s["tracks"])
+        for i in range(n):
+            o = (i - (n - 1) / 2) * 0.12
+            p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o)],
+                      [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
+            ax.add_patch(PathPatch(p, fill=False, lw=2 if s["new"] else 0.8, capstyle="round",
+                                   ec="#d9503f" if s["new"] else "#9c978b", alpha=1 if s["new"] else .55, zorder=3 if s["new"] else 1))
+        if s["new"]:
+            ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
+            ax.text(x1 + .05, y, f" {label} ", va="center", fontsize=7, family="monospace", color="#141413", zorder=5,
+                    bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
+    lim = (top + 1) * lane_h
+    for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
+        ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
+    for v in range(0, (len(day_list) + 1) * 8):
+        ax.axvline(v / 8, color="#14141312", lw=.4, zorder=0)
+    for i, d in enumerate(day_list):
+        ax.axvline(i, color="#9c978b", lw=.6, alpha=.6, zorder=0)
+        ax.text(i + .05, lim, f"{int(d[8:10]):02d}.{int(d[5:7]):02d}", fontsize=6.5, family="monospace", color="#6b675e", va="top")
+    ax.axhline(0, color="#141413", lw=.8)
+    ax.set_xlim(-.05, len(day_list) + .3)
+    ax.set_ylim(-lim, lim)
+    ax.axis("off")
+    fig.set_size_inches(6, min(3.2, .16 * 2 * (top + 1)))  # flat strands, like the page
+    fig.patch.set_facecolor("#f0eee6")
+    fig.savefig(out, bbox_inches="tight", pad_inches=.1, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+PAGE = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>avmapper archive</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1d1c1a);--card:light-dark(#f0eee6,#262522);--ink:light-dark(#141413,#efece4);
+--mute:light-dark(#6b675e,#a29d92);--rule:light-dark(#e3dfd4,#38362f);--grid:light-dark(#14141312,#efece412);
+--interview:#d9503f;--studio:#6f9bd6;--ambience:#5f8f5a;--memo:#d89aa8;--field:#3f6b5c;--other:var(--mute)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Helvetica Neue",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:72px 32px 96px}
+h1{font:400 clamp(32px,4.4vw,56px)/1.12 ui-serif,Georgia,"Times New Roman",serif;margin:0 0 56px;letter-spacing:-.015em;max-width:30ch}
+h1 b{font:600 1em/1 ui-sans-serif,system-ui,-apple-system,"Helvetica Neue",sans-serif;letter-spacing:-.02em}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px 48px;margin:48px 0 24px}
+.cols h2{font-size:20px;font-weight:600;margin:0 0 8px}.cols p{margin:0;color:var(--mute)}
+.mute{color:var(--mute)}.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--mute);font-size:14px}
+input{width:100%;font:inherit;padding:10px 18px;border-radius:999px;border:1px solid var(--rule);background:var(--card);color:var(--ink);margin:24px 0 18px}
+.keys{display:flex;flex-wrap:wrap;gap:18px;margin:0 0 12px;font-size:14px;color:var(--mute)}
+.wrap{border-radius:6px;padding:12px 8px;overflow-x:auto;background:repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 16px),
+repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 16px),var(--card)}
+svg text{fill:var(--mute);font:12px ui-monospace,"SF Mono",Menlo,monospace}
+ul{list-style:none;padding:0;margin:40px 0 0}li{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--rule);padding:14px 0}
+li b{font-weight:600}a{color:var(--ink);text-decoration-color:var(--rule);text-underline-offset:3px}a:hover{text-decoration-color:var(--ink)}
+mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+</style></head><body><main>
+<p class="mono">avmapper · archive · /*STAMP*/</p><h1 id="head"></h1>
+<div class="keys">${KEYS}</div>
+<input id="q" type="search" placeholder="Search names, scripts and transcripts" aria-label="Search the archive">
+<div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
+<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track. Above the line it was recorded indoors, below it outdoors. Faint strands scored low on quality.</p></div>
+<div><h2>Search and open</h2><p>The search covers display names, scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
+<ul id="list"></ul>
+</main><script>{
+const S=/*DATA*/[];
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fileUrl=p=>'file://'+encodeURI(p).replace(/#/g,'%23').replace(/\?/g,'%3F');
+const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
+$('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
+const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
+const hit=(s,w)=>w.every(x=>s.tracks.some(t=>(t.name+' '+(t.script||'')+' '+t.text).toLowerCase().includes(x)));
+function draw(w){
+  const svg=$('map'),pl=70,dw=140,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=26,LG=16,L={false:[],true:[]};
+  const x=(d,h)=>pl+DAYS.indexOf(d)*dw+(Math.min(Math.max(h,H0),H1)-H0)/(H1-H0)*dw;
+  const vis=S.filter(s=>s.at).map(s=>{const h=+s.at.slice(11,13)+(+s.at.slice(14,16)||0)/60||12,x0=x(s.at.slice(0,10),h);
+    const x1=Math.max(x(s.at.slice(0,10),h+s.duration_s/3600),x0+C+6),l=L[s.outdoors];let k=l.findIndex(e=>e+10<x0);if(k<0){k=l.length;l.push(0)}l[k]=x1;return{s,x0,x1,k}});
+  const sy=40+Math.max(L.false.length,2)*LG+10,Hh=sy+Math.max(L.true.length,2)*LG+30;
+  let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+6}" y="24">${d}</text>`).join('');
+  g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)"/><text x="8" y="${sy-6}">indoors</text><text x="8" y="${sy+16}">outdoors</text>`;
+  for(const{s,x0,x1,k}of vis){const ly=sy+(s.outdoors?1:-1)*(k+1)*LG,n=s.tracks.length,on=!w.length||hit(s,w);let p='';
+    for(let i=0;i<n;i++){const o=(i-(n-1)/2)*2.6,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}"/>`}
+    const op=on?(s.score?.3+.14*s.score:.8):.1;
+    g+=`<a href="#${encodeURIComponent(s.id)}"><title>${esc(s.tracks[0].name)}${n>1?` + ${n-1}`:''}</title><g fill="none" stroke-linecap="round" stroke-width="${s.new?2.6:n==1?2.2:1.5}" style="stroke:var(--${s.kind})" opacity="${op}">${p}<path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="14"/></g></a>`}
+  svg.setAttribute('width',W);svg.setAttribute('height',Hh);svg.innerHTML=g;
+}
+function snip(t,w){if(!w.length)return'';const i=t.toLowerCase().indexOf(w[0]);if(i<0)return'';
+  return '…'+esc(t.slice(Math.max(0,i-60),i))+'<mark>'+esc(t.substr(i,w[0].length))+'</mark>'+esc(t.slice(i+w[0].length,i+w[0].length+90))+'…'}
+function list(w){$('list').innerHTML=S.filter(s=>!w.length||hit(s,w)).map(s=>`<li id="${esc(s.id)}"><span class="mono">${String(S.indexOf(s)+1).padStart(2,'0')}</span><div><span class="k" style="background:var(--${s.kind})"></span><b>${esc(s.at?s.at.slice(0,16).replace('T',' '):'undated')}</b> <span class="mute">${esc(s.kind)}, ${(s.duration_s/60).toFixed(0)} min${s.new?', new':''}</span>
+  ${s.tracks.map(t=>`<div><a href="${fileUrl(t.original)}">${esc(t.name)}</a>${t.link?` · <a href="${esc(t.link)}">Drive</a>`:''}${t.script?` <span class="mute">· script ${esc(t.script)}</span>`:''}
+  <div class="mute">${snip(t.text,w)}</div></div>`).join('')}</div></li>`).join('')}
+const run=()=>{const w=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);draw(w);list(w)};
+$('q').addEventListener('input',run);run();
+}</script></body></html>
+"""
+
+if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
+    png(json.loads(open(sys.argv[2], encoding="utf-8").read()), sys.argv[4:], sys.argv[3],
+        label="neu" if os.environ.get("AVMAPPER_MAIL_LANG") == "de" else "new")
+elif __name__ == "__main__":  # rebuild the page from the local archive index
+    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
+    with open(os.path.join(cache, "archive_index.json"), encoding="utf-8") as f:
+        page = html(json.load(f))
+    with open(os.path.join(cache, "timeline.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    print(os.path.join(cache, "timeline.html"))
