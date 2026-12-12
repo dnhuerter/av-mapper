@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseDownload
 
 from detection import describe, group_sessions, link_double_enders, multitrack_check, script_fidelity, tokenize_name
 from project_docs import build_index, match_plan, plan_check, read_text
-from report_mail import session_text, subject
+from report_mail import display_name, session_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -61,6 +61,9 @@ def _default_key_file() -> str:
 KEY_FILE = Path(_env_first("AVMAPPER_KEY_FILE", "PODCAST_HELPER_KEY_FILE", default=_default_key_file()))
 SCRIPTS_FOLDER_ID = _env_first("AVMAPPER_SCRIPTS_FOLDER_ID", "PODCAST_HELPER_SCRIPTS_FOLDER_ID")
 RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELPER_RECORDINGS_FOLDER_ID")
+# Local mirror of the recordings folder (e.g. Google Drive for desktop): read originals there instead of downloading
+RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
+ARCHIVE_INDEX = BASE_DIR / ".cache" / "archive_index.json"  # display name -> original, local only
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
 PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")
 PROJECT_DIR = _env_first("AVMAPPER_PROJECT_DIR")
@@ -250,18 +253,6 @@ def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_p
     shutil.move(str(resolved_logic_path), str(final_logic_path))
     shutil.rmtree(staged_dir, ignore_errors=True)
 
-    audio_in_episode = ep_dir / audio_path.name
-    if audio_path.resolve() != audio_in_episode.resolve():
-        shutil.copy2(audio_path, audio_in_episode)
-
-    audio_in_logic: Path | None = None
-    if final_logic_path.is_dir():
-        logic_audio_dir = final_logic_path / "Media" / "Audio Files"
-        logic_audio_dir.mkdir(parents=True, exist_ok=True)
-        dest_logic_audio = logic_audio_dir / audio_path.name
-        shutil.copy2(audio_path, dest_logic_audio)
-        audio_in_logic = dest_logic_audio
-
     script_in_episode: Path | None = None
     if script_path and Path(script_path).exists():
         src_script = Path(script_path)
@@ -272,10 +263,21 @@ def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_p
     return {
         "episode_dir": str(ep_dir),
         "logic_path": str(final_logic_path),
-        "audio_in_episode": str(audio_in_episode),
-        "audio_in_logic": str(audio_in_logic) if audio_in_logic else None,
         "script_in_episode": str(script_in_episode) if script_in_episode else None,
     }
+
+
+def link_original(folder: Path, original: Path, name: str) -> Path | None:
+    """Symlink named after the display name, pointing to the original. Never copies, never overwrites a real file."""
+    target, safe = original.resolve(), re.sub(r'[/:]+', "-", name)
+    folder.mkdir(parents=True, exist_ok=True)
+    for link in (folder / f"{safe}{original.suffix}", folder / f"{safe} ({original.stem}){original.suffix}"):
+        if link.is_symlink() and link.resolve() == target:
+            return link
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(target)
+            return link
+    return None
 
 
 def transcribe_with_segments(audio_path: Path) -> list[dict]:
@@ -613,7 +615,8 @@ def notify_new_recordings(processed: list[dict]) -> None:
                           group[0].get("workspace") or {}, [p["file"].get("webViewLink", "") for p in group],
                           plan=group[0].get("plan"))
              for group in by_session.values()]
-    send_email(subject([p["file"].get("name") for p in processed]), "\n\n――――――――――\n\n".join(parts) + "\n")
+    shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
+    send_email(subject(shown), "\n\n――――――――――\n\n".join(parts) + "\n")
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -766,7 +769,8 @@ def main() -> None:
     for item in new_items:
         file_id = item["id"]
         name = item["name"]
-        local_audio = download_file(service, file_id, DOWNLOAD_DIR / name)
+        mirrored = Path(RECORDINGS_DIR) / name if RECORDINGS_DIR else None
+        local_audio = mirrored if mirrored and mirrored.is_file() else download_file(service, file_id, DOWNLOAD_DIR / name)
         segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
         matched_script = report.pop("_script")
@@ -796,10 +800,6 @@ def main() -> None:
         workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
         if workspace.get("error"):
             print(f"Logic setup error for {name}: {workspace['error']}")
-        if episode_dir.exists():
-            (episode_dir / "avmapper_report.json").write_text(
-                json.dumps({k: v for k, v in report.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
-                encoding="utf-8")
         sync_episode_feedback(
             service,
             matched_script,
@@ -810,7 +810,8 @@ def main() -> None:
         )
 
         seen_ids.add(file_id)
-        processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report})
+        processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report,
+                          "original": local_audio, "episode_dir": episode_dir})
 
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
@@ -828,8 +829,29 @@ def main() -> None:
             p["report"]["session"], p["plan"] = g, check
             p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None
 
+    # Index, not copies: every track gets a display name that points to the untouched original
+    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
+    for p in processed:
+        rep, ws, original = p["report"], p["workspace"], p["original"]
+        rep["display_name"] = display_name(rep, ((p.get("plan") or {}).get("names") or {}).get(rep["file"]))
+        rep["original"], rep["drive_link"] = str(original), p["file"].get("webViewLink")
+        (rep.get("session") or {}).setdefault("display_names", {})[rep["file"]] = rep["display_name"]
+        if p["episode_dir"].exists():
+            link_original(p["episode_dir"], original, rep["display_name"])
+            logic = Path(ws.get("logic_path") or "")
+            if ws.get("logic_path") and logic.is_dir():
+                link_original(logic / "Media" / "Audio Files", original, rep["display_name"])
+            (p["episode_dir"] / "avmapper_report.json").write_text(
+                json.dumps({k: v for k, v in rep.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        archive[str(original)] = {"display_name": rep["display_name"], "drive_link": rep["drive_link"],
+                                  "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
+                                  "episode_dir": str(p["episode_dir"])}
+    ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
+
     if processed:
-        names = ", ".join(p["file"].get("name", "") for p in processed)
+        names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
         notify_new_recordings(processed)
 
