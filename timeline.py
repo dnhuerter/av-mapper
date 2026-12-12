@@ -30,7 +30,9 @@ def sessions(archive: dict, new=()) -> list[dict]:
         if a.get("kind") and s["kind"] in ("other", "ambience"):  # a voice track decides over an ambience track
             s["kind"] = a["kind"]
         s["new"] |= original in new
-        s["tracks"].append({"name": a.get("display_name") or original, "original": original, "link": a.get("drive_link"),
+        s["voices"] = s.get("voices", 0) + (a.get("kind") != "ambience")
+        s["ambience"] = s.get("ambience", 0) + (a.get("kind") == "ambience")
+        s["tracks"].append({"name": a.get("display_name") or original, "kind": a.get("kind"), "original": original, "link": a.get("drive_link"),
                             "script": a.get("script"), "text": a.get("transcript") or ""})
     return sorted(out.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
 
@@ -46,7 +48,13 @@ def html(archive: dict) -> str:
     return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
-def png(archive: dict, new, out: str, label: str = "new", days: int = 10) -> None:
+MAIL_WORDS = {"en": ("new", {"interview": "interview", "studio": "studio", "field": "field", "ambience": "ambience",
+                              "memo": "memo", "other": "recording"}, "{n} voices", "1 voice"),
+              "de": ("neu", {"interview": "Interview", "studio": "Studio", "field": "Feldaufnahme", "ambience": "Atmo",
+                             "memo": "Sprachmemo", "other": "Aufnahme"}, "{n} Stimmen", "1 Stimme")}
+
+
+def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     """Grey archive, the new session in amber. Shows the last `days` recording days."""
     import matplotlib
     matplotlib.use("Agg")
@@ -65,7 +73,7 @@ def png(archive: dict, new, out: str, label: str = "new", days: int = 10) -> Non
     for s in ss:
         start = int(s["at"][11:13] or 0) + int(s["at"][14:16] or 0) / 60 if len(s["at"]) > 15 else 12.0
         x0 = x(s, start)
-        x1 = max(x(s, start + s["duration_s"] / 3600), x0 + curve + 0.05)
+        x1 = max(x(s, start + s["duration_s"] / 3600), x0 + curve + 0.2)
         lane = lanes[s["outdoors"]]
         k = next((i for i, e in enumerate(lane) if e + 0.05 < x0), len(lane))
         lane[k:k + 1] = [x1]
@@ -73,14 +81,20 @@ def png(archive: dict, new, out: str, label: str = "new", days: int = 10) -> Non
         top = max(top, k + 1)
         n = len(s["tracks"])
         for i in range(n):
-            o = (i - (n - 1) / 2) * 0.12
+            o = (i - (n - 1) / 2) * 0.2
             p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o)],
                       [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
-            ax.add_patch(PathPatch(p, fill=False, lw=2 if s["new"] else 0.8, capstyle="round",
-                                   ec="#d9503f" if s["new"] else "#9c978b", alpha=1 if s["new"] else .55, zorder=3 if s["new"] else 1))
+            amb = s["tracks"][i].get("kind") == "ambience"
+            ax.add_patch(PathPatch(p, fill=False, lw=2.6 if s["new"] else 1.6, capstyle="round", zorder=3 if s["new"] else 1,
+                                   ec=("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b", alpha=1 if s["new"] else .5))
         if s["new"]:
             ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
-            ax.text(x1 + .05, y, f" {label} ", va="center", fontsize=7, family="monospace", color="#141413", zorder=5,
+            word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
+            voices = many.format(n=s["voices"]) if s["voices"] != 1 else one
+            text = f"{word} · {kinds.get(s['kind'], kinds['other'])}, {voices}, {round(s['duration_s'] / 60)} min"
+            right = x0 > len(day_list) - 1.5  # keep the tag inside the picture
+            ax.text(x1 if right else x0 + curve + .05, y + (n / 2 * .2 + .55) * (1 if y > 0 else -1), f" {text} ",
+                    ha="right" if right else "left", va="center", fontsize=7, family="monospace", color="#141413", zorder=5,
                     bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
     lim = (top + 1) * lane_h
     for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
@@ -94,7 +108,7 @@ def png(archive: dict, new, out: str, label: str = "new", days: int = 10) -> Non
     ax.set_xlim(-.05, len(day_list) + .3)
     ax.set_ylim(-lim, lim)
     ax.axis("off")
-    fig.set_size_inches(6, min(3.2, .16 * 2 * (top + 1)))  # flat strands, like the page
+    fig.set_size_inches(6, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
     fig.patch.set_facecolor("#f0eee6")
     fig.savefig(out, bbox_inches="tight", pad_inches=.1, facecolor=fig.get_facecolor())
     plt.close(fig)
@@ -127,7 +141,7 @@ mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;heigh
 <div class="keys">${KEYS}</div>
 <input id="q" type="search" placeholder="Search names, scripts and transcripts" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
-<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track. Above the line it was recorded indoors, below it outdoors. Faint strands scored low on quality.</p></div>
+<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality.</p></div>
 <div><h2>Search and open</h2><p>The search covers display names, scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
 <ul id="list"></ul>
 </main><script>{
@@ -138,18 +152,38 @@ const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
 $('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
 const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
 const hit=(s,w)=>w.every(x=>s.tracks.some(t=>(t.name+' '+(t.script||'')+' '+t.text).toLowerCase().includes(x)));
+const ICON={studio:'<rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3M6 18h8"/>',
+ interview:'<circle cx="6.5" cy="6" r="2.6"/><circle cx="14" cy="7" r="2.3"/><path d="M1.5 17c.5-4 2.5-6 5-6s4.5 2 5 6M10.5 17c.6-3 1.8-4.5 3.5-4.5s3.2 1.5 4 4.5"/>',
+ field:'<rect x="5" y="7" width="10" height="11" rx="2"/><path d="M7 7V3M13 7V3"/><circle cx="7" cy="2.5" r="1.5"/><circle cx="13" cy="2.5" r="1.5"/><path d="M8 11h4M8 14h4"/>',
+ ambience:'<path d="M2 8c2-2.5 4-2.5 6 0s4 2.5 6 0 3-2 4-1M2 13c2-2.5 4-2.5 6 0s4 2.5 6 0 3-2 4-1"/>',
+ memo:'<rect x="5" y="1.5" width="10" height="17" rx="2"/><path d="M8 7v5M10 5.5v8M12 8v3"/>',
+ other:'<circle cx="10" cy="10" r="6"/>'};
+const PERSON='<circle cx="4" cy="3" r="2.1"/><path d="M0.5 11c.3-3 1.6-4.6 3.5-4.6s3.2 1.6 3.5 4.6z"/>';
+const WAVE='<path d="M0 6c1.5-2 3-2 4.5 0s3 2 4.5 0" fill="none" stroke-width="1.4"/>';
+const KIND={interview:'Interview',studio:'Studio',field:'Field',ambience:'Atmo',memo:'Memo',other:'Recording'};
+const dur=s=>s.duration_s>=3600?(s.duration_s/3600).toFixed(1)+' h':Math.max(1,Math.round(s.duration_s/60))+' min';
 function draw(w){
-  const svg=$('map'),pl=70,dw=140,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=26,LG=16,L={false:[],true:[]};
+  const svg=$('map'),pl=78,dw=270,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=30,LG=58,CHIP=200,L={false:[],true:[]};
   const x=(d,h)=>pl+DAYS.indexOf(d)*dw+(Math.min(Math.max(h,H0),H1)-H0)/(H1-H0)*dw;
   const vis=S.filter(s=>s.at).map(s=>{const h=+s.at.slice(11,13)+(+s.at.slice(14,16)||0)/60||12,x0=x(s.at.slice(0,10),h);
-    const x1=Math.max(x(s.at.slice(0,10),h+s.duration_s/3600),x0+C+6),l=L[s.outdoors];let k=l.findIndex(e=>e+10<x0);if(k<0){k=l.length;l.push(0)}l[k]=x1;return{s,x0,x1,k}});
-  const sy=40+Math.max(L.false.length,2)*LG+10,Hh=sy+Math.max(L.true.length,2)*LG+30;
-  let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+6}" y="24">${d}</text>`).join('');
-  g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)"/><text x="8" y="${sy-6}">indoors</text><text x="8" y="${sy+16}">outdoors</text>`;
-  for(const{s,x0,x1,k}of vis){const ly=sy+(s.outdoors?1:-1)*(k+1)*LG,n=s.tracks.length,on=!w.length||hit(s,w);let p='';
-    for(let i=0;i<n;i++){const o=(i-(n-1)/2)*2.6,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}"/>`}
-    const op=on?(s.score?.3+.14*s.score:.8):.1;
-    g+=`<a href="#${encodeURIComponent(s.id)}"><title>${esc(s.tracks[0].name)}${n>1?` + ${n-1}`:''}</title><g fill="none" stroke-linecap="round" stroke-width="${s.new?2.6:n==1?2.2:1.5}" style="stroke:var(--${s.kind})" opacity="${op}">${p}<path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="14"/></g></a>`}
+    const x1=Math.max(x(s.at.slice(0,10),h+s.duration_s/3600),x0+C+CHIP),l=L[s.outdoors];let k=l.findIndex(e=>e+12<x0);if(k<0){k=l.length;l.push(0)}l[k]=x1;return{s,x0,x1,k}});
+  const sy=44+Math.max(L.false.length,1)*LG+14,Hh=sy+Math.max(L.true.length,1)*LG+6;
+  let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+8}" y="26">${d}</text>`).join('');
+  g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
+  for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=4.5;let p='';
+    s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${t.kind=='ambience'?'ambience':s.kind})"/>`});
+    const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+18),ix=x0+C+4,px=ix+34,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
+    const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
+      +(s.voices>5?`<text x="${px+52}" y="${cy+4}" style="fill:var(--ink)">+${s.voices-5}</text>`:'')
+      +Array.from({length:s.ambience},(_,i)=>`<g transform="translate(${wx+i*12} ${cy-3})" style="stroke:var(--ambience)">${WAVE}</g>`).join('');
+    const lab=`${KIND[s.kind]}${n>1?' · '+n+' tracks':''} · ${dur(s)}`;
+    g+=`<a href="#${encodeURIComponent(s.id)}" opacity="${op}"><title>${esc(s.tracks.map(t=>t.name).join('\n'))}</title>
+      <g fill="none" stroke-linecap="round" stroke-width="${s.new?3.6:3}">${p}</g>
+      <rect x="${ix}" y="${cy-15}" width="30" height="30" rx="8" style="fill:var(--bg);stroke:var(--${s.kind})" stroke-width="1.2"/>
+      <g transform="translate(${ix+4} ${cy-11}) scale(1.1)" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--${s.kind})">${ICON[s.kind]||ICON.other}</g>
+      <g style="fill:var(--ink)">${ppl}</g>
+      <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}</text>
+      <path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="16"/></a>`}
   svg.setAttribute('width',W);svg.setAttribute('height',Hh);svg.innerHTML=g;
 }
 function snip(t,w){if(!w.length)return'';const i=t.toLowerCase().indexOf(w[0]);if(i<0)return'';
@@ -164,7 +198,7 @@ $('q').addEventListener('input',run);run();
 
 if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
     png(json.loads(open(sys.argv[2], encoding="utf-8").read()), sys.argv[4:], sys.argv[3],
-        label="neu" if os.environ.get("AVMAPPER_MAIL_LANG") == "de" else "new")
+        lang=os.environ.get("AVMAPPER_MAIL_LANG", "en"))
 elif __name__ == "__main__":  # rebuild the page from the local archive index
     cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
     with open(os.path.join(cache, "archive_index.json"), encoding="utf-8") as f:

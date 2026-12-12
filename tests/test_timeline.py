@@ -44,7 +44,7 @@ class TimelineTest(unittest.TestCase):
             self.skipTest("matplotlib only in .venv-analysis")
         with tempfile.TemporaryDirectory() as d:
             out = Path(d, "t.png")
-            timeline.png(ARCHIVE, ["/rec/memo.m4a"], str(out))
+            timeline.png(ARCHIVE, ["/rec/memo.m4a"], str(out), lang="de")
             self.assertEqual(out.read_bytes()[:4], b"\x89PNG")
 
     def test_status_line(self):
