@@ -7,7 +7,14 @@ sys.path.insert(0, str(ROOT))
 from datetime import date  # noqa: E402
 
 from project_docs import (build_index, classify, match_plan, missed_recordings, parse_freetext, parse_plan,  # noqa: E402
-                          plan_check, read_text)
+                          plan_check, read_text, script_setup, setup_check)
+from report_mail import display_name  # noqa: E402
+
+SOLO = ("SHOW (case, 2017)\nS01E05: Title\nCall-To-Action:\n"
+        "Host A: Hey, before we start, a short note from me and Author B about the new season.\n"
+        "Author B: Hi, this is Author B, the voice from off. You can support us now.\n"
+        "Section 1: Opening\n" + "It is quiet in the courtroom when the witness speaks about that day. " * 20 +
+        "\nMy name is Host and this is the show.\nCredits:\nArtikel: Some article\nArtikel: Another one\n")
 from report_mail import session_text  # noqa: E402
 
 FIX = ROOT / "benchmarks" / "fixtures"
@@ -57,6 +64,25 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual([(e["date"], e["time"]) for e in missed], [("2027-01-14", "15:30")])
         self.assertEqual(missed_recordings(plan, [], ["2027-01-15T08:00:00Z"], today), [])  # uploaded, not analysed yet
         self.assertEqual(missed_recordings(plan, [], [], date(2027, 3, 1)), [])  # too old, stays quiet
+
+    def test_solo_setup_from_script_and_folder(self):
+        setup = script_setup("Scripts for Host A (ready to record)/S01E05.txt", SOLO)
+        self.assertEqual((setup["format"], setup["host"], setup["expected_speakers"], setup["ready"]),
+                         ("solo", "Host", 1, True))
+        self.assertEqual([v["name"] for v in setup["voices"]], ["Host", "Host A", "Author B"])  # no "Artikel"
+        idx = build_index([("Scripts for Host A (ready to record)/S01E05.txt", SOLO)])
+        self.assertEqual(idx["setup"]["format"], "solo")
+        rep = {"file": "take1.wav", "content": "speech", "source_type": "studio"}
+        check = setup_check([rep], idx["setup"])
+        self.assertEqual(check["kind"], "host")
+        self.assertEqual(display_name(rep, check["names"]["take1.wav"], lang="en"), "Host, voice track, studio")
+        self.assertEqual(setup_check([rep, dict(rep, file="take2.wav")], idx["setup"])["names"], {})
+
+    def test_dialogue_setup(self):
+        text = "\n".join(f"Host A: line {i} with a few more words\nGuest B: answer {i} with words" for i in range(6))
+        setup = script_setup("ep.txt", text)
+        self.assertEqual((setup["format"], setup["expected_speakers"]), ("dialogue", 2))
+        self.assertEqual(setup_check([{"file": "x", "content": "speech"}], setup), {})
 
 
 if __name__ == "__main__":

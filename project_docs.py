@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -173,14 +174,79 @@ def parse_plan(text: str) -> list[dict]:
     return entries
 
 
+# Labels that look like "Name:" but are script structure, not voices
+NOT_VOICES = r"section|teil|akt|szene|scene|credits|quellen?|sources?|music|musik|sound|license|lizenz|artikel|article|" \
+    r"fachartikel|buch|book|doku|link|memo|notiz|note|anmerkung|cta|intro|outro|episode|folge|titel|title|" \
+    r"schlagwörter|tags|triggerwarnung|werbung|insta(gram)?|steady|youtube|spotify"
+LABEL_RX = r"^\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,20}(?: [A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{0,20})?):\s*(\S.*)"
+
+
+def script_setup(name: str, text: str) -> dict:
+    """Who speaks in a script, read like an editor would: labelled lines ("Host A: ...") count for that voice,
+    unlabelled prose is narration by the host. The host's name comes from a self-introduction
+    ("My name is ..."), the credits ("Hosting: ..."), the folder ("scripts for ...") or the busiest label.
+    format: solo (one narrating voice, maybe short inserts), dialogue (several voices with real shares)."""
+    labelled, narration, narr_lines = Counter(), 0, []
+    for ln in text.splitlines():
+        m = re.match(LABEL_RX, ln)
+        if m and not re.fullmatch(NOT_VOICES, m.group(1).lower()):
+            labelled[m.group(1)] += len(m.group(2).split())
+        elif ln.strip():
+            narration += len(ln.split())
+            narr_lines.append(ln)
+    prose = "\n".join(narr_lines)
+    found = ((r"(?i:mein name ist|ich hei(?:ß|ss)e|my name is)\s+([A-ZÄÖÜ][\wäöüß-]+)", prose),
+             (r"(?i:hosting|moderation|host|presenter|narrator|sprecher(?:in)?)\b[^:\n]{0,20}:\s*([A-ZÄÖÜ][\wäöüß-]+)", prose),
+             (r"(?i:für|for)\s+([A-ZÄÖÜ][\wäöüß-]+)", name))
+    host = next((m.group(1) for rx, where in found if (m := re.search(rx, where))), None)
+    host = host or (labelled.most_common(1)[0][0] if labelled else None)
+    words = Counter(labelled)
+    if narration > sum(labelled.values()):
+        words[host] += narration  # prose dominates: it is the host narrating
+    total = sum(words.values()) or 1
+    voices = [{"name": n, "role": "host" if n == host else "voice", "share": round(w / total, 2)}
+              for n, w in words.most_common() if n]
+    main = [v for v in voices if v["share"] >= 0.2]
+    return {"format": "solo" if len(main) <= 1 else "dialogue", "host": host, "voices": voices,
+            "expected_speakers": max(1, len(main)),
+            "ready": bool(re.search(r"aufnahmebereit|ready to record|ready for recording", name, re.I))}
+
+
+def project_setup(setups: list[dict]) -> dict | None:
+    """The production's usual setup: the most common format and host over all scripts."""
+    if not setups:
+        return None
+    (fmt, host), n = Counter((s["format"], s["host"]) for s in setups).most_common(1)[0]
+    first = next(s for s in setups if (s["format"], s["host"]) == (fmt, host))
+    return {"format": fmt, "host": host, "expected_speakers": first["expected_speakers"],
+            "voices": first["voices"], "scripts": n}
+
+
+def setup_check(session_reports: list[dict], setup: dict | None) -> dict:
+    """Without a plan entry: name the voice track after the host when the production is a solo show.
+    Same shape as plan_check() so names and kind flow into display names and the mail."""
+    if not setup or setup.get("format") != "solo" or not setup.get("host"):
+        return {}
+    voices = [r for r in session_reports if r.get("content") == "speech"]
+    # shortcut: only a single voice track is named; several tracks in a solo show need the voice matching
+    names = {voices[0]["file"]: {"name": setup["host"], "role": "host"}} if len(voices) == 1 else {}
+    return {"entry": None, "names": names, "missing": [], "kind": "host",
+            "expected_speakers": setup.get("expected_speakers")}
+
+
 def build_index(docs: list[tuple[str, str]]) -> dict:
-    """docs = [(name, text)]. Returns {"documents": [{name, kind}], "plan": [entries]}."""
+    """docs = [(name, text)], name may carry the folder path. Returns
+    {"documents": [{name, kind, setup?}], "plan": [entries], "setup": project setup or None}."""
     index = {"documents": [], "plan": []}
     for name, text in docs:
         kind = classify(name, text)
-        index["documents"].append({"name": name, "kind": kind})
+        doc = {"name": name, "kind": kind}
         if kind == "plan":
             index["plan"] += parse_plan(text) or parse_freetext(text)
+        if kind == "script":
+            doc["setup"] = script_setup(name, text)
+        index["documents"].append(doc)
+    index["setup"] = project_setup([d["setup"] for d in index["documents"] if d.get("setup")])
     return index
 
 
@@ -238,4 +304,5 @@ def plan_check(session_reports: list[dict], entry: dict | None) -> dict:
     planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview" else None)
     if planned and len(voices) < planned:
         missing.append({"code": "missing_tracks", "planned": planned, "found": len(voices)})
-    return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind")}
+    return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind"),
+            "expected_speakers": len(people) or None}
