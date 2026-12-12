@@ -49,7 +49,8 @@ With a production plan in the project folder it names the scheduled people ("Hos
 - **Scores quality per track from 1 to 5** over speech passages only: Brouhaha SNR, noise floor measured in the pauses (ffmpeg), level spread, reverb, DNSMOS. Studio recordings get stricter limits (noise floor ≤ -60 dBFS, otherwise -50; C50 ≥ 15 dB). All limits are configurable.
 - **Flags takes that seem to end mid-sentence.**
 - **Gives a concrete heads-up** when something stands out: noise floor, room, outside noise, level swings, cut-off takes, ambience shorter than the interview.
-- Creates the episode folder with a copy of the Logic template, the audio, the script and `avmapper_report.json` with everything it detected.
+- **Index, not copies:** originals are never renamed, moved or copied. Every track gets a readable display name such as "Person A, voice track, studio, mic 1" (who from the production plan, what, which source, which mic). The episode folder and the Logic project's `Media/Audio Files` get a link with that name that points to the untouched original; the mail only shows display names. A local archive index (`.cache/archive_index.json`) maps every display name to the original file, its Drive link, recording time and session. With `AVMAPPER_RECORDINGS_DIR` pointing to a local mirror of the recordings folder (e.g. Google Drive for desktop), avmapper reads the originals there and downloads nothing; without it, the links point to the downloaded file in `downloads/`.
+- Creates the episode folder with a copy of the Logic template, the links to the audio, the script and `avmapper_report.json` with everything it detected.
 - Places comments from the script Google Doc on the timeline via the transcript (`Feedback_Marker.txt`).
 - Sends one short, personal update per session (not per file), in English or German (`AVMAPPER_MAIL_LANG=en|de`).
 
@@ -84,7 +85,7 @@ Audio first. Video comes later.
   1. Gmail first: Google is already connected, so it only needs read access filtered by label or sender.
   2. Slack and Linear next: each needs its own app with a token, set up once.
   3. Extract agreements such as "interview moved to Tuesday" with a language model, with a benchmark for the error rate.
-- **Index, not copies:** originals are never renamed, moved or copied; 90+ hours of audio (let alone video) are too big for that. Instead the index gives every track a readable display name such as "Speaker A, voice track, studio, mic 1" that links to the original file and where it lives. Timeline, mail and search only show these names; one click opens the original. (Today the episode folder still gets a copy of the audio; that will be replaced by links.)
+- **Index, not copies, everywhere:** the episode folder, Logic and the mail already use display names and links instead of copies (see above). Next: the timeline and the search show the same names, one click opens the original, and the index also remembers originals on drives that are not connected.
 - **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
 - **Search and status:** a searchable full index of the whole archive, and the project and archive status in each mail, not just the new file.
@@ -103,7 +104,7 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
    `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
    The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB) to `~/panns_data` and `~/.cache/avmapper`.
 4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
-5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs for recordings, scripts and the project folder, or a local project folder, editing folder, mail addresses, mail language). This file stays local.
+5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs for recordings, scripts and the project folder, or a local project folder, optionally the local mirror of the recordings folder (`AVMAPPER_RECORDINGS_DIR`) so nothing gets downloaded, editing folder, mail addresses, mail language). This file stays local.
 6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password; it runs daily at 06:00, change `StartCalendarInterval` for another time), copy it to `~/Library/LaunchAgents/` and load it:
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
 
