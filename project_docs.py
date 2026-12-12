@@ -11,6 +11,8 @@ import re
 import shutil
 import subprocess
 import zipfile
+from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 
 from detection import name_tracks
@@ -31,6 +33,10 @@ COLUMNS = {
     "device": r"(device|gerät|recorder|equipment|technik)",
     "kind": r"^(type|kind|art|format|typ)$",
 }
+# Free-text plan lines: a date plus one of these words means a planned recording (release dates stay out)
+RECORDING_WORDS = r"aufnahme|aufnehmen|aufzeichnung|recording|record|interview|gespräch|dreh|session|einsprechen|vertonung|studiotermin"
+DATE_RX = r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4})\b"
+TIME_RX = r"\b([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:uhr|h\b)|\b([01]?\d|2[0-3]):([0-5]\d)\b"
 
 
 def read_text(path: Path) -> str:
@@ -92,9 +98,9 @@ def classify(name: str, text: str) -> str:
     bullets = sum(bool(re.match(r"^([-*•]|\d+[.)])\s", ln)) for ln in lines)
     if speaker_lines >= max(3, len(lines) // 5):
         return "script"
-    if bullets >= max(3, len(lines) // 3):
+    if bullets >= max(3, len(lines) // 3) and not parse_freetext(text):
         return "outline"
-    return "other"
+    return "plan" if parse_freetext(text) else "other"
 
 
 def _date(value: str) -> str | None:
@@ -105,6 +111,41 @@ def _date(value: str) -> str | None:
         d, mo, y = m.groups()
         return f"{int(y) + 2000 if len(y) == 2 else int(y):04d}-{int(mo):02d}-{int(d):02d}"
     return None
+
+
+def _time(value: str) -> str | None:
+    """HH:MM from "14:00", "14.30 Uhr", "9 Uhr", "10h"."""
+    if m := re.search(TIME_RX, value.lower()):
+        h, mi = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        return f"{int(h):02d}:{int(mi or 0):02d}"
+    return None
+
+
+def _kind(text: str, people: int = 0) -> str | None:
+    t = text.lower()
+    if re.search(r"interview|gespräch", t) or (not t and people >= 2):
+        return "interview"
+    return "host" if re.search(r"moderation|host|sprecher|einsprechen|narration|vo\b", t) else t or None
+
+
+def parse_freetext(text: str) -> list[dict]:
+    """Plan entries from prose (call notes, mails, to-do docs): every clause with a date and a recording word.
+    Several appointments on one day stay separate entries, each with the time written after its date."""
+    entries = []
+    for clause in re.split(r"[;\n]|\s[–-]\s", text):
+        low = clause.lower()
+        if not re.search(RECORDING_WORDS, low):
+            continue  # release, publishing or deadline dates are not recording appointments
+        dates = list(re.finditer(DATE_RX, clause))
+        for i, m in enumerate(dates):
+            # shortcut: numeric dates with year only; "5. März" or "3.10." are skipped
+            after = clause[m.end():dates[i + 1].start() if i + 1 < len(dates) else None]
+            if day := _date(m.group()):
+                entries.append({"date": day, "time": _time(after), "location": None, "people": [],
+                                "planned_tracks": None, "device": None,
+                                "kind": "interview" if re.search(r"interview|gespräch", low)
+                                else "host" if re.search(r"moderation|sprecher|einsprechen", low) else None})
+    return entries
 
 
 def parse_plan(text: str) -> list[dict]:
@@ -127,23 +168,88 @@ def parse_plan(text: str) -> list[dict]:
         tracks = re.search(r"\d+", get(r, "tracks"))
         kind = get(r, "kind").lower()
         entries.append({
-            "date": day, "time": get(r, "time") or None, "location": get(r, "location") or None,
+            "date": day, "time": _time(get(r, "time")) or get(r, "time") or None, "location": get(r, "location") or None,
             "people": people, "planned_tracks": int(tracks.group()) if tracks else None,
             "device": get(r, "device") or None,
-            "kind": "interview" if re.search(r"interview|gespräch", kind) or (not kind and len(people) >= 2)
-            else "host" if re.search(r"moderation|host|sprecher|narration|vo\b", kind) else kind or None,
+            "kind": _kind(kind, len(people)),
         })
     return entries
 
 
+# Labels that look like "Name:" but are script structure, not voices
+NOT_VOICES = r"section|teil|akt|szene|scene|credits|quellen?|sources?|music|musik|sound|license|lizenz|artikel|article|" \
+    r"fachartikel|buch|book|doku|link|memo|notiz|note|anmerkung|cta|intro|outro|episode|folge|titel|title|" \
+    r"schlagwörter|tags|triggerwarnung|werbung|insta(gram)?|steady|youtube|spotify"
+LABEL_RX = r"^\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,20}(?: [A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{0,20})?):\s*(\S.*)"
+
+
+def script_setup(name: str, text: str) -> dict:
+    """Who speaks in a script, read like an editor would: labelled lines ("Host A: ...") count for that voice,
+    unlabelled prose is narration by the host. The host's name comes from a self-introduction
+    ("My name is ..."), the credits ("Hosting: ..."), the folder ("scripts for ...") or the busiest label.
+    format: solo (one narrating voice, maybe short inserts), dialogue (several voices with real shares)."""
+    labelled, narration, narr_lines = Counter(), 0, []
+    for ln in text.splitlines():
+        m = re.match(LABEL_RX, ln)
+        if m and not re.fullmatch(NOT_VOICES, m.group(1).lower()):
+            labelled[m.group(1)] += len(m.group(2).split())
+        elif ln.strip():
+            narration += len(ln.split())
+            narr_lines.append(ln)
+    prose = "\n".join(narr_lines)
+    found = ((r"(?i:mein name ist|ich hei(?:ß|ss)e|my name is)\s+([A-ZÄÖÜ][\wäöüß-]+)", prose),
+             (r"(?i:hosting|moderation|host|presenter|narrator|sprecher(?:in)?)\b[^:\n]{0,20}:\s*([A-ZÄÖÜ][\wäöüß-]+)", prose),
+             (r"(?i:für|for)\s+([A-ZÄÖÜ][\wäöüß-]+)", name))
+    host = next((m.group(1) for rx, where in found if (m := re.search(rx, where))), None)
+    host = host or (labelled.most_common(1)[0][0] if labelled else None)
+    words = Counter(labelled)
+    if narration > sum(labelled.values()):
+        words[host] += narration  # prose dominates: it is the host narrating
+    total = sum(words.values()) or 1
+    voices = [{"name": n, "role": "host" if n == host else "voice", "share": round(w / total, 2)}
+              for n, w in words.most_common() if n]
+    main = [v for v in voices if v["share"] >= 0.2]
+    return {"format": "solo" if len(main) <= 1 else "dialogue", "host": host, "voices": voices,
+            "expected_speakers": max(1, len(main)),
+            "ready": bool(re.search(r"aufnahmebereit|ready to record|ready for recording", name, re.I))}
+
+
+def project_setup(setups: list[dict]) -> dict | None:
+    """The production's usual setup: the most common format and host over all scripts."""
+    if not setups:
+        return None
+    (fmt, host), n = Counter((s["format"], s["host"]) for s in setups).most_common(1)[0]
+    first = next(s for s in setups if (s["format"], s["host"]) == (fmt, host))
+    return {"format": fmt, "host": host, "expected_speakers": first["expected_speakers"],
+            "voices": first["voices"], "scripts": n}
+
+
+def setup_check(session_reports: list[dict], setup: dict | None, library: dict | None = None) -> dict:
+    """Without a plan entry: name the voice track after the host when the production is a solo show.
+    Same shape as plan_check() so names and kind flow into display names and the mail."""
+    if not setup or setup.get("format") != "solo" or not setup.get("host"):
+        return {}
+    voices = [r for r in session_reports if r.get("content") == "speech"]
+    # one voice track: it is the host ("deduced"); several: only the track whose voice is the host's
+    names = name_tracks(voices, [{"name": setup["host"], "role": "host"}], library)
+    names = {f: p for f, p in names.items() if len(voices) == 1 or p["by"] == "voice"}
+    return {"entry": None, "names": names, "missing": [], "kind": "host",
+            "expected_speakers": setup.get("expected_speakers")}
+
+
 def build_index(docs: list[tuple[str, str]]) -> dict:
-    """docs = [(name, text)]. Returns {"documents": [{name, kind}], "plan": [entries]}."""
+    """docs = [(name, text)], name may carry the folder path. Returns
+    {"documents": [{name, kind, setup?}], "plan": [entries], "setup": project setup or None}."""
     index = {"documents": [], "plan": []}
     for name, text in docs:
         kind = classify(name, text)
-        index["documents"].append({"name": name, "kind": kind})
+        doc = {"name": name, "kind": kind}
         if kind == "plan":
-            index["plan"] += parse_plan(text)
+            index["plan"] += parse_plan(text) or parse_freetext(text)
+        if kind == "script":
+            doc["setup"] = script_setup(name, text)
+        index["documents"].append(doc)
+    index["setup"] = project_setup([d["setup"] for d in index["documents"] if d.get("setup")])
     return index
 
 
@@ -155,9 +261,38 @@ def match_plan(session_reports: list[dict], plan: list[dict]) -> dict | None:
     device = next((r.get("device") for r in session_reports if r.get("device")), "") or ""
     same_day = [e for e in plan if e["date"] == when[:10]]
     fits = [e for e in same_day if not e.get("device") or e["device"].lower() in device.lower()
-            or device.lower() in e["device"].lower()]
-    # shortcut: with several entries on one day we take the first fitting one; time of day comes later
-    return (fits or same_day or [None])[0]
+            or device.lower() in e["device"].lower()] or same_day
+    # several appointments that day: the one whose planned start is closest to the recording start
+    return min(fits, key=lambda e: _gap(e, when)) if fits else None
+
+
+def _minutes(hhmm: str | None) -> int | None:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:5]) if hhmm and re.fullmatch(r"\d{2}:\d{2}", hhmm) else None
+
+
+def _gap(entry: dict, when: str) -> int:
+    """Minutes between planned start and recording start; unknown times sort last but still match."""
+    a, b = _minutes(entry.get("time")), _minutes(when[11:16] if len(when) >= 16 else None)
+    return abs(a - b) if a is not None and b is not None else 24 * 60
+
+
+def missed_recordings(plan: list[dict], recorded: list[str], uploaded: list[str], today: date,
+                      grace_days: int = 1, lookback_days: int = 7) -> list[dict]:
+    """Planned appointments with no recording. recorded = recorded_at of known recordings (with time if known),
+    uploaded = upload days of all audio in the recordings folder (catches files not analysed yet).
+    Only appointments between lookback_days ago and grace_days ago, so late uploads and old history stay quiet."""
+    out = []
+    for e in plan:
+        d = date.fromisoformat(e["date"])
+        if not today - timedelta(days=lookback_days) <= d <= today - timedelta(days=grace_days):
+            continue
+        same_day = [w for w in recorded if w[:10] == e["date"]]
+        # with a planned time, a recording counts only within 3 hours of it (several appointments per day)
+        hit = any(_gap(e, w) <= 180 or _gap(e, w) == 24 * 60 for w in same_day)
+        late_upload = any(d <= date.fromisoformat(u[:10]) <= d + timedelta(days=grace_days) for u in uploaded)
+        if not hit and not (late_upload and not same_day):
+            out.append(e)
+    return out
 
 
 def plan_check(session_reports: list[dict], entry: dict | None, library: dict | None = None) -> dict:
@@ -171,4 +306,5 @@ def plan_check(session_reports: list[dict], entry: dict | None, library: dict | 
     planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview" else None)
     if planned and len(voices) < planned:
         missing.append({"code": "missing_tracks", "planned": planned, "found": len(voices)})
-    return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind")}
+    return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind"),
+            "expected_speakers": len(people) or None}

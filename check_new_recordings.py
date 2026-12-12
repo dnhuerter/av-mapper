@@ -7,7 +7,7 @@ import re
 import shutil
 import smtplib
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -17,8 +17,8 @@ from googleapiclient.http import MediaIoBaseDownload
 
 from detection import (describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
                        speakers, tokenize_name)
-from project_docs import build_index, match_plan, plan_check, read_text
-from report_mail import display_name, session_text, subject
+from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
+from report_mail import display_name, missed_text, session_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -586,20 +586,28 @@ def load_project_index(service) -> dict:
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
     docs: list[tuple[str, str]] = []
     exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
-    for f in list_files(service, PROJECT_FOLDER_ID):
+    files, folders = [], [(PROJECT_FOLDER_ID, "")] if PROJECT_FOLDER_ID else []
+    while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
+        folder_id, path = folders.pop()
+        for f in list_files(service, folder_id):
+            if f.get("mimeType") == "application/vnd.google-apps.folder":
+                folders.append((f["id"], f"{path}{f.get('name', '')}/"))
+            else:
+                files.append(dict(f, path=path))
+    for f in files:
         name, mime = f.get("name", ""), f.get("mimeType") or ""
         try:
             if mime in exports:
                 data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute()
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
-                docs.append((name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
+                docs.append((f["path"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / name)
-                docs.append((name, read_text(local)))
+                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["path"] / name)
+                docs.append((f["path"] + name, read_text(local)))
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
-        docs += [(p.name, read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
+        docs += [(str(p.relative_to(PROJECT_DIR)), read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
     index = build_index([d for d in docs if d[1].strip()])
     cache = BASE_DIR / ".cache" / "project_index.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -761,6 +769,18 @@ def main() -> None:
                 continue
             audio_items.append(f)
 
+    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    plan = project.get("plan") or []
+    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
+    # Heads-up once per planned appointment that has no recording (also on days without new files)
+    alerted = set(state.get("missed_alerted", []))
+    missed = [e for e in missed_recordings(plan, [a["recorded_at"] for a in archive.values() if a.get("recorded_at")],
+                                           [f["createdTime"] for f in audio_items if f.get("createdTime")], date.today())
+              if f"{e['date']} {e.get('time')}" not in alerted]
+    if missed and send_email(*missed_text(missed)):
+        state["missed_alerted"] = sorted(alerted | {f"{e['date']} {e.get('time')}" for e in missed})
+        save_seen_state(state)
+
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
         print("No new audio recordings found.")
@@ -817,7 +837,6 @@ def main() -> None:
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
 
-    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     # Known voices (name → fingerprint): private, local only, gitignored
     voices_file = BASE_DIR / ".cache" / "voices.json"
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
@@ -825,10 +844,11 @@ def main() -> None:
         p["report"]["speakers"] = speakers(p["report"], library)
     link_double_enders([p["report"] for p in processed])
     sessions = group_sessions([p["report"] for p in processed])
-    plan = project.get("plan") or []
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
-        check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan), library)
+        reps = [p["report"] for p in members]
+        # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
+        check = plan_check(reps, match_plan(reps, plan), library) or setup_check(reps, project.get("setup"), library)
         for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
             n = (check.get("names") or {}).get(p["report"]["file"])
             if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):
@@ -838,12 +858,14 @@ def main() -> None:
         for p in members:
             p["report"]["session"], p["plan"] = g, check
             p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None
+            # for speaker diarization: how many voices this production usually has
+            p["report"]["expected_speakers"] = (check.get("expected_speakers")
+                                                or (project.get("setup") or {}).get("expected_speakers"))
     if library:
         voices_file.parent.mkdir(parents=True, exist_ok=True)
         voices_file.write_text(json.dumps(library), encoding="utf-8")
 
     # Index, not copies: every track gets a display name that points to the untouched original
-    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     for p in processed:
         rep, ws, original = p["report"], p["workspace"], p["original"]
         rep["display_name"] = display_name(rep, ((p.get("plan") or {}).get("names") or {}).get(rep["file"]))
