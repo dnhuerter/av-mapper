@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import timeline  # noqa: E402
-from report_mail import status_text  # noqa: E402
+from report_mail import mail_html, status_text  # noqa: E402
 
 ARCHIVE = {
     "/rec/ZOOM0001_Tr1.WAV": {"display_name": "Person A, voice track, studio, mic 1", "session": "s1", "kind": "interview",
@@ -52,6 +52,16 @@ class TimelineTest(unittest.TestCase):
                    "plan": [{"date": "2026-11-01"}, {"date": "2026-11-12"}]}
         text = status_text(timeline.status(ARCHIVE), project, date(2026, 11, 9), lang="en")
         self.assertEqual(text, "Archive: 3 sessions, 1.0 h, 5 tracks. Project: 1 scripts, next planned recording Thursday, 2026-11-12.")
+
+        self.assertEqual(status_text(timeline.status(ARCHIVE), project, date(2026, 11, 9), lang="en", archive=False),
+                         "Project: 1 scripts, next planned recording Thursday, 2026-11-12.")
+
+    def test_mail_html(self):
+        page = mail_html("New recording: <A>", "First.\n\n――――\n\nSecond.", timeline.status(ARCHIVE), "file:///x", True, lang="en")
+        self.assertIn("&lt;A&gt;", page)
+        self.assertIn('src="cid:timeline"', page)
+        self.assertIn("<hr", page)
+        self.assertIn(">3</div><div style=\"font-size:13px;color:#6b675e\">sessions", page)
 
 
 if __name__ == "__main__":

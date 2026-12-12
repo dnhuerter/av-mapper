@@ -9,6 +9,7 @@ archive = .cache/archive_index.json: {original path: {display_name, recorded_at,
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from datetime import datetime
@@ -69,7 +70,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     x = lambda s, h: day_list.index(s["at"][:10]) + (min(max(h, h0), h1) - h0) / (h1 - h0)  # noqa: E731
     fig, ax = plt.subplots(figsize=(6, 2.6), dpi=200)
     lanes = {False: [], True: []}
-    top = 0
+    top, tag = 0, None
     for s in ss:
         start = int(s["at"][11:13] or 0) + int(s["at"][14:16] or 0) / 60 if len(s["at"]) > 15 else 12.0
         x0 = x(s, start)
@@ -92,10 +93,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
             voices = many.format(n=s["voices"]) if s["voices"] != 1 else one
             text = f"{word} · {kinds.get(s['kind'], kinds['other'])}, {voices}, {round(s['duration_s'] / 60)} min"
-            right = x0 > len(day_list) - 1.5  # keep the tag inside the picture
-            ax.text(x1 if right else x0 + curve + .05, y + (n / 2 * .2 + .55) * (1 if y > 0 else -1), f" {text} ",
-                    ha="right" if right else "left", va="center", fontsize=7, family="monospace", color="#141413", zorder=5,
-                    bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
+            tag = (x0 + curve, y + (n / 2 * .2 + .6) * (1 if y > 0 else -1), s["kind"], text)
     lim = (top + 1) * lane_h
     for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
         ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
@@ -110,8 +108,56 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     ax.axis("off")
     fig.set_size_inches(6, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
     fig.patch.set_facecolor("#f0eee6")
+    if tag:  # illustrated tile + tag next to the new strand, placed after the figure has its final size
+        tx, ty, kind, text = tag
+        fx, fy = fig.transFigure.inverted().transform(ax.transData.transform((tx, ty)))
+        w, h = .3 / fig.get_figwidth(), .3 / fig.get_figheight()
+        right = fx + w + len(text) * .075 / 6 > .97  # keep the tag inside the picture
+        fx = min(fx, .97 - w - len(text) * .075 / 6) if right else fx
+        _tile(fig.add_axes([fx, fy - h / 2, w, h]), kind)
+        fig.text(fx + w + .01, fy, f" {text} ", va="center", fontsize=7, family="monospace", color="#141413",
+                 bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
     fig.savefig(out, bbox_inches="tight", pad_inches=.1, facecolor=fig.get_facecolor())
     plt.close(fig)
+
+
+COLOURS = {"interview": "#d9503f", "studio": "#6f9bd6", "ambience": "#5f8f5a", "memo": "#d89aa8", "field": "#3f6b5c",
+           "other": "#9c978b"}
+
+
+def _tile(ax, kind: str) -> None:
+    """The page's flat collage illustration for one kind, drawn with matplotlib on a 40x40 tile."""
+    from matplotlib.patches import Arc, Circle, Ellipse, FancyBboxPatch, Rectangle
+    ink, paper, pink = "#141413", "#faf9f5", "#d89aa8"
+    ax.set_xlim(0, 40)
+    ax.set_ylim(40, 0)
+    ax.set_facecolor(COLOURS.get(kind, COLOURS["other"]))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    box = lambda x, y, w, h, r, c: FancyBboxPatch((x + r, y + r), w - 2 * r, h - 2 * r, f"round,pad={r}", fc=c, ec="none")  # noqa: E731
+    shapes = {
+        "studio": [Circle((29, 11), 8, fc=pink), box(15, 6, 10, 18, 4.5, ink),
+                   Arc((20, 18), 18, 18, theta1=0, theta2=180, ec=ink, lw=1.6)],
+        "interview": [Circle((13, 14), 5.5, fc=ink), Ellipse((13, 37), 20, 26, fc=ink),
+                      Circle((27, 16), 5, fc=paper), Ellipse((27, 38), 18, 24, fc=paper)],
+        "field": [Rectangle((11, 15), 18, 21, fc=paper), Circle((15, 7), 3.2, fc=ink), Circle((25, 7), 3.2, fc=ink)],
+        "ambience": [Circle((28, 13), 7, fc=pink), Ellipse((20, 42), 60, 24, fc=paper)],
+        "memo": [box(12, 5, 16, 30, 2.5, ink)],
+    }
+    for sh in shapes.get(kind, [Circle((20, 20), 9, fc=paper)]):
+        ax.add_patch(sh)
+    lines = {"studio": [((20, 20), (27, 33)), ((13, 27), (34, 34))], "field": [((15, 25), (21, 21)), ((15, 25), (25, 25)),
+             ((15, 25), (29, 29)), ((15, 15), (15, 8)), ((25, 25), (15, 8))], "memo": [((16, 16), (17, 23)), ((19, 19), (13, 27)),
+             ((22, 22), (15, 25)), ((25, 25), (18, 22))]}
+    for xs, ys in lines.get(kind, []):
+        ax.plot(xs, ys, color=paper if kind == "memo" else ink, lw=1.4, solid_capstyle="round")
+    if kind == "ambience":
+        ax.plot([3 + i / 2 for i in range(45)], [21 - 3 * math.sin(i / 3.6) for i in range(45)], color=ink, lw=1.4)
+    for v in range(5, 40, 5):  # graph paper over the collage
+        ax.axhline(v, color=ink, alpha=.18, lw=.3)
+        ax.axvline(v, color=ink, alpha=.18, lw=.3)
 
 
 PAGE = r"""<!DOCTYPE html>
@@ -152,18 +198,21 @@ const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
 $('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
 const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
 const hit=(s,w)=>w.every(x=>s.tracks.some(t=>(t.name+' '+(t.script||'')+' '+t.text).toLowerCase().includes(x)));
-const ICON={studio:'<rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3M6 18h8"/>',
- interview:'<circle cx="6.5" cy="6" r="2.6"/><circle cx="14" cy="7" r="2.3"/><path d="M1.5 17c.5-4 2.5-6 5-6s4.5 2 5 6M10.5 17c.6-3 1.8-4.5 3.5-4.5s3.2 1.5 4 4.5"/>',
- field:'<rect x="5" y="7" width="10" height="11" rx="2"/><path d="M7 7V3M13 7V3"/><circle cx="7" cy="2.5" r="1.5"/><circle cx="13" cy="2.5" r="1.5"/><path d="M8 11h4M8 14h4"/>',
- ambience:'<path d="M2 8c2-2.5 4-2.5 6 0s4 2.5 6 0 3-2 4-1M2 13c2-2.5 4-2.5 6 0s4 2.5 6 0 3-2 4-1"/>',
- memo:'<rect x="5" y="1.5" width="10" height="17" rx="2"/><path d="M8 7v5M10 5.5v8M12 8v3"/>',
- other:'<circle cx="10" cy="10" r="6"/>'};
+// flat collage illustrations on graph paper, 40x40, paper=#faf9f5 ink=#141413
+const ART={studio:'<circle cx="29" cy="11" r="8" fill="#d89aa8"/><rect x="15" y="6" width="10" height="18" rx="5" fill="#141413"/><path d="M11 18a9 9 0 0 0 18 0M20 27v6M13 34h14" fill="none" stroke="#141413" stroke-width="2.4"/>',
+ interview:'<circle cx="13" cy="14" r="5.5" fill="#141413"/><path d="M3 36c0-9 4.5-13 10-13s10 4 10 13z" fill="#141413"/><circle cx="27" cy="16" r="5" fill="#faf9f5"/><path d="M18 36c0-8 4-12 9-12s9 4 9 12z" fill="#faf9f5"/>',
+ field:'<rect x="11" y="15" width="18" height="21" rx="2" fill="#faf9f5"/><path d="M15 21h10M15 25h10M15 29h10" stroke="#141413" stroke-width="1.6"/><path d="M15 15V8M25 15V8" stroke="#141413" stroke-width="2.2"/><circle cx="15" cy="7" r="3.2" fill="#141413"/><circle cx="25" cy="7" r="3.2" fill="#141413"/>',
+ ambience:'<circle cx="28" cy="13" r="7" fill="#d89aa8"/><path d="M0 30c7-9 13-9 20-3s13 5 20-2v15H0z" fill="#faf9f5"/><path d="M3 21c4-4 7-4 11 0s7 4 11 0" fill="none" stroke="#141413" stroke-width="2"/>',
+ memo:'<rect x="12" y="5" width="16" height="30" rx="3" fill="#141413"/><path d="M16 17v6M19 13v14M22 15v10M25 18v4" stroke="#faf9f5" stroke-width="1.8" stroke-linecap="round"/>',
+ other:'<circle cx="20" cy="20" r="9" fill="#faf9f5"/>'};
+const TILE=(k,x,y,r)=>`<g transform="translate(${x} ${y}) rotate(${r} 20 20)"><rect width="40" height="40" rx="3" style="fill:var(--${k})"/>${ART[k]||ART.other}<rect width="40" height="40" rx="3" fill="url(#gp)"/></g>`;
+const GRID='<defs><pattern id="gp" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#141413" stroke-opacity=".18" stroke-width=".6"/></pattern></defs>';
 const PERSON='<circle cx="4" cy="3" r="2.1"/><path d="M0.5 11c.3-3 1.6-4.6 3.5-4.6s3.2 1.6 3.5 4.6z"/>';
 const WAVE='<path d="M0 6c1.5-2 3-2 4.5 0s3 2 4.5 0" fill="none" stroke-width="1.4"/>';
 const KIND={interview:'Interview',studio:'Studio',field:'Field',ambience:'Atmo',memo:'Memo',other:'Recording'};
 const dur=s=>s.duration_s>=3600?(s.duration_s/3600).toFixed(1)+' h':Math.max(1,Math.round(s.duration_s/60))+' min';
 function draw(w){
-  const svg=$('map'),pl=78,dw=270,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=30,LG=58,CHIP=200,L={false:[],true:[]};
+  const svg=$('map'),pl=78,dw=270,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=30,LG=70,CHIP=210,L={false:[],true:[]};
   const x=(d,h)=>pl+DAYS.indexOf(d)*dw+(Math.min(Math.max(h,H0),H1)-H0)/(H1-H0)*dw;
   const vis=S.filter(s=>s.at).map(s=>{const h=+s.at.slice(11,13)+(+s.at.slice(14,16)||0)/60||12,x0=x(s.at.slice(0,10),h);
     const x1=Math.max(x(s.at.slice(0,10),h+s.duration_s/3600),x0+C+CHIP),l=L[s.outdoors];let k=l.findIndex(e=>e+12<x0);if(k<0){k=l.length;l.push(0)}l[k]=x1;return{s,x0,x1,k}});
@@ -172,19 +221,18 @@ function draw(w){
   g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
   for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=4.5;let p='';
     s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${t.kind=='ambience'?'ambience':s.kind})"/>`});
-    const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+18),ix=x0+C+4,px=ix+34,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
+    const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+26),ix=x0+C+4,px=ix+48,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
     const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
       +(s.voices>5?`<text x="${px+52}" y="${cy+4}" style="fill:var(--ink)">+${s.voices-5}</text>`:'')
       +Array.from({length:s.ambience},(_,i)=>`<g transform="translate(${wx+i*12} ${cy-3})" style="stroke:var(--ambience)">${WAVE}</g>`).join('');
     const lab=`${KIND[s.kind]}${n>1?' · '+n+' tracks':''} · ${dur(s)}`;
     g+=`<a href="#${encodeURIComponent(s.id)}" opacity="${op}"><title>${esc(s.tracks.map(t=>t.name).join('\n'))}</title>
       <g fill="none" stroke-linecap="round" stroke-width="${s.new?3.6:3}">${p}</g>
-      <rect x="${ix}" y="${cy-15}" width="30" height="30" rx="8" style="fill:var(--bg);stroke:var(--${s.kind})" stroke-width="1.2"/>
-      <g transform="translate(${ix+4} ${cy-11}) scale(1.1)" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--${s.kind})">${ICON[s.kind]||ICON.other}</g>
+      ${TILE(s.kind,ix,cy-20,(S.indexOf(s)%3-1)*3)}
       <g style="fill:var(--ink)">${ppl}</g>
       <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}</text>
       <path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="16"/></a>`}
-  svg.setAttribute('width',W);svg.setAttribute('height',Hh);svg.innerHTML=g;
+  svg.setAttribute('width',W);svg.setAttribute('height',Hh);svg.innerHTML=GRID+g;
 }
 function snip(t,w){if(!w.length)return'';const i=t.toLowerCase().indexOf(w[0]);if(i<0)return'';
   return '…'+esc(t.slice(Math.max(0,i-60),i))+'<mark>'+esc(t.substr(i,w[0].length))+'</mark>'+esc(t.slice(i+w[0].length,i+w[0].length+90))+'…'}
