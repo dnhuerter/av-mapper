@@ -1,9 +1,10 @@
 """Readable mail text per recording, in English or German (AVMAPPER_MAIL_LANG=en|de)."""
 from __future__ import annotations
 
+import html
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 
 from detection import _track_base
 
@@ -54,6 +55,8 @@ TEXT = {
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
         "missed_any": "the planned recording", "missed_time": " at {time}",
+        "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
+        "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
         "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
@@ -120,6 +123,8 @@ TEXT = {
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
         "missed_any": "die geplante Aufnahme", "missed_time": " um {time} Uhr",
+        "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
+        "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
         "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
@@ -176,16 +181,41 @@ def missed_text(entries: list[dict], lang: str = LANG) -> tuple[str, str]:
     return t["missed_subject"], "\n\n".join(lines) + "\n"
 
 
-def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG) -> str:
-    """Archive and project status line for every update mail."""
+def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG, archive: bool = True) -> str:
+    """Archive and project status line for every update mail (archive=False: project part only, the HTML mail shows figures)."""
     t = TEXT[lang]
-    out = t["status"].format(**archive_status)
+    out = t["status"].format(**archive_status) if archive else ""
     scripts = sum(d.get("kind") == "script" for d in project.get("documents") or [])
     upcoming = sorted(e["date"] for e in project.get("plan") or [] if e.get("date") and e["date"] >= today.isoformat())
     if scripts or upcoming:
-        out += t["status_project"].format(scripts=scripts) + (t["status_next"].format(day=_day(upcoming[0], t, lang))
+        out = (out + t["status_project"].format(scripts=scripts)).lstrip() + (t["status_next"].format(day=_day(upcoming[0], t, lang))
                                                               if upcoming else "") + "."
     return out
+
+
+def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG) -> str:
+    """The update mail in the look of the timeline page: warm paper, serif headline, the picture, calm text, three figures.
+    Inline styles and tables only, so mail clients keep the layout."""
+    t, e = TEXT[lang], html.escape
+    paras = "".join('<hr style="border:0;border-top:1px solid #e3dfd4;margin:28px 0">' if p.startswith("――") else
+                    f'<p style="margin:0 0 16px">{e(p).replace(chr(10), "<br>")}</p>'
+                    for p in body.strip().split("\n\n") if p.strip())
+    nums = (figures["sessions"], f"{figures['hours']:.1f}", figures["tracks"])
+    cells = "".join(f'<td style="padding:16px 24px 0 0;vertical-align:top"><div style="font:400 30px/1.1 Georgia,serif;'
+                    f'color:#141413">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
+                    for n, lab in zip(nums, t["figures"]))
+    pic = ('<img src="cid:timeline" width="600" alt="" style="display:block;width:100%;max-width:600px;border-radius:6px;'
+           'margin:8px 0 28px">') if picture else ""
+    return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;
+font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
+<div style="font:13px Menlo,'SF Mono',monospace;color:#6b675e;margin-bottom:14px">{e(t["kicker"].format(when=datetime.now().strftime("%d.%m.%Y, %H:%M")))}</div>
+<h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em">{e(title)}</h1>
+{pic}{paras}
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3dfd4;margin-top:28px"><tr>{cells}</tr></table>
+<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="color:#141413">{e(t["open_timeline"])}</a></p>
+</td></tr></table></td></tr></table></body></html>"""
 
 
 def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
