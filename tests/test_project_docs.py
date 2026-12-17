@@ -6,8 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datetime import date  # noqa: E402
 
-from project_docs import (build_index, classify, match_plan, missed_recordings, parse_freetext, parse_plan,  # noqa: E402
-                          plan_check, plan_question, read_text, script_setup, setup_check)
+from project_docs import (build_index, classify, match_by_name, match_plan, missed_recordings, open_points,  # noqa: E402
+                          parse_freetext, parse_plan, plan_check, production_memory, plan_question, read_text, script_setup, setup_check)
 from report_mail import display_name  # noqa: E402
 
 SOLO = ("SHOW (case, 2017)\nS01E05: Title\nCall-To-Action:\n"
@@ -130,6 +130,36 @@ class ProjectDocsTest(unittest.TestCase):
         setup = script_setup("ep.txt", text)
         self.assertEqual((setup["format"], setup["expected_speakers"]), ("dialogue", 2))
         self.assertEqual(setup_check([{"file": "x", "content": "speech"}], setup), {})
+
+    def test_production_memory_without_a_plan(self):
+        notes = "To-dos\nHost: Host A\nProduktion: Producer P\nGäste: Guest K, Lio\nOrt: Harbour\n"
+        script = ("Section 1: Opening\n" + "Host A: welcome everybody to the harbour story tonight\n" * 3
+                  + "Section 2: Closing\n" + "Guest K: goodbye from the lighthouse keeper family\n" * 3)
+        idx = build_index([("todo.md", notes), ("Scripts/SHO S01 E05 Story.txt", script)])
+        archive = {"a.wav": {"recorded_at": "2026-11-20T10:00:00", "session": "s1", "people": ["Host A"],
+                             "script": "SHO S01 E05 Story.txt", "transcript": "welcome everybody to the harbour story tonight"}}
+        mem = production_memory(idx, {"Host A": {"role": "host"}}, archive)
+        self.assertEqual(mem["name"]["name"], "SHO")
+        self.assertEqual(mem["people"]["Producer P"], {"role": "producer", "source": "todo.md", "confidence": 0.8})
+        self.assertEqual(mem["people"]["Host A"]["source"], "recordings")
+        self.assertIn("Harbour", mem["places"])
+        self.assertEqual(mem["timeline"][0]["status"], "recorded")
+        self.assertEqual([p["code"] for p in mem["open"]], ["script_missing_voice", "script_missing_section"])
+        self.assertEqual(mem["open"][0]["name"], "Guest K")
+        # each point only once, at most 3
+        self.assertEqual(open_points(mem, {mem["open"][0]["key"]}), mem["open"][1:])
+        # "Interview Guest L" finds host and guest without a plan
+        hit = match_by_name([{"file": "Interview Lio.wav"}], mem["entries"])
+        self.assertEqual([p["name"] for p in hit["people"]], ["Host A", "Lio"])
+
+    def test_real_plan_wins_and_conflict_is_flagged(self):
+        plan = "Datum;Moderation;Gäste\n07.11.2026;Host A;Guest B\n"
+        idx = build_index([("Produktionsplan.csv", plan), ("mail.txt", "Host: Guest B\n")])
+        mem = production_memory(idx, {}, {})
+        self.assertEqual(mem["people"]["Guest B"]["role"], "guest")
+        self.assertEqual([(p["code"], p["seen"]) for p in mem["open"]], [("plan_conflict", "host")])
+        self.assertEqual(mem["timeline"][0]["status"], "planned")
+        self.assertEqual(mem["entries"], [])  # plan people need no derived entries
 
 
 if __name__ == "__main__":
