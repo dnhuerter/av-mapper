@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from detection import GENERIC_TOKENS, name_tracks, register, tokenize_name
+from detection import GENERIC_TOKENS, name_tracks, parse_name, register, tokenize_name
 
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
@@ -222,8 +222,40 @@ def script_setup(name: str, text: str) -> dict:
               for n, w in words.most_common() if n]
     main = [v for v in voices if v["share"] >= 0.2]
     return {"format": "solo" if len(main) <= 1 else "dialogue", "host": host, "voices": voices,
-            "expected_speakers": max(1, len(main)),
+            "expected_speakers": max(1, len(main)), "sections": sections(text),
             "ready": bool(re.search(r"aufnahmebereit|ready to record|ready for recording", name, re.I))}
+
+
+SECTION_RX = r"^\s*((?:section|abschnitt|teil|akt|szene|scene|kapitel|chapter)\b[^:\n]{0,40}):?\s*(.*)$"
+
+
+def sections(text: str) -> list[dict]:
+    """Script sections ("Section 1: Opening") with a few words from their text, to see later whether they were spoken."""
+    out = []
+    for ln in text.splitlines():
+        if m := re.match(SECTION_RX, ln, re.I):
+            out.append({"title": " ".join(x for x in m.groups() if x).strip(), "words": []})
+        elif out and len(out[-1]["words"]) < 12:
+            body = re.sub(LABEL_RX, r"\2", ln)
+            out[-1]["words"] += [w for w in re.findall(r"[a-zäöüß]{4,}", body.lower())][:12 - len(out[-1]["words"])]
+    return [s for s in out if s["words"]]
+
+
+# Role lines anywhere in the project ("Host: A", "Produktion: B", "Gäste: C, D"), not only in plans
+ROLE_RX = re.compile(r"^[\s*•-]*(host|moderation|moderator(?:in)?|gastgeber(?:in)?|produzent(?:in)?|producer|produktion|"
+                     r"redaktion|editor|regie|director|g[aä]st|g[aä]ste|guests?|protagonist(?:in|en|innen)?|"
+                     r"interviewpartner(?:in)?|reporter(?:in)?)\s*:\s*(.+)$", re.I | re.M)
+ROLES = [(r"host|moderat|gastgeb", "host"), (r"produ|redaktion|editor|regie|director", "producer"),
+         (r"g[aä]st|guest|interviewpartner", "guest"), (r"protagon", "protagonist"), (r"reporter", "reporter")]
+PLACE_RX = re.compile(r"^[\s*•-]*(ort|orte|location|locations|drehort|aufnahmeort)\s*:\s*(.+)$", re.I | re.M)
+_split = lambda v: [p.strip(" .") for p in re.split(r"[,;/&+]| und | and ", v) if p.strip(" .")]  # noqa: E731
+
+
+def facts(text: str) -> dict:
+    """People with roles and places a document names, whatever it is called (to-dos, topic lists, mails)."""
+    roles = [{"name": n, "role": next(r for rx, r in ROLES if re.match(rx, m.group(1).lower()))}
+             for m in ROLE_RX.finditer(text) for n in _split(m.group(2)) if len(n) <= 40]
+    return {"roles": roles, "places": [n for m in PLACE_RX.finditer(text) for n in _split(m.group(2)) if len(n) <= 40]}
 
 
 def project_setup(setups: list[dict]) -> dict | None:
@@ -251,11 +283,11 @@ def setup_check(session_reports: list[dict], setup: dict | None, library: dict |
 
 def build_index(docs: list[tuple[str, str]]) -> dict:
     """docs = [(name, text)], name may carry the folder path. Returns
-    {"documents": [{name, kind, setup?}], "plan": [entries], "setup": project setup or None}."""
+    {"documents": [{name, kind, roles, places, setup?}], "plan": [entries], "setup": project setup or None}."""
     index = {"documents": [], "plan": []}
     for name, text in docs:
         kind = classify(name, text)
-        doc = {"name": name, "kind": kind}
+        doc = {"name": name, "kind": kind, **facts(text)}
         if kind == "plan":
             index["plan"] += parse_plan(text) or parse_freetext(text)
         if kind == "script":
@@ -419,10 +451,89 @@ def plan_check(session_reports: list[dict], entry: dict | None, library: dict | 
     people = entry.get("people") or []
     names = name_tracks(voices, people, library)
     missing = []
-    # people known only from a script: one mic for two voices is fine, no track count to check
+    # people known only from a script or the memory: one mic for two voices is fine, no track count to check
     planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview"
-                                              and entry.get("matched_by") != "script" else None)
+                                              and entry.get("matched_by") not in ("script", "memory") else None)
     if planned and len(voices) < planned:
         missing.append({"code": "missing_tracks", "planned": planned, "found": len(voices)})
     return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind"),
             "expected_speakers": len(people) or None}
+
+
+def production_memory(index: dict, library: dict | None = None, archive: dict | None = None) -> dict:
+    """avmapper's own production plan, derived from everything it has: the plan, role lines in any document,
+    scripts, the voices it learned and the recordings so far. Every fact carries its source and a confidence;
+    the real plan always wins (confidence 1). Also a timeline of planned and recorded sessions and, per script,
+    what is still missing. Private project data: cached only in .cache/project_index.json."""
+    plan, docs, archive = index.get("plan") or [], index.get("documents") or [], archive or {}
+    found = [(1.0, "plan", p["name"], p.get("role")) for e in plan for p in e.get("people") or []]
+    found += [(0.8, d["name"], r["name"], r["role"]) for d in docs for r in d.get("roles") or []]
+    found += [(0.9 if p.get("role") else 0.6, "recordings", n, p.get("role")) for n, p in (library or {}).items()]
+    found += [(0.7 if v["role"] == "host" else 0.5, d["name"], v["name"], "host" if v["role"] == "host" else "voice")
+              for d in docs for v in (d.get("setup") or {}).get("voices") or [] if v["share"] >= 0.05]
+    people: dict[str, dict] = {}
+    conflicts = []
+    for conf, src, name, role in sorted(found, key=lambda f: -f[0]):
+        known = people.get(name)
+        if not known:
+            people[name] = {"role": role, "source": src, "confidence": conf}
+        elif not known["role"] and role:
+            known.update(role=role)
+        elif known["source"] == "plan" and role not in (None, "voice", known["role"]) and src != "plan":
+            conflicts.append({"code": "plan_conflict", "key": f"role {name} {role}", "name": name, "plan": known["role"],
+                              "seen": role, "source": src})  # the plan stays right; flagged once
+    places = {e["location"]: {"source": "plan", "confidence": 1.0} for e in plan if e.get("location")}
+    for d in docs:
+        for pl in d.get("places") or []:
+            places.setdefault(pl, {"source": d["name"], "confidence": 0.8})
+    codes = Counter(c for x in [d["name"] for d in docs] + [a.get("display_name") or "" for a in archive.values()]
+                    if (c := (parse_name(Path(x).name)["code"] or "").split(" ")[0]))
+    name = {"name": codes.most_common(1)[0][0], "source": "file names", "confidence": 0.7} if codes else None
+
+    recorded = sorted((a for a in archive.values() if a.get("recorded_at")), key=lambda a: a["recorded_at"])
+    timeline = [{"date": e["date"], "time": e.get("time"), "status": "recorded" if any(
+                     a["recorded_at"][:10] == e["date"] and _gap(e, a["recorded_at"]) <= 180 for a in recorded) else "planned",
+                 "people": [p["name"] for p in e.get("people") or []], "location": e.get("location"), "source": "plan"}
+                for e in plan]
+    sessions: dict[str, dict] = {}
+    for a in recorded:
+        s = sessions.setdefault(a.get("session") or a["recorded_at"], {"date": a["recorded_at"][:10], "status": "recorded",
+                                                                        "people": [], "script": a.get("script"), "source": "recordings"})
+        s["people"] = sorted(set(s["people"]) | set(a.get("people") or []))
+    timeline = sorted(timeline + list(sessions.values()), key=lambda t: (t["date"], t.get("time") or ""))
+
+    scripts, open_points = [], []
+    for d in docs:
+        setup = d.get("setup")
+        if not setup:
+            continue
+        stem = Path(d["name"]).stem.lower()
+        takes = [a for a in archive.values() if Path(a.get("script") or "").stem.lower() == stem]
+        heard = {p for a in takes for p in a.get("people") or []}
+        spoken = set(re.findall(r"[a-zäöüß]{4,}", " ".join(a.get("transcript") or "" for a in takes).lower()))
+        expected = [v for v in setup["voices"] if v["share"] >= 0.05]
+        missing = [v for v in expected if heard and v["name"] not in heard]  # nobody named yet: no claim
+        silent = [s["title"] for s in setup.get("sections") or []
+                  if spoken and sum(w in spoken for w in s["words"]) < len(s["words"]) / 2]
+        scripts.append({"script": d["name"], "takes": len(takes), "missing_voices": [v["name"] for v in missing],
+                        "missing_sections": silent, "ready": setup.get("ready")})
+        script = Path(d["name"]).name
+        if not takes and setup.get("ready"):
+            open_points.append({"code": "script_not_recorded", "key": f"take {stem}", "script": script})
+        open_points += [{"code": "script_missing_voice", "key": f"voice {stem} {v['name']}", "script": script,
+                         "name": v["name"], "role": people.get(v["name"], {}).get("role") or v["role"]} for v in missing]
+        open_points += [{"code": "script_missing_section", "key": f"section {stem} {t}", "script": script, "section": t}
+                        for t in silent]
+    # undated interview entries host + guest, so "Interview Kim" finds its people without a plan
+    host = next((n for n, p in people.items() if p["role"] == "host"), None)
+    entries = [{"date": None, "time": None, "location": None, "planned_tracks": None, "device": None, "kind": "interview",
+                "people": [{"name": host, "role": "host"}, {"name": n, "role": p["role"]}], "source": p["source"],
+                "confidence": p["confidence"]}
+               for n, p in people.items() if host and p["role"] in ("guest", "protagonist") and p["source"] != "plan"]
+    return {"name": name, "people": people, "places": places, "timeline": timeline, "scripts": scripts,
+            "entries": entries, "open": conflicts + open_points}
+
+
+def open_points(memory: dict, told: set[str], limit: int = 3) -> list[dict]:
+    """At most `limit` points for the update mail's check list, each only once (told = keys already in a mail)."""
+    return [p for p in memory.get("open") or [] if p["key"] not in told][:limit]
