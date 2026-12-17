@@ -40,6 +40,19 @@ class SearchTest(unittest.TestCase):
                                         "On Mon, 7 Dec 2026, avmapper wrote:\n> old update\n")
         self.assertEqual(search.question_of(msg), "Person A im Auto als Memo")
 
+    def test_reply_to_check_list_learns(self):
+        import json
+        import tempfile
+        import questions
+        with tempfile.TemporaryDirectory() as d:
+            arc = {"/rec/w.wav": {"display_name": "voice track", "unassigned": True, "people": []}}
+            questions.save(Path(d), {"next": 7, "open": {"Q7": {"code": "who", "original": "/rec/w.wav",
+                                                                 "files": ["/rec/w.wav"], "rep": {}}}})
+            self.assertIn("is Person C", search.learned(arc, "Q7 that's Person C", "", Path(d)))
+            self.assertEqual(json.loads(Path(d, "archive_index.json").read_text())["/rec/w.wav"]["people"], ["Person C"])
+            self.assertIn("Person C", json.loads(Path(d, "voices.json").read_text()))
+            self.assertIsNone(search.learned(arc, "where is the car memo", "", Path(d)))  # a Recall search
+
     def test_timeline_page_has_tags(self):
         page = timeline.html(ARCHIVE)
         self.assertIn("car auto", page)

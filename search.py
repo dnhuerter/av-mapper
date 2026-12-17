@@ -99,12 +99,16 @@ def answer_text(question: str, hits: list[dict], paths: bool = True) -> str:
     return "\n".join(lines)
 
 
+def plain(msg) -> str:
+    """The whole plain text of a mail, quoted update mail included."""
+    part = next((p for p in msg.walk() if p.get_content_type() == "text/plain"), None)
+    return (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "ignore") if part else ""
+
+
 def question_of(msg) -> str:
     """The new text of a reply: plain-text lines above the quoted update mail."""
-    part = next((p for p in msg.walk() if p.get_content_type() == "text/plain"), None)
-    text = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "ignore") if part else ""
     out = []
-    for line in text.splitlines():
+    for line in plain(msg).splitlines():
         if line.startswith(">") or line.strip() == "--" or re.match(r"^(On|Am) .+(wrote|schrieb)", line.strip()):
             break
         out.append(line.strip())
@@ -120,9 +124,27 @@ def mine(msg, receiver: str, project: str | None) -> bool:
             and (f"[avmapper · {project}]" in subject if project else "avmapper" in subject and not tagged))
 
 
-def answer_mail(archive: dict, receivers: list[str] | None = None, project: str | None = None) -> int:
+def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
+    """A reply that answers check list questions (Q12 yes): apply it, save index, memory and timeline, return the reply."""
+    import questions
+    import timeline
+    from report_mail import LANG
+    store, voices = questions.load(cache), cache / "voices.json"
+    library = json.loads(voices.read_text(encoding="utf-8")) if voices.exists() else {}
+    text = questions.reply(store, q, full, archive, library, LANG)
+    if text:
+        questions.save(cache, store)
+        voices.write_text(json.dumps(library), encoding="utf-8")
+        (cache / "archive_index.json").write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
+        (cache / "timeline.html").write_text(timeline.html(archive), encoding="utf-8")
+    return text
+
+
+def answer_mail(archive: dict, receivers: list[str] | None = None, project: str | None = None,
+                cache: Path = ARCHIVE_INDEX.parent) -> int:
     """Answer unread replies from the receivers of this archive. Returns how many were answered.
-    project: name of a shared project (shares.py); its answers carry Drive links only."""
+    A reply to a check list question teaches avmapper (questions.py); anything else is a Recall search.
+    project: name of a shared project (shares.py); its answers carry Drive links only. cache: that archive's .cache."""
     import check_new_recordings as c  # mail settings and sender; imported here so plain search needs no Drive libraries
     receivers = receivers or [r for r in [c.EMAIL_RECEIVER] if r]
     if not (c.EMAIL_SENDER and c.EMAIL_PASSWORD and receivers):
@@ -146,8 +168,9 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
                 if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
                     continue
                 subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
+                text = learned(archive, q, plain(msg), cache) or answer_text(q, search(archive, q), paths=not project)
                 c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
-                             answer_text(q, search(archive, q), paths=not project) + "\n" + FOOTER + "\n", to=receiver)
+                             text + "\n" + FOOTER + "\n", to=receiver)
                 n += 1
     return n
 
@@ -159,7 +182,7 @@ if __name__ == "__main__":
         for folder_id, p in shares.load().items():  # each shared project from its own index, to its own receivers
             index = shares.cache_dir(folder_id) / "archive_index.json"
             if p.get("active") and p.get("recipients") and index.exists():
-                answer_mail(json.loads(index.read_text(encoding="utf-8")), p["recipients"], p["name"])
+                answer_mail(json.loads(index.read_text(encoding="utf-8")), p["recipients"], p["name"], index.parent)
         answer_mail(archive)
     else:
         q = " ".join(sys.argv[1:]) or input("What are you looking for? ")
