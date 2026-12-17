@@ -70,24 +70,34 @@ def shared_folders(service) -> list[dict]:
 
 
 def discover(folders: list[dict], projects: dict) -> list[str]:
-    """Add new shares to projects (in place), mark unshared ones inactive. Returns the new folder IDs."""
+    """Add new shares to projects (in place), mark unshared ones inactive. Returns the new project IDs.
+    A folder shared (or else created) by a person who already has a project joins that project: person X = project X."""
     names = {p["name"] for p in projects.values()}
     current = {f["id"] for f in folders}
     for fid, p in projects.items():
-        p["active"] = fid in current  # unshared: keep the local index, stop reading and mailing
+        p["active"] = any(f in current for f in p.get("folders") or [fid])  # unshared: keep the index, stop reading and mailing
+    known = {f: fid for fid, p in projects.items() for f in p.get("folders") or [fid]}
     new = []
     for f in folders:
-        if f["id"] in projects:
+        who = (((f.get("sharingUser") or {}).get("emailAddress")
+                or ((f.get("owners") or [{}])[0]).get("emailAddress") or "")).lower()
+        if f["id"] in known:
+            projects[known[f["id"]]].setdefault("by", who)  # projects from before this rule learn their person
             continue
-        who = ((f.get("sharingUser") or {}).get("emailAddress")
-               or ((f.get("owners") or [{}])[0]).get("emailAddress") or "")
+        mine = next((fid for fid, p in projects.items() if who and p.get("by") == who), None)
+        if mine:
+            projects[mine].setdefault("folders", [mine]).append(f["id"])
+            projects[mine]["active"] = True
+            known[f["id"]] = mine
+            continue
         # the name goes into mail subjects: plain characters only, unique, so Recall can tell projects apart
         base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip() or "Project"
         name, i = base, 2
         while name in names:
             name, i = f"{base} {i}", i + 1
         names.add(name)
-        projects[f["id"]] = {"name": name, "recipients": [who.lower()] if who else [], "welcomed": False, "active": True}
+        projects[f["id"]] = {"name": name, "recipients": [who] if who else [], "welcomed": False, "active": True, "by": who}
+        known[f["id"]] = f["id"]
         new.append(f["id"])
     return new
 
@@ -99,7 +109,7 @@ def cache_dir(folder_id: str) -> Path:
 def env_for(folder_id: str, p: dict, edit_dir: Path) -> dict:
     """Settings for one project's check_new_recordings.py run: everything it writes stays in its own folders."""
     d = cache_dir(folder_id)
-    return {"AVMAPPER_SHARED_FOLDER_ID": folder_id, "AVMAPPER_PROJECT_NAME": p["name"],
+    return {"AVMAPPER_SHARED_FOLDER_ID": ",".join(p.get("folders") or [folder_id]), "AVMAPPER_PROJECT_NAME": p["name"],
             "AVMAPPER_EMAIL_RECEIVER": ", ".join(p["recipients"]), "AVMAPPER_CACHE_DIR": str(d),
             "AVMAPPER_STATE_FILE": str(d / "seen_recordings.json"),
             "AVMAPPER_FEEDBACK_STATE_FILE": str(d / "feedback_state.json"),

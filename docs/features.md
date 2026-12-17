@@ -61,7 +61,7 @@ To let avmapper answer replies by mail, see [setup](setup.md#answering-recall-re
 
 Teams do not install anything. They share their project's top folder in Google Drive with the avmapper account (`avmapper@example.com` here; the real address stays out of the repo) as **Viewer**, the way they would invite a new colleague. avmapper can read, never change.
 
-- **Every shared folder becomes a project of its own,** with its own index, timeline, voice memory and update-mail receivers. It finds new shares on its own ("Shared with me") and sends a short welcome mail to the person who shared the folder.
+- **Every shared folder becomes a project of its own,** with its own index, timeline, voice memory and update-mail receivers. It finds new shares on its own ("Shared with me") and sends a short welcome mail to the person who shared the folder. Folders shared (or created) by a person who already has a project join that project instead of starting a new one, so an editor can share "Scripts Person A", "Recordings" and the plan one by one and avmapper still sees one production, folder names included.
 - **Everything in the folder counts:** recordings, scripts, plans and outlines in any subfolder, so a team keeps its own structure.
 - **Mail is the interface.** The person who shared gets the update mails (more receivers can be added per project) and asks Recall by replying. Recall answers a reply only from that project's index, and only to that project's receivers, with Drive links instead of file paths. No team ever sees another team's material.
 - **Stop sharing, and avmapper stops reading and mailing** that project.

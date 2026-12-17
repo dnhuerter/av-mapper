@@ -39,7 +39,7 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(new, ["A1", "B2", "C3"])
         self.assertEqual(projects["A1"]["recipients"], ["host@example.com"])  # who shared it, not the owner
         self.assertEqual(projects["B2"], {"name": "Talk Show 2", "recipients": ["other@example.com"],
-                                          "welcomed": False, "active": True})
+                                          "welcomed": False, "active": True, "by": "other@example.com"})
         self.assertEqual(projects["C3"]["name"], "Doc x")  # safe in a mail subject
         self.assertEqual(projects["C3"]["recipients"], [])
 
@@ -50,6 +50,18 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(shares.discover([folder("A1", "Talk Show", sharer="host@example.com")], projects), [])
         self.assertTrue(projects["A1"]["active"])
         self.assertEqual(projects["A1"]["recipients"], ["edited@example.com"])  # receivers stay as configured
+
+    def test_folders_from_the_same_person_form_one_project(self):
+        projects = {"A1": {"name": "Talk Show", "recipients": ["host@example.com"], "welcomed": True, "active": True}}
+        new = shares.discover([folder("A1", "Talk Show", sharer="host@example.com"),
+                               folder("B2", "Skripte Person A", sharer="Host@example.com"),
+                               folder("C3", "Aufnahmen", owner="host@example.com"),  # created, not shared, by the same person
+                               folder("D4", "Other Show", sharer="guest@example.com")], projects)
+        self.assertEqual(new, ["D4"])
+        self.assertEqual(projects["A1"]["folders"], ["A1", "B2", "C3"])
+        self.assertEqual(shares.env_for("A1", projects["A1"], Path("/e"))["AVMAPPER_SHARED_FOLDER_ID"], "A1,B2,C3")
+        shares.discover([folder("C3", "Aufnahmen", owner="host@example.com")], projects)
+        self.assertTrue(projects["A1"]["active"])  # one of its folders is still shared
 
     def test_each_project_writes_only_to_its_own_folders(self):
         a = shares.env_for("A1", {"name": "One", "recipients": ["a@example.com"]}, Path("/edit"))
