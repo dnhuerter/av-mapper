@@ -714,6 +714,61 @@ def sync_session(tracks: list[dict]) -> dict:
     return out
 
 
+CHAIN_GAP_S = 15 * 60  # a stopped and restarted recorder, at most this long a break
+PART_GAP_S = 2.0  # space between parts in the rough cut, so the cut stays visible
+
+
+def _part_number(r: dict) -> tuple[str, int] | None:
+    m = re.match(r"(.*?)(\d+)$", _track_base(r["file"]))  # zoom0001 → ("zoom", 1)
+    return (m.group(1), int(m.group(2))) if m else None
+
+
+def _continues(a: list[dict], b: list[dict]) -> bool:
+    """Part b goes on after part a: same devices, same day, and the clock says a short break, or (no clock)
+    the next factory number. The transcript decides: a ended mid-sentence, or the break was only a minute or two."""
+    if {_device(r) for r in a} != {_device(r) for r in b} or (a[0].get("recorded_at") or "")[:10] != (b[0].get("recorded_at") or "")[:10]:
+        return False
+    cut = any(r.get("cut_off") for r in a)
+    sa, sb = [s for s in map(_span, a) if s], [s for s in map(_span, b) if s]
+    if sa and sb:
+        gap = min(s[0] for s in sb) - max(s[1] for s in sa)
+        return 0 <= gap <= CHAIN_GAP_S and (cut or gap <= 120)
+    na, nb = _part_number(a[0]), _part_number(b[0])
+    return bool(cut and na and nb and na[0] == nb[0] and nb[1] == na[1] + 1)
+
+
+def chain_takes(groups: list[dict], reports: list[dict]) -> list[dict]:
+    """Recorder stopped and restarted: consecutive sessions of one take become one session, the parts back to
+    back in recording order. Its sync then holds every track's place on the whole rough-cut timeline."""
+    by = {r["file"]: r for r in reports}
+    key = lambda g: (min((_span(by[f]) or (float("inf"),))[0] for f in g["files"]), _part_number(by[g["files"][0]]) or ("", 0))  # noqa: E731
+    out: list[dict] = []
+    for g in sorted(groups, key=key):
+        prev = out[-1] if out else None
+        if prev and _continues([by[f] for f in prev["parts"][-1]], [by[f] for f in g["files"]]):
+            prev["parts"].append(g["files"])
+            prev["files"] += g["files"]
+            prev["ambience"] += g["ambience"]
+            prev["_syncs"].append(g.get("sync"))
+        else:
+            out.append(dict(g, files=list(g["files"]), ambience=list(g["ambience"]), parts=[g["files"]], _syncs=[g.get("sync")]))
+    for g in out:
+        syncs = g.pop("_syncs")
+        if len(g["parts"]) == 1:
+            g.pop("parts")
+            continue
+        g["sync"], cursor = {}, 0.0
+        for n, (files, sync) in enumerate(zip(g["parts"], syncs), 1):
+            sync = sync or {f: {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"} for f in files}
+            lo = min((sync.get(f, {}).get("offset_s", 0.0) for f in files), default=0.0)
+            for f in files:
+                s = sync.get(f) or {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"}
+                by_ = s["by"] if n == 1 or s["by"] not in ("reference", "device") else "part"
+                g["sync"][f] = dict(s, offset_s=round(cursor + s["offset_s"] - lo, 2), by=by_, part=n)
+            cursor = max(g["sync"][f]["offset_s"] + (by[f].get("duration_s") or 0) for f in files) + PART_GAP_S
+    return out
+
+
 def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None = None) -> dict:
     """Everything avmapper knows about a recording, as a report dict (without the script object)."""
     info = probe(audio_path)
