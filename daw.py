@@ -58,7 +58,7 @@ def _lanes(tracks: list[dict]) -> dict[str, list[dict]]:
     return lanes
 
 
-SOURCE = {".mp3": "MP3", ".flac": "FLAC", ".ogg": "VORBIS", ".m4a": "VIDEO", ".aac": "VIDEO"}
+SOURCE = {".mp3": "MP3", ".flac": "FLAC", ".ogg": "VORBIS", **dict.fromkeys((".m4a", ".aac", ".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"), "VIDEO")}
 
 
 def rpp(tracks: list[dict], rate: int = 48000) -> str:
