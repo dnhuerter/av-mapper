@@ -886,32 +886,9 @@ def main() -> None:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
 
         report["script_fidelity"] = script_fidelity(segments, script_text)
-        _, episode_slug = build_episode_names(local_audio, local_script)
-        timestamp_prefix = datetime.now().strftime("%Y-%m-%d")
-        parts = report["name_parts"]
-        # Retake, pickup, part 2 ...: into the existing episode folder, never a new one
-        existing = find_episode_dir(episode_slug, parts["code"]) if parts["addition"] else None
-        if existing:
-            episode_dir, logic = existing, next(existing.glob("*.logicx"), None)
-            workspace = {"episode_dir": str(existing), "logic_path": str(logic) if logic else None, "added": parts["addition"]}
-        else:
-            episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"
-            workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
-        if workspace.get("error"):
-            print(f"Logic setup error for {name}: {workspace['error']}")
-        if not existing:  # the markers belong to the first take; a retake must not overwrite them
-            sync_episode_feedback(
-                service,
-                matched_script,
-                episode_dir,
-                local_audio,
-                is_initial_run=is_initial_run,
-                script_text=script_text,
-            )
-
         seen_ids.add(file_id)
-        processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report,
-                          "original": local_audio, "episode_dir": episode_dir,
+        processed.append({"file": item, "script": matched_script, "local_script": local_script, "script_text": script_text,
+                          "report": report, "original": local_audio,
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
     state["seen_ids"] = sorted(seen_ids)
@@ -927,6 +904,26 @@ def main() -> None:
     sessions = group_sessions([p["report"] for p in processed])
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
+        # one folder and one Logic project per session: all its tracks (other mics, recorders, camera) link in there
+        lead = next((p for p in members if p["script"]), None) or max(members, key=lambda p: p["report"].get("duration_s") or 0)
+        lead_audio, local_script = lead["original"], lead["local_script"]
+        _, episode_slug = build_episode_names(lead_audio, local_script)
+        parts = lead["report"]["name_parts"]
+        # Retake, pickup, part 2 ...: into the existing episode folder, never a new one
+        existing = find_episode_dir(episode_slug, parts["code"]) if parts["addition"] else None
+        if existing:
+            episode_dir, logic = existing, next(existing.glob("*.logicx"), None)
+            workspace = {"episode_dir": str(existing), "logic_path": str(logic) if logic else None, "added": parts["addition"]}
+        else:
+            episode_dir = SCHNITT_DIR / f"{datetime.now().strftime('%Y-%m-%d')}_{episode_slug}"
+            workspace = create_episode_logic_workspace(episode_dir, lead_audio, local_script)
+        if workspace.get("error"):
+            print(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
+        if not existing:  # the markers belong to the first take; a retake must not overwrite them
+            sync_episode_feedback(service, lead["script"], episode_dir, lead_audio,
+                                  is_initial_run=is_initial_run, script_text=lead["script_text"])
+        for p in members:
+            p["workspace"], p["episode_dir"] = workspace, episode_dir
         reps = [p["report"] for p in members]
         # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
         entry = match_plan(reps, plan, project.get("documents"))
@@ -947,11 +944,11 @@ def main() -> None:
                 main = (rep.get("speakers") or [{}])[0]
                 if main.get("name") and main.get("share", 0) >= 0.8:  # recognised by voice alone: certain too
                     remember(library, {"name": main["name"]}, rep)
-                elif not main.get("name") and (g := guess_person(rep, library, p["transcript"])):
+                elif not main.get("name") and (hint := guess_person(rep, library, p["transcript"])):
                     t = TEXT[LANG]  # a hint with confidence: the update mail asks instead of assigning
-                    rep.setdefault("tips", []).append(dict(g, role=t["roles"].get(g["role"], ""),
-                                                           why=[t["why"].get(w, w) for w in g["why"]]))
-        mt = multitrack_check([p["report"] for p in members])
+                    rep.setdefault("tips", []).append(dict(hint, role=t["roles"].get(hint["role"], ""),
+                                                           why=[t["why"].get(w, w) for w in hint["why"]]))
+        mt = multitrack_check([p["report"] for p in members], g.get("sync"))
         g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
             p["report"]["session"], p["plan"] = g, check
@@ -974,7 +971,9 @@ def main() -> None:
             logic = Path(ws.get("logic_path") or "")
             if ws.get("logic_path") and logic.is_dir():
                 link_original(logic / "Media" / "Audio Files", original, rep["display_name"])
-            (p["episode_dir"] / "avmapper_report.json").write_text(
+            several = len((rep.get("session") or {}).get("files") or []) > 1  # one report per track in a shared folder
+            report_name = f"avmapper_report ({Path(rep['file']).stem}).json" if several else "avmapper_report.json"
+            (p["episode_dir"] / report_name).write_text(
                 json.dumps({k: v for k, v in rep.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
                 encoding="utf-8")
         planned = ((p.get("plan") or {}).get("names") or {}).get(rep["file"])

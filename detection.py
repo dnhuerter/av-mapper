@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 FFPROBE = os.environ.get("AVMAPPER_FFPROBE") or shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
@@ -422,14 +423,18 @@ def tips(rep: dict) -> list[dict]:
 BLEED_MIN_DB = float(os.environ.get("AVMAPPER_BLEED_MIN_DB", "15"))  # less separation than this between mics = bleed
 
 
-def multitrack_check(reports: list[dict]) -> dict:
+def multitrack_check(reports: list[dict], sync: dict | None = None) -> dict:
     """Parallel voice tracks of one session: who is in front when, and how much each mic picks up the others.
-    Needs the half-second levels (report["_levels"]) and assumes the tracks start together (same session)."""
+    Needs the half-second levels (report["_levels"]); tracks start together unless sync (sync_session) says otherwise."""
     voices = [r for r in reports if r.get("content") == "speech" and r.get("_levels")]
     if len(voices) < 2:
         return {}
-    n = min(len(r["_levels"]) for r in voices)
-    grid = [[r["_levels"][i][1] for r in voices] for i in range(n)]
+    lv = []
+    for r in voices:  # shift each track onto the session clock, half-second steps
+        k = round(((sync or {}).get(r["file"]) or {}).get("offset_s", 0) / 0.5)
+        lv.append([(0, -90.0)] * k + r["_levels"] if k >= 0 else r["_levels"][-k:])
+    n = min(len(x) for x in lv)
+    grid = [[x[i][1] for x in lv] for i in range(n)]
     active = [row for row in grid if max(row) > -45]  # someone is talking
     if not active:
         return {}
@@ -617,8 +622,35 @@ def _device(r: dict) -> str | None:
     return r.get("device") or r.get("source_type")
 
 
+OVERLAP_MIN = 0.5  # two devices ran at the same time for at least this share of the shorter track: same take
+
+
+def _span(r: dict) -> tuple[float, float] | None:
+    """Start and end in seconds; only with a full timestamp (never the file system date, see recorded_at)."""
+    if len(r.get("recorded_at") or "") <= 10 or not r.get("duration_s"):
+        return None
+    try:
+        start = datetime.fromisoformat(r["recorded_at"]).timestamp()
+    except ValueError:
+        return None
+    return start, start + r["duration_s"]
+
+
+def _same_take(r: dict, o: dict) -> bool:
+    """Other device, same take: an aligned double-ender, or both clocks say they ran together.
+    Messenger notes are sent, not recorded alongside, so they never join a session this way."""
+    if any(t.get("code") == "double_ender" and t.get("file") in (r["file"], o["file"])
+           for t in (r.get("tips") or []) + (o.get("tips") or [])):
+        return True
+    a, b = _span(r), _span(o)
+    if not a or not b or "messenger" in (r.get("source_type"), o.get("source_type")):
+        return False
+    return min(a[1], b[1]) - max(a[0], b[0]) >= OVERLAP_MIN * min(a[1] - a[0], b[1] - b[0])
+
+
 def group_sessions(reports: list[dict]) -> list[dict]:
-    """Multitrack sessions: same device, same day, same length (±1 s) and same start or file name stem."""
+    """Sessions: same device, same day, same length (±1 s) and same start or file name stem;
+    or another device (second recorder, camera, double-ender) running at the same time."""
     clusters: list[list[dict]] = []
     for r in reports:
         day = (r.get("recorded_at") or "")[:10]
@@ -626,8 +658,9 @@ def group_sessions(reports: list[dict]) -> list[dict]:
             o = c[0]
             same_len = r.get("duration_s") and o.get("duration_s") and abs(r["duration_s"] - o["duration_s"]) <= 1.0
             same_start = len(r.get("recorded_at") or "") > 10 and r["recorded_at"] == o.get("recorded_at")
-            if day and day == (o.get("recorded_at") or "")[:10] and _device(r) == _device(o) and same_len and (
-                    same_start or _track_base(r["file"]) == _track_base(o["file"])):
+            if (day and day == (o.get("recorded_at") or "")[:10] and _device(r) == _device(o) and same_len and (
+                    same_start or _track_base(r["file"]) == _track_base(o["file"]))) or any(
+                    _device(r) != _device(x) and _same_take(r, x) for x in c):
                 c.append(r)
                 break
         else:
@@ -646,7 +679,35 @@ def group_sessions(reports: list[dict]) -> list[dict]:
             "sessions_same_day_device": sum(
                 1 for k in clusters if day and (k[0].get("recorded_at") or "")[:10] == day and _device(k[0]) == _device(o)),
         })
+        if len({_device(r) for r in c}) > 1:
+            groups[-1]["sync"] = sync_session(c)
     return groups
+
+
+def sync_session(tracks: list[dict]) -> dict:
+    """Where each track sits under the longest one: offset and clock drift, by sound (analyse_audio.py --align)
+    where it can, else by the devices' clocks. Same device as the reference = same clock, offset 0."""
+    ref = max(tracks, key=lambda r: r.get("duration_s") or 0)
+    out = {ref["file"]: {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"}}
+    for r in tracks:
+        if r is ref:
+            continue
+        if _device(r) == _device(ref):
+            out[r["file"]] = {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"}
+            continue
+        tip = next((t for t in ref.get("tips") or [] if t.get("code") == "double_ender" and t["file"] == r["file"]), None)
+        back = next((t for t in r.get("tips") or [] if t.get("code") == "double_ender" and t["file"] == ref["file"]), None)
+        if tip or back:  # already lined up by link_double_enders
+            sign = 1 if tip else -1
+            out[r["file"]] = {"offset_s": sign * (tip or back)["offset_s"],
+                              "drift_ms_per_h": sign * ((tip or back).get("drift_ms_per_h") or 0), "by": "sound"}
+            continue
+        a = align(ref["_path"], r["_path"]) if ref.get("_path") and r.get("_path") else {}
+        if (a.get("match") or 0) >= ALIGN_MIN:
+            out[r["file"]] = {"offset_s": a["offset_s"], "drift_ms_per_h": a.get("drift_ms_per_h") or 0, "by": "sound"}
+        elif _span(r) and _span(ref):
+            out[r["file"]] = {"offset_s": round(_span(r)[0] - _span(ref)[0], 2), "drift_ms_per_h": 0, "by": "clock"}
+    return out
 
 
 def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None = None) -> dict:
