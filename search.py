@@ -4,7 +4,8 @@ search(archive, question) -> hits with the path of the untouched original, ranke
 Person, place, source and transcript all count: every track carries describing words (tags) in English and German.
 
 python3 search.py "memo Person A car"   prints the hits (also: the "Search recordings.command" double-click script)
-python3 search.py --mail                answers replies to the update mail with the hits (run every few minutes by launchd)
+python3 search.py --mail                answers replies to the update mail with the hits (run every few minutes by launchd),
+                                        for shared projects (shares.py) from that project's own index only
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import os
 import re
 import sys
 from email.header import decode_header, make_header
+from email.utils import parseaddr
 from pathlib import Path
 
 ARCHIVE_INDEX = Path(__file__).resolve().parent / ".cache" / "archive_index.json"
@@ -81,15 +83,17 @@ def search(archive: dict, question: str, limit: int = 10) -> list[dict]:
     return hits[:limit]
 
 
-def answer_text(question: str, hits: list[dict]) -> str:
+def answer_text(question: str, hits: list[dict], paths: bool = True) -> str:
+    """paths=False for shared projects: Drive links only, never paths on this Mac."""
     if not hits:
         return f"{ANSWER_HEAD}: nothing in the archive matches \"{question}\" yet.\n"
     lead = "" if hits[0]["all"] else " No track matches every word; these come closest."
     lines = [f"{ANSWER_HEAD}: {len(hits)} recording(s) for \"{question}\".{lead}", ""]
     for h in hits:
         when = (h["recorded_at"] or "undated")[:16].replace("T", " ")
-        lines += [f"{h['name']} ({when})", f"  {h['original']}"] + ([f"  {h['drive_link']}"] if h["drive_link"] else [])
-        if h.get("drive") and not Path(h["original"]).exists():
+        lines += [f"{h['name']} ({when})"] + ([f"  {h['original']}"] if paths else [])
+        lines += [f"  {h['drive_link']}"] if h["drive_link"] else []
+        if paths and h.get("drive") and not Path(h["original"]).exists():
             lines.append(f"  on the external drive \"{h['drive']}\", not connected right now")
         lines.append("")
     return "\n".join(lines)
@@ -107,36 +111,55 @@ def question_of(msg) -> str:
     return " ".join(x for x in out if x)
 
 
-def answer_mail(archive: dict) -> int:
-    """Answer unread replies from the mail receiver whose subject names avmapper. Returns how many were answered."""
+def mine(msg, receiver: str, project: str | None) -> bool:
+    """A reply belongs to one archive only: the sender must be exactly a receiver of it, and a shared project's
+    tag must be in the subject. Replies to shared-project mails never reach the local archive."""
+    subject = str(make_header(decode_header(msg.get("Subject", ""))))
+    tagged = "[avmapper · " in subject
+    return (parseaddr(msg.get("From", ""))[1].lower() == receiver.lower()
+            and (f"[avmapper · {project}]" in subject if project else "avmapper" in subject and not tagged))
+
+
+def answer_mail(archive: dict, receivers: list[str] | None = None, project: str | None = None) -> int:
+    """Answer unread replies from the receivers of this archive. Returns how many were answered.
+    project: name of a shared project (shares.py); its answers carry Drive links only."""
     import check_new_recordings as c  # mail settings and sender; imported here so plain search needs no Drive libraries
-    if not (c.EMAIL_SENDER and c.EMAIL_PASSWORD and c.EMAIL_RECEIVER):
+    receivers = receivers or [r for r in [c.EMAIL_RECEIVER] if r]
+    if not (c.EMAIL_SENDER and c.EMAIL_PASSWORD and receivers):
         print("Note: mail search skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return 0
     n = 0
     with imaplib.IMAP4_SSL(IMAP_SERVER) as m:
         m.login(c.EMAIL_SENDER, c.EMAIL_PASSWORD)
         m.select("INBOX")
-        # only the receiver's own mails: nobody else can query the archive (From is not signed, Gmail spam checks apply)
-        # replies only (In-Reply-To): update mails sent to the same address stay untouched and unread
-        _, ids = m.search(None, "UNSEEN", "FROM", f'"{c.EMAIL_RECEIVER}"', "SUBJECT", '"avmapper"', "HEADER", "In-Reply-To", '""')
-        for i in ids[0].split():
-            _, data = m.fetch(i, "(BODY.PEEK[])")
-            msg = email.message_from_bytes(data[0][1])
-            q = question_of(msg)
-            m.store(i, "+FLAGS", "\\Seen")
-            if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
-                continue
-            subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
-            c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
-                         answer_text(q, search(archive, q)) + "\n" + FOOTER + "\n")
-            n += 1
+        for receiver in receivers:
+            # only the receivers' own mails: nobody else can query the archive (From is not signed, Gmail spam checks apply)
+            # replies only (In-Reply-To): update mails sent to the same address stay untouched and unread
+            _, ids = m.search(None, "UNSEEN", "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
+            for i in ids[0].split():
+                _, data = m.fetch(i, "(BODY.PEEK[])")
+                msg = email.message_from_bytes(data[0][1])
+                if not mine(msg, receiver, project):  # another project's reply: stays unread for its own pass
+                    continue
+                q = question_of(msg)
+                m.store(i, "+FLAGS", "\\Seen")
+                if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
+                    continue
+                subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
+                c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
+                             answer_text(q, search(archive, q), paths=not project) + "\n" + FOOTER + "\n", to=receiver)
+                n += 1
     return n
 
 
 if __name__ == "__main__":
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     if sys.argv[1:2] == ["--mail"]:
+        import shares
+        for folder_id, p in shares.load().items():  # each shared project from its own index, to its own receivers
+            index = shares.cache_dir(folder_id) / "archive_index.json"
+            if p.get("active") and p.get("recipients") and index.exists():
+                answer_mail(json.loads(index.read_text(encoding="utf-8")), p["recipients"], p["name"])
         answer_mail(archive)
     else:
         q = " ".join(sys.argv[1:]) or input("What are you looking for? ")
