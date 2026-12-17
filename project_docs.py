@@ -408,13 +408,17 @@ def match_by_name(session_reports: list[dict], plan: list[dict], documents: list
             "kind": "interview", "matched_by": "script"}
 
 
+def label(entry: dict) -> str:
+    """A plan entry in words, e.g. "2026-02-10 14:00 Noa & Lio"; a reply that picks it is stored under this label."""
+    return " ".join(x for x in (entry.get("date"), entry.get("time"), " & ".join(p["name"] for p in entry.get("people") or [])) if x)
+
+
 def plan_question(session_reports: list[dict], plan: list[dict]) -> dict | None:
     """A heads-up that asks, when the file name points to several plan entries or to a day without one."""
     hits, days = name_candidates(session_reports, plan)
     if len(hits) > 1:
-        return {"code": "plan_ambiguous", "options": [
-            " ".join(x for x in (e["date"], e.get("time"), " & ".join(p["name"] for p in e.get("people") or [])) if x)
-            for e in hits], "people": [[p["name"] for p in e.get("people") or []] for e in hits]}
+        return {"code": "plan_ambiguous", "options": [label(e) for e in hits],
+                "people": [[p["name"] for p in e.get("people") or []] for e in hits]}
     if days and not hits and plan:
         return {"code": "plan_unknown_day", "day": ", ".join(sorted(days))}
     return None
@@ -517,7 +521,8 @@ def production_memory(index: dict, library: dict | None = None, archive: dict | 
     name = {"name": codes.most_common(1)[0][0], "source": "file names", "confidence": 0.7} if codes else None
 
     recorded = sorted((a for a in archive.values() if a.get("recorded_at")), key=lambda a: a["recorded_at"])
-    timeline = [{"date": e["date"], "time": e.get("time"), "status": "recorded" if any(
+    picked = {a.get("plan") for a in archive.values()}  # plan entries a mail reply assigned recordings to
+    timeline = [{"date": e["date"], "time": e.get("time"), "status": "recorded" if label(e) in picked or any(
                      a["recorded_at"][:10] == e["date"] and _gap(e, a["recorded_at"]) <= 180 for a in recorded) else "planned",
                  "people": [p["name"] for p in e.get("people") or []], "location": e.get("location"), "source": "plan"}
                 for e in plan]
