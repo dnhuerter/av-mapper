@@ -137,6 +137,11 @@ def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
         voices.write_text(json.dumps(library), encoding="utf-8")
         (cache / "archive_index.json").write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
         (cache / "timeline.html").write_text(timeline.html(archive), encoding="utf-8")
+        if (index := cache / "project_index.json").exists():  # the answer also corrects avmapper's own production plan
+            from project_docs import production_memory
+            project = json.loads(index.read_text(encoding="utf-8"))
+            project["memory"] = production_memory(project, library, archive)
+            index.write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
     return text
 
 
