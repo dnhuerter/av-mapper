@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import smtplib
+import socket
+import sys
 import subprocess
 from datetime import date, datetime
 from email.message import EmailMessage
@@ -78,6 +80,7 @@ CACHE_DIR = Path(_env_first("AVMAPPER_CACHE_DIR", default=str(BASE_DIR / ".cache
 DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only
 TIMELINE = CACHE_DIR / "timeline.html"  # open in a browser: all sessions, searchable
+TIMELINE_PORT = int(_env_first("AVMAPPER_TIMELINE_PORT", default="8765"))
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
 PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")
 PROJECT_DIR = _env_first("AVMAPPER_PROJECT_DIR")
@@ -701,6 +704,18 @@ def timeline_kind(rep: dict) -> str:
     return {"studio": "studio", "field_recorder": "field"}.get(rep.get("source_type"), "other")
 
 
+def timeline_link() -> str:
+    """Gmail drops file:// links, so the page is served on this Mac: http://localhost stays clickable in the mail.
+    Starts a tiny server on first use; it lives until the Mac restarts, the next mail starts it again."""
+    try:
+        socket.create_connection(("127.0.0.1", TIMELINE_PORT), timeout=.5).close()
+    except OSError:  # bound to 127.0.0.1 only: nobody else on the network sees the page
+        subprocess.Popen([sys.executable, "-m", "http.server", str(TIMELINE_PORT), "--bind", "127.0.0.1",
+                          "--directory", str(TIMELINE.parent)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return f"http://localhost:{TIMELINE_PORT}/{TIMELINE.name}"
+
+
 def timeline_png(archive: dict, new: list[str]) -> bytes | None:
     """Mail picture of the archive with the new session highlighted; None without matplotlib (.venv-analysis)."""
     out = CACHE_DIR / "timeline.png"
@@ -743,7 +758,8 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
     page = None if SHARED_FOLDER_ID else TIMELINE  # the timeline page lives on this Mac only, so never for customers
-    body += f"\n{status_text(figures, project or {}, date.today())}\n\n{search.FOOTER}\n"
+    url = timeline_link() if page else ""
+    body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
     # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
@@ -751,7 +767,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
-    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, bool(page), bool(picture),
+    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture),
                                                                extra=questions.checklist_html(checks or [], counts, archive, LANG)),
                attachment=page)
 
