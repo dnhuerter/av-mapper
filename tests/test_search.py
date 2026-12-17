@@ -67,3 +67,23 @@ class SearchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StateTest(unittest.TestCase):
+    def test_open_recordings_and_jobs(self):
+        import json
+        import tempfile
+        archive = {"/dl/SHOW S5E8 Part 01.wav": {"display_name": "Person A, voice track, studio"},
+                   "/dl/SHOW E05 Correction.wav": {"display_name": "Person A, voice track, studio"},
+                   "/dl/5 SHOW S5E5 Ready.wav": {"display_name": "Person A, voice track, studio"},
+                   "/dl/SHOW S5E1 Ready.wav": {"display_name": "Person A, voice track, studio"}}
+        ws = {"episodes": {"S5E1": {"status": "mastered", "sessions": [], "audio": [], "masters": ["m.wav"]},
+                           "S5E5": {"status": "in edit", "sessions": ["E5.logicx"], "audio": [], "masters": []}}}
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "project_index.json").write_text(json.dumps({"workspace": ws}))
+            text = search.reply_text(archive, "is this the only unedited recording, the rest is cut? "
+                                              "and can you make me a production plan?", Path(d))
+        self.assertIn("Recall: Still open, with no edit session yet: S5E8 (Person A, voice track, studio).", text)
+        self.assertIn("in the edit or mastered: S5E1, S5E5.", text)
+        self.assertIn("a job I can't do by mail yet", text)
+        self.assertNotIn("here is what I found", text)  # a question about the state is no search

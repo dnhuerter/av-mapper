@@ -65,7 +65,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual((e["Copy of Harbour"]["status"], len(e["Copy of Harbour"]["audio"])), ("in edit", 2))  # by title, any folder name
         self.assertEqual(e["Chapter Storm"]["status"], "in edit")  # no code, no script: the session folder is the unit
         self.assertNotIn("Cut", e)  # a template is no episode session
-        self.assertIn("Copy of Harbour: in edit", workspace.answer({"episodes": e}, "is harbour done?"))
+        self.assertIn("Copy of Harbour: in the edit", workspace.answer({"episodes": e}, "is harbour done?"))
 
 
 if __name__ == "__main__":

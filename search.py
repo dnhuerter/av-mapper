@@ -15,14 +15,34 @@ import json
 import os
 import re
 import sys
+from datetime import date, timedelta
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
 
+from report_mail import LANG
+
 ARCHIVE_INDEX = Path(__file__).resolve().parent / ".cache" / "archive_index.json"
 IMAP_SERVER = os.environ.get("AVMAPPER_IMAP_SERVER", "imap.gmail.com")
-FOOTER = "Recall: looking for a recording or have a question? Just reply to this email."
-ANSWER_HEAD = "Recall"
+ANSWER_HEAD = "Recall"  # every answer starts with it, so our own answer landing in the inbox is never answered again
+RECALL = {
+    "en": {"footer": "Recall: looking for a recording or have a question? Just reply to this email.",
+           "none": "Recall: nothing in the archive matches „{q}“ yet.",
+           "found": "Recall: here is what I found for „{q}“.", "close": " Nothing matches every word, these come closest.",
+           "undated": "no date", "offline": "on the external drive „{drive}“, not connected right now",
+           "request": "That is a job I can't do by mail yet. I can find recordings and tell you where each "
+                      "episode stands, e.g. „which episodes are mastered?“"},
+    "de": {"footer": "Recall: Du suchst eine Aufnahme oder hast eine Frage? Antworte einfach auf diese Mail.",
+           "none": "Recall: Zu „{q}“ habe ich im Archiv noch nichts gefunden.",
+           "found": "Recall: Das habe ich zu „{q}“ gefunden.", "close": " Nichts passt zu allen Wörtern, das hier kommt am nächsten.",
+           "undated": "ohne Datum", "offline": "auf der externen Platte „{drive}“, gerade nicht angeschlossen",
+           "request": "Diesen Auftrag kann ich per Mail noch nicht erledigen. Ich kann dir Aufnahmen suchen und "
+                      "sagen, wo jede Folge steht, z. B. „Welche Folgen sind gemastert?“"},
+}
+FOOTER = RECALL.get(LANG, RECALL["en"])["footer"]
+# a job ("make me a plan") or a question about the state of the work, not a search for recordings
+REQUEST = re.compile(r"\b(erstell|mach|schreib|plan(e|st)?\b|baue?|create|make|write|build|draft)", re.I)
+FIND = re.compile(r"\b(wo\b|find|such|zeig|where|search|show|gibt es)", re.I)
 
 # Filler words of a question; everything else must match. English and German, since replies come in both.
 STOP = set("""where find finde found is are the a an of with from in on at by to my me show give which what when was were
@@ -83,30 +103,76 @@ def search(archive: dict, question: str, limit: int = 10) -> list[dict]:
     return hits[:limit]
 
 
-def answer_text(question: str, hits: list[dict], paths: bool = True) -> str:
+def answer_text(question: str, hits: list[dict], paths: bool = True, lang: str = LANG) -> str:
     """paths=False for shared projects: Drive links only, never paths on this Mac."""
+    t = RECALL.get(lang, RECALL["en"])
     if not hits:
-        return f"{ANSWER_HEAD}: nothing in the archive matches \"{question}\" yet.\n"
-    lead = "" if hits[0]["all"] else " No track matches every word; these come closest."
-    lines = [f"{ANSWER_HEAD}: {len(hits)} recording(s) for \"{question}\".{lead}", ""]
+        return t["none"].format(q=question) + "\n"
+    lines = [t["found"].format(q=question) + ("" if hits[0]["all"] else t["close"]), ""]
     for h in hits:
-        when = (h["recorded_at"] or "undated")[:16].replace("T", " ")
-        lines += [f"{h['name']} ({when})"] + ([f"  {h['original']}"] if paths else [])
-        lines += [f"  {h['drive_link']}"] if h["drive_link"] else []
+        when = h["recorded_at"]
+        when = f"{when[8:10]}.{when[5:7]}.{when[:4]}" if when and lang == "de" else (when or t["undated"])[:10]
+        import workspace
+        ep = workspace.code(Path(h["original"]).name)  # tells apart tracks with the same display name
+        lines.append(f"{h['name']}{' · ' + ep if ep else ''} ({when})")
+        if paths and not h["drive_link"]:  # a Drive file's local copy is only avmapper's download cache: the link counts
+            lines.append(h["original"])
+        lines += [f"Link: {h['drive_link']}"] if h["drive_link"] else []  # the mail shows it as the word "Link"
         if paths and h.get("drive") and not Path(h["original"]).exists():
-            lines.append(f"  on the external drive \"{h['drive']}\", not connected right now")
+            lines.append(t["offline"].format(drive=h["drive"]))
         lines.append("")
     return "\n".join(lines)
 
 
-def status(question: str, cache: Path = ARCHIVE_INDEX.parent) -> str:
+def reply_text(archive: dict, question: str, cache: Path, paths: bool = True) -> str:
+    """Where the work stands, or an honest "can't do that yet" for a job; recordings only when they are searched."""
+    state, job = status(question, cache, archive), REQUEST.search(question)
+    if FIND.search(question) or not (state or job):
+        return state + answer_text(question, search(archive, question), paths=paths)
+    return f"{ANSWER_HEAD}: " + state + (RECALL.get(LANG, RECALL["en"])["request"] + "\n" if job else "")
+
+
+OPEN = re.compile(r"\b(unbearbeitet|ungeschnitten|offen|einzig|noch nicht|unedited|untouched|open|left|only)", re.I)
+OPEN_TEXT = {"en": ("Still open, with no edit session yet: {open}.", "Everything else is in the edit or mastered: {done}.",
+                    "Every recording is already in the edit or mastered."),
+             "de": ("Noch offen, ohne Schnitt-Session: {open}.", "Alles andere liegt schon im Schnitt oder ist gemastert: {done}.",
+                    "Alle Aufnahmen liegen schon im Schnitt oder sind gemastert.")}
+
+
+def open_recordings(archive: dict, ws: dict, lang: str = LANG) -> str:
+    """"Is this the only unedited recording?": each recording counts as done once its episode has a DAW session or a
+    master in the editor's folder (workspace.py), else it is open."""
+    import workspace
+    eps = ws.get("episodes") or {}
+    by_ep: dict[str, list[str]] = {}
+    known = set(eps) | {c for o in archive if (c := workspace.code(Path(o).name))}
+    for original, a in archive.items():
+        ep = workspace.code(Path(original).name) or workspace.code(a.get("display_name") or "")
+        if not ep and (m := re.search(r"(?<![a-z])e0*(\d{1,3})(?!\d)", Path(original).name, re.I)):
+            same = [k for k in known if k.endswith(f"E{int(m[1])}")]  # "E05" without a season: the one known S?E5
+            ep = same[0] if len(same) == 1 else None
+        ep = ep or "?"
+        by_ep.setdefault(ep, []).append(a.get("display_name") or Path(original).name)
+    is_open = lambda ep: (eps.get(ep) or {}).get("status", "recorded") == "recorded"  # noqa: E731
+    t = OPEN_TEXT.get(lang, OPEN_TEXT["en"])
+    still = [f"{ep} ({', '.join(dict.fromkeys(names))})" if ep != "?" else ", ".join(names)
+             for ep, names in sorted(by_ep.items()) if is_open(ep)]
+    done = sorted(ep for ep in by_ep if ep != "?" and not is_open(ep))
+    if not still:
+        return t[2] + "\n\n"
+    return t[0].format(open="; ".join(still)) + (" " + t[1].format(done=", ".join(done)) if done else "") + "\n\n"
+
+
+def status(question: str, cache: Path = ARCHIVE_INDEX.parent, archive: dict | None = None) -> str:
     """"Is S5E1 mastered?": the episode's state in the editor's own folder (workspace.py), if the question names one."""
     index = cache / "project_index.json"
     ws = json.loads(index.read_text(encoding="utf-8")).get("workspace") if index.exists() else None
     if not ws:
         return ""
     import workspace
-    return workspace.answer(ws, question)
+    if archive and OPEN.search(question) and not workspace.code(question):
+        return open_recordings(archive, ws, LANG)
+    return workspace.answer(ws, question, LANG)
 
 
 def plain(msg) -> str:
@@ -174,19 +240,21 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
         m.select("INBOX")
         for receiver in receivers:
             # only the receivers' own mails: nobody else can query the archive (From is not signed, Gmail spam checks apply)
-            # replies only (In-Reply-To): update mails sent to the same address stay untouched and unread
-            _, ids = m.search(None, "UNSEEN", "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
+            # replies only (In-Reply-To): update mails sent to the same address stay untouched
+            # UNANSWERED, not UNSEEN: with sender = receiver Gmail marks the reply read at once; SINCE yesterday keeps old replies out
+            since = (date.today() - timedelta(days=1)).strftime("%d-%b-%Y")
+            _, ids = m.search(None, "UNANSWERED", "SINCE", since, "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
             for i in ids[0].split():
                 _, data = m.fetch(i, "(BODY.PEEK[])")
                 msg = email.message_from_bytes(data[0][1])
                 if not mine(msg, receiver, project, c.PROJECT_NAME):  # another project's reply: stays unread for its own pass
                     continue
                 q = question_of(msg)
-                m.store(i, "+FLAGS", "\\Seen")
+                m.store(i, "+FLAGS", "(\\Seen \\Answered)")
                 if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
                     continue
                 subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
-                text = learned(archive, q, plain(msg), cache) or status(q, cache) + answer_text(q, search(archive, q), paths=not project)
+                text = learned(archive, q, plain(msg), cache) or reply_text(archive, q, cache, paths=not project)
                 c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
                              text + "\n" + FOOTER + "\n", to=receiver)
                 n += 1
@@ -204,4 +272,4 @@ if __name__ == "__main__":
         answer_mail(archive)
     else:
         q = " ".join(sys.argv[1:]) or input("What are you looking for? ")
-        print(status(q) + answer_text(q, search(archive, q)))
+        print(reply_text(archive, q, ARCHIVE_INDEX.parent))
