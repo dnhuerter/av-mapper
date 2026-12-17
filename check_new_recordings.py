@@ -70,9 +70,10 @@ RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
 # More sources as local folders, separated by ";": Dropbox/OneDrive sync folders, folders on external drives,
 # or /Volumes for every external drive that is plugged in
 SOURCES = [s.strip() for s in _env_first("AVMAPPER_SOURCES").split(";") if s.strip()]
-DRIVES_FILE = BASE_DIR / ".cache" / "drives.json"  # drive memory: which external drive holds what, local only
-ARCHIVE_INDEX = BASE_DIR / ".cache" / "archive_index.json"  # display name -> original, local only
-TIMELINE = BASE_DIR / ".cache" / "timeline.html"  # open in a browser: all sessions, searchable
+CACHE_DIR = Path(_env_first("AVMAPPER_CACHE_DIR", default=str(BASE_DIR / ".cache")))  # local only, gitignored
+DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
+ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only
+TIMELINE = CACHE_DIR / "timeline.html"  # open in a browser: all sessions, searchable
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
 PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")
 PROJECT_DIR = _env_first("AVMAPPER_PROJECT_DIR")
@@ -100,6 +101,14 @@ LOGIC_TEMPLATE_PATH = Path(
         default=str(BASE_DIR / "Template.logicx"),
     )
 )
+
+# A folder a customer shared with the avmapper account (set by shares.py, never in the config file):
+# the whole folder tree is the project, and nothing of the local setup (sources, folders, receiver) applies
+SHARED_FOLDER_ID = os.environ.get("AVMAPPER_SHARED_FOLDER_ID", "")
+PROJECT_NAME = os.environ.get("AVMAPPER_PROJECT_NAME", "")
+if SHARED_FOLDER_ID:
+    RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
+    PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
 
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".aiff", ".flac"}
@@ -133,6 +142,9 @@ WHISPER_MODEL = _env_first(
 
 
 def get_drive_service():
+    if SHARED_FOLDER_ID:  # the avmapper Google account, view only
+        import shares
+        return build("drive", "v3", credentials=shares.credentials())
     creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
     return build("drive", "v3", credentials=creds)
 
@@ -157,6 +169,19 @@ def list_files(service, folder_id: str) -> list[dict]:
         page_token = resp.get("nextPageToken")
         if not page_token:
             break
+    return files
+
+
+def walk(service, folder_id: str) -> list[dict]:
+    """All files in the folder tree, each with its folder path ("Scripts/Episode 3/")."""
+    files, folders = [], [(folder_id, "")] if folder_id else []
+    while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
+        folder_id, path = folders.pop()
+        for f in list_files(service, folder_id):
+            if f.get("mimeType") == "application/vnd.google-apps.folder":
+                folders.append((f["id"], f"{path}{f.get('name', '')}/"))
+            else:
+                files.append(dict(f, path=path))
     return files
 
 
@@ -297,7 +322,7 @@ def link_original(folder: Path, original: Path, name: str) -> Path | None:
 
 
 def transcribe_with_segments(audio_path: Path) -> list[dict]:
-    cache_dir = BASE_DIR / ".cache" / "transcripts"
+    cache_dir = CACHE_DIR / "transcripts"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{Path(audio_path).stem}.segments.json"
     if cache_file.exists():
@@ -576,14 +601,17 @@ def notify_macos(title: str, message: str) -> None:
         pass
 
 
-def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None) -> bool:
-    if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
+def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
+               to: str | None = None) -> bool:
+    to = to or EMAIL_RECEIVER
+    if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and to):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return False
     msg = EmailMessage()
-    msg["Subject"] = subject
+    # shared project: its name in the subject, so Recall answers a reply from that project's index only
+    msg["Subject"] = subject.replace("[avmapper]", f"[avmapper · {PROJECT_NAME}]") if PROJECT_NAME else subject
     msg["From"] = EMAIL_SENDER
-    msg["To"] = EMAIL_RECEIVER
+    msg["To"] = to
     msg.set_content(body)
     if html_body:  # same text in the look of the timeline page, with the picture inline
         msg.add_alternative(html_body, subtype="html")
@@ -605,15 +633,7 @@ def load_project_index(service) -> dict:
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
     docs: list[tuple[str, str]] = []
     exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
-    files, folders = [], [(PROJECT_FOLDER_ID, "")] if PROJECT_FOLDER_ID else []
-    while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
-        folder_id, path = folders.pop()
-        for f in list_files(service, folder_id):
-            if f.get("mimeType") == "application/vnd.google-apps.folder":
-                folders.append((f["id"], f"{path}{f.get('name', '')}/"))
-            else:
-                files.append(dict(f, path=path))
-    for f in files:
+    for f in walk(service, PROJECT_FOLDER_ID):
         name, mime = f.get("name", ""), f.get("mimeType") or ""
         try:
             if mime in exports:
@@ -628,7 +648,7 @@ def load_project_index(service) -> dict:
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         docs += [(str(p.relative_to(PROJECT_DIR)), read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
     index = build_index([d for d in docs if d[1].strip()])
-    cache = BASE_DIR / ".cache" / "project_index.json"
+    cache = CACHE_DIR / "project_index.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
     return index
@@ -647,7 +667,7 @@ def timeline_kind(rep: dict) -> str:
 
 def timeline_png(archive: dict, new: list[str]) -> bytes | None:
     """Mail picture of the archive with the new session highlighted; None without matplotlib (.venv-analysis)."""
-    out = BASE_DIR / ".cache" / "timeline.png"
+    out = CACHE_DIR / "timeline.png"
     try:
         subprocess.run([str(ANALYSIS_PYTHON), "-I", str(BASE_DIR / "timeline.py"), "png", str(ARCHIVE_INDEX), str(out), *new],
                        check=True, capture_output=True, timeout=120)
@@ -663,7 +683,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
         by_session.setdefault(key, []).append(p)
     parts = [session_text([p.get("report") or {"file": p["file"].get("name")} for p in group],
-                          group[0].get("workspace") or {}, [p["file"].get("webViewLink", "") for p in group],
+                          {} if SHARED_FOLDER_ID else group[0].get("workspace") or {},  # no local paths for customers [p["file"].get("webViewLink", "") for p in group],
                           plan=group[0].get("plan"))
              for group in by_session.values()]
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
@@ -682,13 +702,14 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
             kind = "studio_interview"
         new.append((kind, [n for n in people if n], reps[0].get("recorded_at")))
     figures = timeline.status(archive)
-    body += f"\n{status_text(figures, project or {}, date.today())}\n{TIMELINE.as_uri()}\n\n{search.FOOTER}\n"
+    url = "" if SHARED_FOLDER_ID else TIMELINE.as_uri()  # the timeline page lives on this Mac only
+    body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
     body = title + "\n\n" + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
-    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, TIMELINE.as_uri(), bool(picture)))
+    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture)))
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -696,7 +717,7 @@ def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatte
         return
     body_lines = [
         f"Episode: {episode_name}",
-        f"Marker file: {feedback_file}",
+        *([] if SHARED_FOLDER_ID else [f"Marker file: {feedback_file}"]),  # customers never see paths on this Mac
         f"New entries: {len(newly_formatted)}",
         "",
     ]
@@ -813,6 +834,10 @@ def main() -> None:
     service = get_drive_service()
     recordings = list_files(service, RECORDINGS_FOLDER_ID)
     scripts = list_files(service, SCRIPTS_FOLDER_ID)
+    if SHARED_FOLDER_ID:  # recordings and scripts anywhere in the shared folder
+        recordings = walk(service, SHARED_FOLDER_ID)
+        scripts = [f for f in recordings if Path(f.get("name", "")).suffix.lower() in SCRIPT_EXTENSIONS
+                   or f.get("mimeType") == "application/vnd.google-apps.document"]
 
     state = load_seen_state()
     seen_ids = set(state.get("seen_ids", []))
@@ -896,7 +921,7 @@ def main() -> None:
 
     # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
     # Real names: private, local only, gitignored
-    voices_file = BASE_DIR / ".cache" / "voices.json"
+    voices_file = CACHE_DIR / "voices.json"
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
     for p in processed:
         p["report"]["speakers"] = speakers(p["report"], library)
@@ -1008,3 +1033,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    import shares
+    if not SHARED_FOLDER_ID and shares.TOKEN_FILE.exists():  # then every folder teams shared with avmapper
+        shares.main()

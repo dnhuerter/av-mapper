@@ -1,6 +1,6 @@
 # avmapper
 
-**avmapper is the archive brain for audio post.** Before anyone opens the DAW, it turns a mountain of raw material into a production map: it works out what every recording is, who speaks, where it was made and which episode, script and plan entry it belongs to, groups multitrack sessions, grades every track, and flags what is missing, cut off or poor. Every morning with new material it tells you the story in one mail (*"The archive holds 7 sessions. Person A recorded a new studio interview with Person B on Saturday."*), and when you need a clip weeks later you just ask, in plain words, by replying to that mail. Across Google Drive, Dropbox, OneDrive and external drives, without ever moving or copying an original.
+**avmapper is the archive brain for audio post.** Before anyone opens the DAW, it turns a mountain of raw material into a production map: it works out what every recording is, who speaks, where it was made and which episode, script and plan entry it belongs to, groups multitrack sessions, grades every track, and flags what is missing, cut off or poor. Every morning with new material it tells you the story in one mail (*"The archive holds 7 sessions. Person A recorded a new studio interview with Person B on Saturday."*), and when you need a clip weeks later you just ask, in plain words, by replying to that mail. Across Google Drive, Dropbox, OneDrive and external drives, without ever moving or copying an original. Getting started takes one step: **invite avmapper to your folder.**
 
 ## The problem
 
@@ -17,6 +17,17 @@ avmapper does that groundwork automatically, in the background or overnight. It 
 - **Who and where it belongs:** the people (voice fingerprints, voice register, production plan), the script and episode, the plan entry, the other tracks of the same session, each with a confidence stage A–D. What fits nowhere gets a plain-words description instead of a guess.
 
 From that it builds a production map, groups the archive by episode, session, person, place, source or device, makes it searchable in everyday language, notifies you when pieces of the puzzle are missing or turn up, and will set up rough-cut sessions in your DAW. It works as an editing assistant for audio engineers and producers. Audio first; video comes later.
+
+### Getting started: invite avmapper to your folder
+
+Teams do not install anything. They share their project's top folder in Google Drive with the avmapper account (`avmapper@example.com` here; the real address stays out of the repo) as **Viewer**, the way they would invite a new colleague. avmapper can read, never change.
+
+- **Every shared folder becomes a project of its own,** with its own index, timeline, voice memory and update-mail receivers. It finds new shares on its own ("Shared with me") and sends a short welcome mail to the person who shared the folder.
+- **Everything in the folder counts:** recordings, scripts, plans and outlines in any subfolder, so a team keeps its own structure.
+- **Mail is the interface.** The person who shared gets the update mails (more receivers can be added per project) and asks Recall by replying. Recall answers a reply only from that project's index, and only to that project's receivers, with Drive links instead of file paths. No team ever sees another team's material.
+- **Stop sharing, and avmapper stops reading and mailing** that project.
+
+During the alpha avmapper runs on the operator's Mac with one Google account for all teams, so the operator could in principle reach the material. For confidential interviews the goal is avmapper running entirely on the team's own Mac (see the roadmap).
 
 ### A typical Monday
 
@@ -101,6 +112,8 @@ When new material lands, the morning mail looks like the page. It opens with the
 - Places comments from the script Google Doc on the timeline via the transcript (`Feedback_Marker.txt`).
 - Sends one short, personal update per session (not per file), in English or German (`AVMAPPER_MAIL_LANG=en|de`).
 
+- **Projects shared by other teams** (`shares.py`): every folder shared with the avmapper Google account becomes its own project, read only (`drive.readonly`), with its own index, voice memory, state and downloads under `.cache/projects/<folder>/`, a welcome mail on the first share, update mails tagged with the project name (`[avmapper · Talk Show]`) to that project's receivers, and Recall answers routed by sender and project tag. A project without a receiver is never run, so nothing falls back to the local receiver.
+
 ## Benchmarks
 
 Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session) and uses made-up project documents in `benchmarks/fixtures`, runs avmapper on them and checks the results. It writes [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
@@ -144,6 +157,7 @@ Audio first. Video comes later.
 - **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, referencing the original files by path, with all tracks of a take already bundled and lined up in one session.
 - **Speakers, next steps:** overlapping speech, sub-frame drift precision, and dropping the aligned double-ender straight into the rough-cut session.
 - **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
+- **avmapper on the team's own Mac (end goal for confidential material):** a Mac app the team installs and signs into once with its own Google account, read only. Analysis, index, timeline and Recall all run on their machine and the mails go from their account to themselves; the operator never receives anything unless the team sends it. It shares the code with today's shared-folder mode.
 - **Video**, once audio is solid.
 
 The principles behind the matching: [architecture & roadmap](architecture_roadmap.md).
@@ -161,6 +175,8 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
 
    macOS asks once whether Python may read the Dropbox/OneDrive folders and removable volumes; allow it, or the scheduled run sees nothing there (System Settings → Privacy & Security → Files and Folders).
+
+7. Projects from other teams (optional): create an OAuth client of type "Desktop app" in Google Cloud, save it as `Credentials/oauth_client.json`, and sign in once as the avmapper account with `python3 shares.py --login` (read-only scope; the token stays in `Credentials/`). From then on every run also handles the shared folders. Receivers per project live in `.cache/projects.json` (`"recipients": [...]`); edit them there.
 
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
 
