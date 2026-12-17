@@ -85,6 +85,16 @@ class ChecklistTest(unittest.TestCase):
         qid = questions.pick(store, questions.collect([processed("x.wav", VOICE_A, [guess])]), arc)[0]["id"]
         self.assertIn("not Person A", questions.reply(store, f"{qid} nein", "", arc, library, "en"))
         self.assertTrue(arc["/rec/x.wav"]["unassigned"])
+        self.assertEqual(library["Person A"]["not"], [VOICE_A])  # learned: not this voice
+
+    def test_no_drops_the_same_guess_elsewhere(self):
+        guess = {"code": "memory_guess", "name": "Person A", "role": "", "confidence": 70, "why": []}
+        store, arc, library = {}, archive("x.wav", "y.wav"), {}
+        qs = questions.collect([processed("x.wav", VOICE_A, [dict(guess)]), processed("y.wav", VOICE_A, [dict(guess)])])
+        qid = questions.pick(store, qs, arc, n=1)[0]["id"]
+        self.assertIn("is Person B", questions.reply(store, f"{qid} nein, Person B", "", arc, library, "en"))
+        self.assertFalse(store["open"])  # the second guess of A for that voice is not asked again
+        self.assertEqual(library["Person A"]["not"], [VOICE_A])
         with tempfile.TemporaryDirectory() as d:
             questions.save(Path(d), store)
             self.assertEqual(questions.load(Path(d)), store)
