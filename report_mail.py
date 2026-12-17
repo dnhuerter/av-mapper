@@ -76,7 +76,7 @@ TEXT = {
                       "field": "a new field recording", "memo": "a new voice memo", "ambience": "a new ambience recording",
                       "other": "a new recording"},
         "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
-        "open_timeline": "Open the whole archive as a timeline", "attached": "On the phone: the same page is attached (timeline.html).",
+        "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
         "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
@@ -176,7 +176,7 @@ TEXT = {
                       "studio": "eine neue Studioaufnahme", "field": "eine neue Feldaufnahme", "memo": "ein neues Sprachmemo",
                       "ambience": "eine neue Atmo", "other": "eine neue Aufnahme"},
         "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
-        "open_timeline": "Das ganze Archiv als Zeitleiste öffnen", "attached": "Am Handy: dieselbe Seite hängt an (timeline.html).",
+        "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
         "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
@@ -358,8 +358,7 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
     if pic and timeline_url:  # click opens the big timeline (served on this Mac, so not for shared projects)
         pic = f'<a href="{e(timeline_url)}">{pic}</a>'
     link = (f'<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="display:inline-block;background:#141413;color:#faf9f5;'
-            f'text-decoration:none;border-radius:6px;padding:10px 16px;font-size:15px">{e(t["open_timeline"])} →</a></p>'
-            f'<p style="margin:8px 0 0;font-size:13px;color:#6b675e">📎 {e(t["attached"])}</p>' if timeline_url else "")
+            f'text-decoration:none;border-radius:6px;padding:10px 16px;font-size:15px">{e(t["open_timeline"])} →</a></p>' if timeline_url else "")
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;
