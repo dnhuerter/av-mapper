@@ -50,6 +50,20 @@ class MetaTest(unittest.TestCase):
         self.assertEqual((r["recorded_at"], r["time_source"]), ("2026-11-03T14:22:05", "bwf"))
         self.assertEqual((r["duration_s"], r["sample_rate"], r["stage"]), (1.0, 48000, "D"))
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg missing")
+    def test_video_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            mov = Path(d) / "Interview Park.mov"  # a renamed camera clip: the video stream says camera
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=64x64", "-f", "lavfi",
+                            "-i", "sine=d=1", "-shortest", "-metadata", "creation_time=2026-11-03T14:22:05Z",
+                            str(mov)], check=True)
+            r = describe(mov, SCRIPTS)
+            levels = detection.levels(mov)
+        self.assertEqual((r["source_type"], r["recorded_at"], r["duration_s"] > 0.9), ("camera", "2026-11-03T14:22:05", True))
+        self.assertTrue(levels)  # the sound is read, the picture is skipped
+        self.assertIn({"code": "camera_reference"}, r["tips"])
+        self.assertEqual(source_type("cover.m4a", {"video": False, "codec": "aac", "channels": 1})[0], "voice_memo")
+
 
 class AppTest(unittest.TestCase):
     def test_apps(self):
@@ -319,6 +333,7 @@ class VoiceTest(unittest.TestCase):
         detection.remember(library, {"name": "Guest B", "role": "guest"},
                            {"device_group": "smartphone", "room": {"place": "small_room"}}, "Town Z")
         self.assertEqual(library["Host A"]["devices"], {"zoom": 2})
+        detection.remember(library, {"name": "Host A"}, outside, "Town Y")  # known by voice only: still the host
         self.assertNotIn("locations", library["Host A"])  # the host travels: places say nothing about them
         self.assertEqual(library["Guest B"]["locations"], {"Town Z": 1})
         self.assertEqual(detection.who(A, library), "Host A")  # a profile without voice is no problem
