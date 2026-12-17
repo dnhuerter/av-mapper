@@ -501,15 +501,57 @@ def _sim(a: list[float], b: list[float]) -> float:
 
 def who(vec: list[float], library: dict) -> str | None:
     """Known person with the most similar voice, if similar enough. library = {name: {"vec", "n"}}, kept locally."""
-    best = max(library, key=lambda k: _sim(vec, library[k]["vec"]), default=None)
+    voiced = [k for k in library if library[k].get("vec")]  # profiles without a voice sample yet are skipped
+    best = max(voiced, key=lambda k: _sim(vec, library[k]["vec"]), default=None)
     return best if best and _sim(vec, library[best]["vec"]) >= VOICE_MATCH else None
 
 
 def learn(library: dict, name: str, vec: list[float]) -> None:
     """Fold one more voice sample into a person's fingerprint (running mean)."""
-    old = library.get(name) or {"vec": [0.0] * len(vec), "n": 0}
-    n = old["n"]
-    library[name] = {"vec": [round((x * n + y) / (n + 1), 4) for x, y in zip(old["vec"], vec)], "n": n + 1}
+    old = library.get(name) or {}
+    n, mean = old.get("n", 0), old.get("vec") or [0.0] * len(vec)
+    library[name] = dict(old, vec=[round((x * n + y) / (n + 1), 4) for x, y in zip(mean, vec)], n=n + 1)
+
+
+def setting(rep: dict) -> str | None:
+    place = (rep.get("room") or {}).get("place") or ""
+    return "outdoors" if place.startswith("outdoors") else "indoors" if place else None
+
+
+def remember(library: dict, person: dict, rep: dict, location: str | None = None) -> None:
+    """Project memory: fold one certain assignment into the person's profile next to the voice.
+    Counts device, setting (indoors/outdoors) and, for everyone but the host, the plan location."""
+    p = library.setdefault(person["name"], {})
+    for k, v in (("role", person.get("role")), ("register", person.get("register") or register(rep))):
+        if v:
+            p[k] = v
+    for k, v in (("devices", rep.get("device_group") or rep.get("source_type")), ("settings", setting(rep)),
+                 ("locations", location if person.get("role") != "host" else None)):  # the host travels
+        if v:
+            p.setdefault(k, {})[v] = p.get(k, {}).get(v, 0) + 1
+
+
+def guess_person(rep: dict, library: dict, transcript: str = "") -> dict | None:
+    """Cross-reference for a track nobody could name: the one person whose profile fits its usual device,
+    setting and voice register, or whose plan location is mentioned. A hint with a confidence, never an assignment."""
+    found = []
+    for name, p in library.items():
+        n = sum((p.get("devices") or {}).values())
+        if not n or (register(rep) and p.get("register") and register(rep) != p["register"]):
+            continue  # nothing learned yet, or the voice register rules them out
+        why = [v for k, v in (("devices", rep.get("device_group") or rep.get("source_type")), ("settings", setting(rep)))
+               if v and (p.get(k) or {}).get(v, 0) / n >= 0.5]
+        why += [register(rep)] if why and register(rep) and p.get("register") else []
+        why += [loc for loc in p.get("locations") or {} if re.search(rf"\b{re.escape(loc)}\b", transcript, re.I)][:1]
+        score = len(why) + bool(set(why) & set(p.get("locations") or {}))  # a named place weighs double
+        if score >= 2:
+            found.append((score, name, p, why))
+    found.sort(key=lambda f: -f[0])
+    if not found or (len(found) > 1 and found[1][0] == found[0][0]):
+        return None  # nobody, or a tie: no hint
+    score, name, p, why = found[0]
+    return {"code": "memory_guess", "name": name, "role": p.get("role"), "why": why,
+            "confidence": min(90, 20 * score + min(sum(p["devices"].values()), 5) * 2)}
 
 
 def speakers(rep: dict, library: dict) -> list[dict]:
@@ -548,7 +590,7 @@ def name_tracks(voices: list[dict], people: list[dict], library: dict | None = N
     names, left = {}, list(people)
     for r in voices:
         main = (r.get("_voices") or [{}])[0].get("vec")
-        known = [p for p in left if main and p["name"] in (library or {})]
+        known = [p for p in left if main and (library or {}).get(p["name"], {}).get("vec")]
         p = max(known, key=lambda p: _sim(main, library[p["name"]]["vec"]), default=None)
         if p and _sim(main, library[p["name"]]["vec"]) >= VOICE_MATCH:
             names[r["file"]] = dict(p, by="voice")
