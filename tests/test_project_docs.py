@@ -90,6 +90,15 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual((e["location"], e["matched_by"]), ("Garten", "place"))
         self.assertEqual(match_plan([dict(atmo, recorded_at="2026-02-02")], plan)["location"], "Garten")  # same day: place decides
 
+    def test_device_type_fits_the_appointment(self):
+        plan = parse_plan("Datum;Ort;Art;Gäste\n02.02.2026;Studio A;Interview;Kim\n02.02.2026;Garten;Interview;Lio\n"
+                          "02.02.2026;Handy;Sprachmemo;Noa\n")
+        name = "Interview 2.2.26.wav"
+        self.assertEqual(match_plan([{"file": name, "source_type": "field_recorder"}], plan)["location"], "Garten")
+        self.assertEqual(match_plan([{"file": name, "source_type": "studio"}], plan)["location"], "Studio A")
+        self.assertEqual(match_plan([{"file": name, "source_type": "voice_memo"}], plan)["location"], "Handy")
+        self.assertIsNone(match_plan([{"file": name, "source_type": "unknown"}], plan))  # no clue: asked in the mail
+
     def test_missed_recording(self):
         plan = parse_freetext("Aufnahme 14.01.2027 10 Uhr\nInterview 14.01.2027 15:30\nInterview 20.01.2027 11:00")
         today = date(2027, 1, 16)

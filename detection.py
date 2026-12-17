@@ -147,20 +147,28 @@ def source_app(name: str, info: dict) -> tuple[str | None, str | None]:
     return None, None
 
 
-# Device groups: patterns for the embedded device name (bext originator, encoder, make/model) and for
-# factory-default file names. shortcut: file name patterns are factory defaults, not yet checked against real
-# files; adjust here or per group in devices.local.json next to this file (gitignored), e.g. {"zoom": {"name": "^rec\\d+"}}.
+# Device groups: patterns for the embedded device name (BWF bext originator, encoder tag) and for the file names
+# the devices write out of the box. Name patterns marked "manual" are taken from the maker's manual (see
+# docs/devices.md); groups without a documented default name rely on the embedded name only.
+# Real files can differ (renamed takes, user-defined names): adjust per group in devices.local.json next to this
+# file (gitignored), e.g. {"rode": {"name": "^interview_\\d+"}}.
 DEVICE_GROUPS = {  # first match wins: a Zoom F2 or DR-10L counts as lavalier, a Zoom Q2n as camera
-    "lavalier": {"device": r"dji ?mic|dr-10l|\bf2\b|\blav", "name": r"^dji_\d+|^tx\d?_"},
+    "lavalier": {"device": r"dji ?mic|dr-10l|\bf2\b|\blav"},  # names: user-defined or undocumented
     "camera": {"device": r"canon|nikon|panasonic|blackmagic|ilce|fx\d|pxw|xf\d|zoom q\d|osmo|gopro hero",
-               "name": r"^(c\d{4}|mvi_\d+|dsc_?\d+|img_\d{4}|clip\d+|a\d{3}c\d{3})"},
+               # manual: Sony "C0001" and Cam ID + reel ("A001C001"), Canon "MVI_0001"; iPhone video "IMG_0001"
+               "name": r"^(c\d{4}|[a-z]\d{3}c\d{3}|mvi[_scp]\d{4}|img_\d{4})"},
     "zoom": {"device": r"\bzoom\b|\bh[1-6](n|essential|studio)?\b|podtrak|livetrak|\bf[1-8]n?\b",
-             "name": r"^zoom\d{4}|^\d{6}_\d{3}$"},
-    "tascam": {"device": r"tascam|\bdr-\d+|portacapture|fr-av2", "name": r"^dr\d{4}|^tascam|^tc\d{4}"},
+             # manual: H5/H6 "ZOOM0002_Tr1", F3 "210101_001_Tr1", F6/F8 "Scene001-001_Tr1", P4next "260101_143000"
+             # with MIC1/PHONES/USB tracks, H6essential multitrack "TR_1" / "PRJ001_MIX"
+             "name": r"^zoom\d{4}|^\d{6}_\d{3}(_tr\d+)?$|\d{3}-\d{3}(_tr\d+(_\d+)?|_32fp)?$|^\d{6}_\d{6}|"
+                     r"^(mic\d|phones|usb)$|^tr_(mic|\d)$|^prj\d{3}(_mix)?$"},
+    # manual: DR series "DR0000_0001" (word mode) or "230123_0003" (date mode), DR-10L Pro adds "[001]" on clashes
+    "tascam": {"device": r"tascam|\bdr-\d+|portacapture|fr-av2", "name": r"^dr\d{4}_\d{4}|^\d{6}_\d{4}(\[\d{3}\])?$"},
+    # manual: MixPre "MIXPRE-001" (name up to 20 characters, dash, 3-digit number)
     "field_recorder": {"device": r"sound ?devices|mixpre|\b8-?series|scorpio|cantar|aaton|nagra|marantz|roland|sony pcm",
-                       "name": r"^t\d{2,3}_|^\d{2}[a-z]?-t\d{2,3}"},
-    "rode": {"device": r"r(ø|o)de|rodecaster|wireless (go|pro)|interview pro", "name": r"^rode|^rec\d{4}"},
-    "smartphone": {"device": r"iphone|ipad|android|samsung|pixel|shure mv|motiv|am7|videomic me",
+                       "name": r"^mixpre-\d{3}$"},
+    "rode": {"device": r"r(ø|o)de|rodecaster|wireless (go|pro)|interview pro"},  # names: transmitter name + number
+    "smartphone": {"device": r"iphone|ipad|android|samsung|pixel|shure mv|motiv|am7|videomic me|voicememos",
                    "name": r"^(neue aufnahme|new recording|recording_\d{8}|voice ?\d+)"},
 }
 _LOCAL_DEVICES = Path(__file__).resolve().parent / "devices.local.json"
