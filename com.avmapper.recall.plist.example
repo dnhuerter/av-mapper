@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.avmapper.recall</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Frameworks/Python.framework/Versions/3.11/bin/python3</string>
+        <string>/Users/your-user/avmapper/search.py</string>
+        <string>--mail</string>
+    </array>
+
+    <!-- Folder IDs, paths and addresses live in avmapper.local.json (see avmapper.config.example.json).
+         Only the mail app password goes here, so it is not stored in the project folder. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>AVMAPPER_EMAIL_PASSWORD</key>
+        <string>YOUR_APP_PASSWORD</string>
+    </dict>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/your-user/avmapper</string>
+
+    <!-- Recall: answers replies to the update mail. Checks the inbox every 5 minutes (IMAP, same app password). -->
+    <key>StartInterval</key>
+    <integer>300</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/your-user/avmapper/recall.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/your-user/avmapper/recall.err.log</string>
+</dict>
+</plist>

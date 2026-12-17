@@ -44,9 +44,14 @@ def status(archive: dict) -> dict:
 
 
 def html(archive: dict) -> str:
-    data = json.dumps(sessions(archive), ensure_ascii=False).replace("</", "<\\/")
+    from search import STOP, tags  # imported here: the png path runs isolated (-I) without the repo on sys.path
+    ss = sessions(archive)
+    for s in ss:
+        for t in s["tracks"]:
+            t["tags"] = tags(archive[t["original"]])  # place, source, people: found by everyday words
+    data = json.dumps(ss, ensure_ascii=False).replace("</", "<\\/")
     keys = "".join(f'<span><i class="k" style="background:var(--{k})"></i>{k}</span>' for k in KINDS)
-    return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*STOP*/[]", json.dumps(sorted(STOP), ensure_ascii=False)).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
 MAIL_WORDS = {"en": ("new", {"interview": "interview", "studio": "studio", "field": "field", "ambience": "ambience",
@@ -185,10 +190,10 @@ mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;heigh
 </style></head><body><main>
 <p class="mono">avmapper · archive · /*STAMP*/</p><h1 id="head"></h1>
 <div class="keys">${KEYS}</div>
-<input id="q" type="search" placeholder="Search names, scripts and transcripts" aria-label="Search the archive">
+<input id="q" type="search" placeholder="Ask Recall, e.g. voice memo Person A in the car" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
 <div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality.</p></div>
-<div><h2>Search and open</h2><p>The search covers display names, scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
+<div><h2>Search and open</h2><p>Recall understands everyday words: person, place (car, outdoors), source (memo, messenger, recorder), scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
 <ul id="list"></ul>
 </main><script>{
 const S=/*DATA*/[];
@@ -197,7 +202,8 @@ const fileUrl=p=>'file://'+encodeURI(p).replace(/#/g,'%23').replace(/\?/g,'%3F')
 const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
 $('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
 const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
-const hit=(s,w)=>w.every(x=>s.tracks.some(t=>(t.name+' '+(t.script||'')+' '+t.text).toLowerCase().includes(x)));
+const STOP=new Set(/*STOP*/[]),norm=t=>(' '+t).toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,' ');
+const hit=(s,w)=>w.every(x=>s.tracks.some(t=>norm(t.name+' '+(t.tags||'')+' '+(t.script||'')+' '+t.text).includes(' '+x)));
 // flat collage illustrations on graph paper, 40x40, paper=#faf9f5 ink=#141413
 const ART={studio:'<circle cx="29" cy="11" r="8" fill="#d89aa8"/><rect x="15" y="6" width="10" height="18" rx="5" fill="#141413"/><path d="M11 18a9 9 0 0 0 18 0M20 27v6M13 34h14" fill="none" stroke="#141413" stroke-width="2.4"/>',
  interview:'<circle cx="13" cy="14" r="5.5" fill="#141413"/><path d="M3 36c0-9 4.5-13 10-13s10 4 10 13z" fill="#141413"/><circle cx="27" cy="16" r="5" fill="#faf9f5"/><path d="M18 36c0-8 4-12 9-12s9 4 9 12z" fill="#faf9f5"/>',
@@ -239,7 +245,7 @@ function snip(t,w){if(!w.length)return'';const i=t.toLowerCase().indexOf(w[0]);i
 function list(w){$('list').innerHTML=S.filter(s=>!w.length||hit(s,w)).map(s=>`<li id="${esc(s.id)}"><span class="mono">${String(S.indexOf(s)+1).padStart(2,'0')}</span><div><span class="k" style="background:var(--${s.kind})"></span><b>${esc(s.at?s.at.slice(0,16).replace('T',' '):'undated')}</b> <span class="mute">${esc(s.kind)}, ${(s.duration_s/60).toFixed(0)} min${s.new?', new':''}</span>
   ${s.tracks.map(t=>`<div><a href="${fileUrl(t.original)}">${esc(t.name)}</a>${t.link?` · <a href="${esc(t.link)}">Drive</a>`:''}${t.script?` <span class="mute">· script ${esc(t.script)}</span>`:''}
   <div class="mute">${snip(t.text,w)}</div></div>`).join('')}</div></li>`).join('')}
-const run=()=>{const w=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);draw(w);list(w)};
+const run=()=>{const w=norm($('q').value).split(' ').filter(x=>x&&!STOP.has(x));draw(w);list(w)};
 $('q').addEventListener('input',run);run();
 }</script></body></html>
 """
