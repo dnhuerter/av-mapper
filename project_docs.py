@@ -296,9 +296,57 @@ def homes(text: str) -> dict:
     return found
 
 
+# What a folder holds, word by word; whatever else its name says is who it belongs to ("Skripte Person B")
+FOLDER_KINDS = [(r"skript(e|en)?|scripts?|manuskripte?|moderation(en)?|sprechertexte?", "scripts"),
+                (r"aufnahmen?|recordings?|rohmaterial|raw|takes?|audio", "recordings"),
+                (r"masters?|mix(e|es)?|final|exports?|edits?|schnitte?", "masters"),
+                (r"feedback|notes|anmerkungen?|korrekturen?", "feedback")]
+FILLER = {"von", "für", "fuer", "for", "of", "the", "der", "die", "das", "und", "and", "alt", "alte", "neu", "old",
+          "archiv", "archive", "entwurf", "entwürfe", "draft", "drafts", "fertig", "done", "aktuell", "current"}
+
+
+def folder_owners(names: list[str], known: set[str]) -> dict:
+    """{folder path: {"person", "kind"}} for folders laid out per person instead of per kind.
+    Learned from the tree, no rules per project: the leftover words are a person when sibling folders repeat the same
+    kind word with different leftovers ("Skripte A", "Skripte B"), or when they name a person the project already knows."""
+    folders = {str(p) for n in names for p in Path(n).parents if str(p) != "."}
+    split = {}
+    for f in folders:
+        words = re.findall(r"[^\W\d_][\w-]*", Path(f).name)
+        kinds = [k for w in words for rx, k in FOLDER_KINDS if re.fullmatch(rx, w, re.I)]
+        rest = " ".join(w for w in words if not any(re.fullmatch(rx, w, re.I) for rx, _ in FOLDER_KINDS)
+                        and w.lower() not in NOT_PEOPLE | FILLER and not re.fullmatch(r"v\d+|s\d+|e\d+", w, re.I))
+        split[f] = (str(Path(f).parent), kinds[0] if kinds else None, rest)
+    siblings = Counter((parent, kind) for parent, kind, rest in split.values() if kind and rest)
+    owners = {}
+    for f, (parent, kind, rest) in split.items():
+        if rest and (siblings[(parent, kind)] >= 2 or rest in known):
+            owners[f] = {"person": rest, "kind": kind}
+    return owners
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-zäöüß]{4,}", text.lower()))
+
+
+def script_families(scripts: list[dict], texts: dict[str, str], threshold: float = 0.6) -> list[dict]:
+    """Copies of one script (one per person, each with its own feedback) as one family. Same text = same script,
+    whatever the copy is called. shortcut: word-set overlap, compares all pairs; fine for a few hundred scripts."""
+    families: list[dict] = []
+    for d in scripts:
+        words = _words(texts[d["name"]])
+        fam = next((f for f in families if words and len(words & f["words"]) / len(words | f["words"]) >= threshold), None)
+        if not fam:
+            families.append(fam := {"words": words, "copies": []})
+        fam["copies"].append({"name": d["name"], "owner": d.get("owner")})
+    return [{"title": min((Path(c["name"]).stem for c in f["copies"]), key=len), "copies": f["copies"]}
+            for f in families if len(f["copies"]) > 1]
+
+
 def build_index(docs: list[tuple[str, str]]) -> dict:
     """docs = [(name, text)], name may carry the folder path. Returns
-    {"documents": [{name, kind, roles, places, setup?}], "plan": [entries], "setup": project setup or None, "homes": {name: place}}."""
+    {"documents": [{name, kind, roles, places, setup?, owner?}], "plan": [entries], "setup": project setup or None,
+     "homes": {name: place}, "folders": {path: {person, kind}}, "families": [script copies]}."""
     index = {"documents": [], "plan": [], "homes": {}}
     for name, text in docs:
         kind = classify(name, text)
@@ -309,7 +357,16 @@ def build_index(docs: list[tuple[str, str]]) -> dict:
             doc["setup"] = script_setup(name, text)
             index["homes"] = homes(text) | index["homes"]  # earlier documents win
         index["documents"].append(doc)
-    index["setup"] = project_setup([d["setup"] for d in index["documents"] if d.get("setup")])
+    docs_ = index["documents"]
+    known = {r["name"] for d in docs_ for r in d["roles"]} | {v["name"] for d in docs_ for v in (d.get("setup") or {}).get("voices") or []}
+    known |= {p["name"] for e in index["plan"] for p in e.get("people") or []}
+    index["folders"] = owners = folder_owners([d["name"] for d in docs_], known)
+    for d in docs_:
+        d["owner"] = next((owners[str(f)]["person"] for f in Path(d["name"]).parents if str(f) in owners), None)
+        d["owner"] = d["owner"] or next((n for n in known if _named(n, set(tokenize_name(Path(d["name"]).stem)))), None)
+    texts = dict(docs)
+    index["families"] = script_families([d for d in docs_ if d["kind"] == "script"], texts)
+    index["setup"] = project_setup([d["setup"] for d in docs_ if d.get("setup")])
     return index
 
 
@@ -498,6 +555,7 @@ def production_memory(index: dict, library: dict | None = None, archive: dict | 
     found += [(0.9 if p.get("role") else 0.6, "recordings", n, p.get("role")) for n, p in (library or {}).items()]
     found += [(0.7 if v["role"] == "host" else 0.5, d["name"], v["name"], "host" if v["role"] == "host" else "voice")
               for d in docs for v in (d.get("setup") or {}).get("voices") or [] if v["share"] >= 0.05]
+    found += [(0.6, "folders", o["person"], None) for o in (index.get("folders") or {}).values()]  # "Skripte Person B"
     people: dict[str, dict] = {}
     conflicts = []
     for conf, src, name, role in sorted(found, key=lambda f: -f[0]):
@@ -533,13 +591,17 @@ def production_memory(index: dict, library: dict | None = None, archive: dict | 
         s["people"] = sorted(set(s["people"]) | set(a.get("people") or []))
     timeline = sorted(timeline + list(sessions.values()), key=lambda t: (t["date"], t.get("time") or ""))
 
+    # copies of one script (one per person) count as one: a take of any copy is a take of the script
+    family = {c["name"]: f for f in index.get("families") or [] for c in f["copies"]}
     scripts, open_points = [], []
     for d in docs:
         setup = d.get("setup")
-        if not setup:
+        fam = family.get(d["name"])
+        if not setup or (fam and fam["copies"][0]["name"] != d["name"]):
             continue
         stem = Path(d["name"]).stem.lower()
-        takes = [a for a in archive.values() if Path(a.get("script") or "").stem.lower() == stem]
+        stems = {Path(c["name"]).stem.lower() for c in fam["copies"]} if fam else {stem}
+        takes = [a for a in archive.values() if Path(a.get("script") or "").stem.lower() in stems]
         heard = {p for a in takes for p in a.get("people") or []}
         spoken = set(re.findall(r"[a-zäöüß]{4,}", " ".join(a.get("transcript") or "" for a in takes).lower()))
         expected = [v for v in setup["voices"] if v["share"] >= 0.05]
@@ -547,7 +609,8 @@ def production_memory(index: dict, library: dict | None = None, archive: dict | 
         silent = [s["title"] for s in setup.get("sections") or []
                   if spoken and sum(w in spoken for w in s["words"]) < len(s["words"]) / 2]
         scripts.append({"script": d["name"], "takes": len(takes), "missing_voices": [v["name"] for v in missing],
-                        "missing_sections": silent, "ready": setup.get("ready")})
+                        "missing_sections": silent, "ready": setup.get("ready"),
+                        "versions": [dict(c, role=people.get(c["owner"] or "", {}).get("role")) for c in fam["copies"]] if fam else []})
         script = Path(d["name"]).name
         if not takes and setup.get("ready"):
             open_points.append({"code": "script_not_recorded", "key": f"take {stem}", "script": script})
