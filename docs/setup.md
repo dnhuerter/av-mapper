@@ -1,0 +1,60 @@
+# Setup (macOS)
+
+
+1. Python 3.11 with `google-api-python-client`, `google-auth` and `pyaaf2` (for the AAF to share), optionally `py-ptsl` for Pro Tools sessions. For transcription, a venv `.venv-whisper` with `mlx-whisper`.
+2. ffmpeg for metadata, levels and quality: `brew install ffmpeg`. Without it everything still runs, just without those fields.
+3. Analysis models (optional, each one works on its own): create `.venv-analysis` with Python 3.11 and install
+   `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
+   The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB, WeSpeaker 26 MB) to `~/panns_data` and `~/.cache/avmapper`.
+4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
+5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs for recordings, scripts and the project folder, or a local project folder, optionally the local mirror of the recordings folder (`AVMAPPER_RECORDINGS_DIR`) so nothing gets downloaded, more sources such as Dropbox, OneDrive or `/Volumes` (`AVMAPPER_SOURCES`), editing folder (`AVMAPPER_SCHNITT_DIR`, it gets `1 Recordings` and `2 Edit`), optionally the DAW (`AVMAPPER_DAW`, otherwise detected) and `AVMAPPER_SHARE_AAF=0` to skip the AAF, mail addresses, mail language). This file stays local.
+6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password; it runs daily at 06:00, change `StartCalendarInterval` for another time), copy it to `~/Library/LaunchAgents/` and load it:
+   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
+
+   macOS asks once whether Python may read the Dropbox/OneDrive folders and removable volumes; allow it, or the scheduled run sees nothing there (System Settings → Privacy & Security → Files and Folders).
+
+7. Projects from other teams (optional): create an OAuth client of type "Desktop app" in Google Cloud, save it as `Credentials/oauth_client.json`, and sign in once as the avmapper account with `python3 shares.py --login` (read-only scope; the token stays in `Credentials/`). From then on every run also handles the shared folders. Receivers per project live in `.cache/projects.json` (`"recipients": [...]`); edit them there.
+
+Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
+
+Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `devices.local.json` (gitignored) and change it, e.g. `{"rode": {"name": "^rec\\d+"}}`. Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.
+
+## Test drive: try it on real material in minutes
+
+Everything that needs real data is tested in one go on an external drive. Set the drive up once, double-click, read the report.
+
+**How to set up the drive.** One folder per project at the top level of the drive; avmapper treats each one as its own project with its own index, voices and mail. Inside, any structure works, the way a team really keeps it:
+
+```
+TEST DRIVE/
+  Talk podcast/          two hosts, one guest now and then
+    Recordings/          one session as it came off the recorder (e.g. ZOOM0001_Tr1.WAV, _Tr2, _TrLR)
+    Docs/                production plan or to-do list, one script or outline per episode
+  Knowledge podcast/     solo host with guests
+    ...                  host takes, a remote call with its local double-ender, scripts, a copy per person
+  Documentary/           lots of reportage
+    ...                  field recorder, lavaliers, camera clips, phone memos, atmos, a plan with places
+```
+
+**What is worth putting in, per project:**
+
+- at least one file from every device you use (recorder, lavalier, phone, camera, messenger), untouched, with its factory name
+- one multitrack session (all tracks of one take), and if you have one, a take where the recorder was stopped and restarted
+- a production plan, a to-do list or call notes with dates, people and places (any format: Doc, Sheet, PDF, Word, text)
+- the scripts, and if each person gets their own copy, those copies too
+- a few things nobody labelled: a voice memo, an atmo, a file called "Neue Aufnahme 12"
+
+**Run it.** Plug in the drive and double-click `Set up test drive.command` in the avmapper folder. It updates avmapper, checks the setup (ffmpeg, transcription, analysis models, which it downloads now if missing, AAF, mail, the daily job, which it repairs if it points to an old folder), finds the drive (it asks once if several are plugged in and remembers the answer), runs every project fresh and on its own, and opens `Desktop/avmapper test run/Report.txt`: green, yellow or red for assignment, voices, plan, multitrack, rough cut per DAW, AAF, Recall (including "on drive Y, not connected right now"), check list, mail and timeline. The rough cuts land in `Desktop/avmapper test run/<project>/`. Your Drive projects, your daily index and other teams are not touched; test mails go only to you (`AVMAPPER_TEST_RECEIVER`, else your own receiver address). The drive is only read.
+
+**What only you can do (once):**
+
+- allow access when macOS asks whether Terminal or Python may read the removable drive
+- the mail app password for the avmapper sender (step 6 above, it lives in the launchd plist)
+- the Google sign-in for shared projects: `python3 shares.py --login` (step 7 above)
+- the Recall job that answers replies (below)
+
+A big documentary drive can take a night: the window shows the progress, and the report opens when it is done.
+
+## Answering Recall replies
+
+To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same mail app password), copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.recall.plist`. It checks the inbox every 5 minutes over IMAP and answers only replies from your own receiver address.
