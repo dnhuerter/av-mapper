@@ -73,7 +73,7 @@ def search(archive: dict, question: str, limit: int = 10) -> list[dict]:
         found = [w for w in ws if " " + w in hay]
         if found:
             hits.append({"name": a.get("display_name") or Path(original).name, "original": original,
-                         "drive_link": a.get("drive_link"), "recorded_at": a.get("recorded_at"),
+                         "drive_link": a.get("drive_link"), "drive": a.get("drive"), "recorded_at": a.get("recorded_at"),
                          "matched": found, "all": len(found) == len(ws), "meta": sum(" " + w in meta for w in ws)})
     # most words first; then words in name and tags (person, place, source) over transcript words; then newest
     hits.sort(key=lambda h: h["recorded_at"] or "", reverse=True)
@@ -88,7 +88,10 @@ def answer_text(question: str, hits: list[dict]) -> str:
     lines = [f"{ANSWER_HEAD}: {len(hits)} recording(s) for \"{question}\".{lead}", ""]
     for h in hits:
         when = (h["recorded_at"] or "undated")[:16].replace("T", " ")
-        lines += [f"{h['name']} ({when})", f"  {h['original']}"] + ([f"  {h['drive_link']}"] if h["drive_link"] else []) + [""]
+        lines += [f"{h['name']} ({when})", f"  {h['original']}"] + ([f"  {h['drive_link']}"] if h["drive_link"] else [])
+        if h.get("drive") and not Path(h["original"]).exists():
+            lines.append(f"  on the external drive \"{h['drive']}\", not connected right now")
+        lines.append("")
     return "\n".join(lines)
 
 
