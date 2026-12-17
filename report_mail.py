@@ -338,6 +338,8 @@ def crumbs(escaped: str) -> str:
         chips = ' <span style="color:#b5b0a4">›</span> '.join(shown[:-1] + [f"<b>{shown[-1]}</b>"]) if shown else ""
         return (f'<span title="{m.group(0)}" style="display:inline-block;background:#efece3;border-radius:6px;'
                 f'padding:2px 8px;font-size:13px;color:#3d3a33">📁 {chips}</span>')
+    escaped = re.sub(r"(?:Link: )?(https?://[^\s<]+)", lambda m: f'<a href="{m.group(1)}" style="color:#141413">'
+                     + "Link</a>", escaped)  # a word to click, never a bare URL
     return re.sub(r"/(?:Users|Volumes|home)/[^\n<]+", trail, escaped)  # shortcut: a path runs to the end of its line
 
 
@@ -353,19 +355,21 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
     cells = "".join(f'<td style="padding:16px 24px 0 0;vertical-align:top"><div style="font:400 30px/1.1 Georgia,serif;'
                     f'color:#141413">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
                     for n, lab in zip(nums, t["figures"]))
-    pic = (f'<img src="cid:timeline" width="600" alt="" style="display:block;width:100%;'
-           'max-width:600px;border-radius:6px;margin:8px 0 28px;border:0">') if picture else ""
+    # the picture runs edge to edge and slips a little under the headline: a page, not a form
+    pic = (f'<img src="cid:timeline" width="640" alt="" style="display:block;width:100%;'
+           'max-width:640px;margin:-18px 0 0;border:0">') if picture else ""
     if pic and timeline_url:  # click opens the big timeline (served on this Mac, so not for shared projects)
         pic = f'<a href="{e(timeline_url)}">{pic}</a>'
     link = (f'<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="display:inline-block;background:#141413;color:#faf9f5;'
             f'text-decoration:none;border-radius:6px;padding:10px 16px;font-size:15px">{e(t["open_timeline"])} →</a></p>' if timeline_url else "")
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
-<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 0;
 font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
 <div style="font:13px Menlo,'SF Mono',monospace;color:#6b675e;margin-bottom:14px">{e(t["kicker"].format(when=datetime.now().strftime("%d.%m.%Y, %H:%M")))}</div>
-<h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em">{e(title)}</h1>
-{pic}{extra}{paras}
+<h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em;position:relative;z-index:1">{e(title)}</h1>
+</td></tr><tr><td>{pic}</td></tr><tr><td style="padding:28px 20px 48px;font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
+{extra}{paras}
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3dfd4;margin-top:28px"><tr>{cells}</tr></table>
 {link}
 </td></tr></table></td></tr></table></body></html>"""
