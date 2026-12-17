@@ -115,6 +115,62 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(len(g), 2)
 
 
+class CrossDeviceSessionTest(unittest.TestCase):
+    def rep(self, name, device, t, dur, src="field_recorder", content="speech"):
+        return {"file": name, "device": device, "source_type": src, "recorded_at": t, "duration_s": dur,
+                "content": content, "_path": f"/{name}"}
+
+    def test_recorder_and_camera_bundled_and_lined_up(self):
+        reps = [self.rep("ZOOM0001_Tr1.WAV", "ZOOM F6", "2026-11-03T14:00:00", 3600.0),
+                self.rep("ZOOM0001_Tr2.WAV", "ZOOM F6", "2026-11-03T14:00:00", 3600.0),
+                self.rep("MVI_0042.WAV", "Canon", "2026-11-03T14:10:00", 600.0, src="camera"),
+                self.rep("PTT-20261103-WA0001.opus", None, "2026-11-03T14:20:00", 40.0, src="messenger"),
+                self.rep("TASCAM_0007.WAV", "TASCAM DR-40X", "2026-11-03T14:00:30", 3500.0)]
+        calls = []
+        orig = detection.align
+        # sound lines up the Tascam; the camera does not match by sound, so the clocks place it
+        detection.align = lambda a, b: calls.append(b) or ({"offset_s": 29.4, "match": 0.9, "drift_ms_per_h": 40}
+                                                           if "TASCAM" in b else {"match": 0.1})
+        try:
+            g = group_sessions(reps)
+        finally:
+            detection.align = orig
+        self.assertEqual([x["files"] for x in g], [
+            ["ZOOM0001_Tr1.WAV", "ZOOM0001_Tr2.WAV", "MVI_0042.WAV", "TASCAM_0007.WAV"], ["PTT-20261103-WA0001.opus"]])
+        self.assertEqual(g[0]["sync"], {
+            "ZOOM0001_Tr1.WAV": {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"},
+            "ZOOM0001_Tr2.WAV": {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"},
+            "MVI_0042.WAV": {"offset_s": 600.0, "drift_ms_per_h": 0, "by": "clock"},
+            "TASCAM_0007.WAV": {"offset_s": 29.4, "drift_ms_per_h": 40, "by": "sound"}})
+        self.assertEqual(calls, ["/MVI_0042.WAV", "/TASCAM_0007.WAV"])
+        self.assertNotIn("sync", g[1])
+        reps[0]["session"] = g[0]
+        text = session_text(reps[:3] + reps[4:], {"episode_dir": "X"}, [], lang="en")
+        self.assertIn("Lined up across devices: MVI_0042.WAV +600.00 s (by the clocks only); "
+                      "TASCAM_0007.WAV +29.40 s, drift 40 ms/h.", text)
+
+    def test_double_ender_reuses_alignment(self):
+        remote = self.rep("riverside.wav", None, "2026-11-03T10:00:00", 1800.0, src="remote")
+        local = self.rep("guest_local.wav", None, "2026-11-03T12:00:00", 1790.0, src="voice_memo")  # clock is off
+        remote["tips"] = [{"code": "double_ender", "file": "guest_local.wav", "offset_s": 3.21, "drift_ms_per_h": 72}]
+        orig = detection.align
+        detection.align = lambda a, b: self.fail("already aligned")
+        try:
+            g = group_sessions([remote, local])
+        finally:
+            detection.align = orig
+        self.assertEqual(len(g), 1)
+        self.assertEqual(g[0]["sync"]["guest_local.wav"], {"offset_s": 3.21, "drift_ms_per_h": 72, "by": "sound"})
+
+    def test_offset_shifts_levels(self):
+        # Tr2 starts 1 s later: shifted, both talk in turn instead of on top of each other
+        a = [(i * 0.5, -20.0 if i < 4 else -60.0) for i in range(8)]
+        b = [(i * 0.5, -20.0 if i < 4 else -60.0) for i in range(4)]
+        reps = [{"file": "A", "content": "speech", "_levels": a}, {"file": "B", "content": "speech", "_levels": b}]
+        mt = detection.multitrack_check(reps, {"B": {"offset_s": 2.0}})
+        self.assertEqual(mt["lead_share"], {"A": 0.5, "B": 0.5})
+
+
 class ContentTest(unittest.TestCase):
     def test_speech_ratio_ignores_no_speech(self):
         segs = [{"start": 0, "end": 30, "text": "Hallo und willkommen"},

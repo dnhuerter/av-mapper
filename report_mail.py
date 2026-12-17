@@ -30,6 +30,7 @@ TEXT = {
         "ambience": "Probably ambience without speech{dev}{date}", "audible": ", audible: {sounds}.",
         "session": "Part of {kind}, together with {others}", "session_ambience": "; ambience track: {files}.",
         "interview": "a multitrack interview", "multitrack": "a multitrack session",
+        "synced": "Lined up across devices: {items}.", "by_clock": " (by the clocks only)", "drift": ", drift {d} ms/h",
         "quality": "Quality {word}", "sounds_like": "Sounds", "like": " like {place}",
         "cut_off": "May end mid-sentence.", "complete": "Complete.",
         "script": "Matches the script “{name}”", "literal": " and follows it almost word for word",
@@ -123,6 +124,7 @@ TEXT = {
         "ambience": "Vermutlich eine Atmo ohne Sprache{dev}{date}", "audible": ", zu hören: {sounds}.",
         "session": "Teil {kind}, zusammen mit {others}", "session_ambience": "; Atmo-Spur: {files}.",
         "interview": "eines mehrspurigen Interviews", "multitrack": "einer Mehrspur-Session",
+        "synced": "Geräteübergreifend angelegt: {items}.", "by_clock": " (nur nach Uhrzeit)", "drift": ", Drift {d} ms/h",
         "quality": "Qualität {word}", "sounds_like": "Klingt", "like": " nach {place}",
         "cut_off": "Endet möglicherweise mitten im Satz.", "complete": "Vollständig.",
         "script": "Passt zum Skript „{name}“", "literal": " und folgt ihm fast wörtlich",
@@ -390,8 +392,11 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     g = reps[0].get("session") or {}
     shown = {r["file"]: r["display_name"] for r in reps if r.get("display_name")}
     lab = lambda f: f"“{shown[f]}”" if f in shown else _track(f)  # noqa: E731
+    sync = [f"{lab(f)} {s['offset_s']:+.2f} s" + (t["drift"].format(d=s["drift_ms_per_h"]) if s.get("drift_ms_per_h") else "")
+            + (t["by_clock"] if s["by"] == "clock" else "") for f, s in (g.get("sync") or {}).items() if s["by"] not in ("reference", "device")]
+    sync_line = t["synced"].format(items="; ".join(sync)) if sync else ""
     if g.get("kind") != "multitrack_interview" and plan.get("kind") != "interview":
-        return "\n\n".join(mail_text(r, ws, link, lang) for r, link in zip(reps, links))
+        return "\n\n".join([mail_text(r, ws, link, lang) for r, link in zip(reps, links)] + ([sync_line] if sync_line else []))
     when = next((r["recorded_at"] for r in reps if r.get("recorded_at")), None)
     voices = [r for r in reps if r.get("content") == "speech"]
     amb = [r for r in reps if r.get("content") == "ambience"]
@@ -421,6 +426,8 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
             items.append(f"{lab(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
     if items:
         out.append(t["track_quality"].format(items=", ".join(items)))
+    if sync_line:
+        out.append(sync_line)
     if g.get("lead_share"):
         out.append(t["lead"].format(items=", ".join(f"{lab(f)} {v:.0%}" for f, v in g["lead_share"].items())))
     r0 = next((r.get("room") for r in voices if r.get("room")), None)
