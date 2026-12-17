@@ -62,6 +62,7 @@ When new material lands, the morning mail looks like the page: a picture of the 
   - **B, likely:** two signals agree. Assigned automatically, marked in the report.
   - **C, hint:** one signal, usually the file name. Still creates the episode folder; wrong matches show up in the mail.
   - **D, unclear:** a tie between scripts or no signal at all. No script is assigned.
+- **Reads file names against the plan and the scripts, like an editor would:** "Interview Kim" or "Aufnahme 2.2.26" is enough. A date in the name points to that day's appointment in the production plan, a person to the appointment with that person, and without a plan entry a script whose voices include that person tells who talks ("Interview Kim" is a conversation between the host and Kim). This also kicks in when the embedded date is only an export date. When the name fits several appointments, or names a day the plan does not know, avmapper does not guess: the update mail asks *"the file name fits several planned recordings (…): which one is it?"*. A plan entry found through the name still counts as the name signal, not as a second one.
 - **Keeps retakes with their episode:** a name with an addition such as Nachaufnahme, Neuaufnahme, Retake, Pickup, Feedback, Fix or Part 2 never starts a new episode folder. The take joins the existing folder of the same episode (same script name or episode code), is marked "retake" or "part" in its display name, and leaves the first take's feedback markers alone.
 - **Knows the device groups** from embedded device names first (BWF originator, encoder) and factory file names second. The file name patterns are factory defaults that still need checking against one real file per device; adjust them per group in `devices.local.json` without touching the code. Camera audio is kept as reference and backup for syncing, not as a main track.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
@@ -97,7 +98,8 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Naming convention and retake additions | 4 | 4 pass |
 | Device groups | 7 | 7 pass |
 | Confidence stages A–D | 4 | 4 pass |
-| **Total** | **50** | **43 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
+| Plan and script from the file name, ambiguity asked in the mail | 4 | 4 pass |
+| **Total** | **54** | **47 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 

@@ -79,6 +79,8 @@ TEXT = {
             "voice_bleed": "{source}'s voice is clearly on {tracks} too ({seconds} s): check gating in the edit",
             "second_voice": "a second voice on {source} ({seconds} s): two people on one mic?",
             "camera_reference": "camera audio: kept as reference and backup for syncing, not as the main track",
+            "plan_ambiguous": "the file name fits several planned recordings ({options}): which one is it?",
+            "plan_unknown_day": "the file name says {day}, but the plan has no recording that day: was it moved?",
         },
     },
     "de": {
@@ -150,6 +152,8 @@ TEXT = {
             "voice_bleed": "die Stimme von {source} ist deutlich auch auf {tracks} ({seconds} s): im Schnitt Gate prüfen",
             "second_voice": "eine zweite Stimme auf {source} ({seconds} s): zwei Personen an einem Mikro?",
             "camera_reference": "Kameraton: dient als Referenz und Backup zum Anlegen, nicht als Hauptspur",
+            "plan_ambiguous": "der Dateiname passt zu mehreren geplanten Aufnahmen ({options}): welche ist es?",
+            "plan_unknown_day": "im Dateinamen steht {day}, laut Plan gab es an dem Tag keine Aufnahme: wurde sie verschoben?",
         },
     },
 }

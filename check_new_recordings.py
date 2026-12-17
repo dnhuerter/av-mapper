@@ -18,7 +18,7 @@ from googleapiclient.http import MediaIoBaseDownload
 import timeline
 from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
                        parse_name, script_fidelity, speakers, tokenize_name)
-from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
+from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
 from report_mail import display_name, mail_html, missed_text, session_text, status_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -902,10 +902,13 @@ def main() -> None:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         reps = [p["report"] for p in members]
         # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
-        entry = match_plan(reps, plan)
+        entry = match_plan(reps, plan, project.get("documents"))
         check = plan_check(reps, entry, library) or setup_check(reps, project.get("setup"), library)
-        for r in reps:
-            r["stage"], r["signals"] = confidence(r, planned=bool(entry))
+        ask = None if entry else plan_question(reps, plan)
+        if ask:  # ambiguous: ask in the update mail instead of guessing
+            reps[0].setdefault("tips", []).append(ask)
+        for r in reps:  # a plan entry found through the file name is still the name signal, not a second one
+            r["stage"], r["signals"] = confidence(r, planned=bool(entry) and entry["matched_by"] == "recorded_at")
         for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
             n = (check.get("names") or {}).get(p["report"]["file"])
             if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):
