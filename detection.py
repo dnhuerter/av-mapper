@@ -95,6 +95,8 @@ def probe(path: Path) -> dict:
         "channels": audio.get("channels"),
         "bit_rate": int(fmt["bit_rate"]) if fmt.get("bit_rate") else None,
         "duration_s": round(float(fmt["duration"]), 2) if fmt.get("duration") else None,
+        "video": any(s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
+                     for s in data.get("streams") or []),  # cover art in an M4A is no video
         "tags": tags,
     }
 
@@ -197,6 +199,8 @@ def source_type(name: str, info: dict) -> tuple[str, str]:
     app_kind = source_app(name, info)[1]
     if app_kind:
         return app_kind, device
+    if info.get("video"):  # a video file: its sound is camera sound, reference or backup
+        return "camera", device
     codec, channels, rate = info.get("codec"), info.get("channels"), info.get("bit_rate") or 0
     group = device_group(name, device) if device else None
     if group == "camera":
@@ -308,7 +312,7 @@ def levels(path: Path) -> list[tuple[float, float]]:
     """(time, RMS in dB) per half second via ffmpeg astats. Empty if ffmpeg is missing."""
     try:
         out = subprocess.run(
-            [FFMPEG, "-v", "error", "-i", str(path), "-af",
+            [FFMPEG, "-v", "error", "-i", str(path), "-vn", "-af",
              "aresample=16000,asetnsamples=8000,astats=metadata=1:reset=1,"
              "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-", "-f", "null", "-"],
             capture_output=True, text=True, check=True, timeout=1800,
@@ -531,7 +535,7 @@ def remember(library: dict, person: dict, rep: dict, location: str | None = None
         if v:
             p[k] = v
     for k, v in (("devices", rep.get("device_group") or rep.get("source_type")), ("settings", setting(rep)),
-                 ("locations", location if person.get("role") != "host" else None)):  # the host travels
+                 ("locations", location if p.get("role") != "host" else None)):  # the host travels
         if v:
             p.setdefault(k, {})[v] = p.get(k, {}).get(v, 0) + 1
 
