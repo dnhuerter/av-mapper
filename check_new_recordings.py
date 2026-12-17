@@ -22,7 +22,8 @@ import sources
 import timeline
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
-from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
+from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
+                          production_memory, read_text, setup_check)
 from report_mail import LANG, TEXT, display_name, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -950,6 +951,7 @@ def main() -> None:
     voices_file = CACHE_DIR / "voices.json"
     home = project.get("homes") or {}  # where people live, read from the scripts
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
+    memory = production_memory(project, library, archive)
     for p in processed:
         p["report"]["speakers"] = speakers(p["report"], library)
     link_double_enders([p["report"] for p in processed])
@@ -984,6 +986,8 @@ def main() -> None:
         reps = [p["report"] for p in members]
         # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
         entry = match_plan(reps, plan, project.get("documents"))
+        if not entry and (mem := match_by_name(reps, memory["entries"])) and mem["matched_by"] == "file_name":
+            entry = dict(mem, matched_by="memory")  # no plan entry: the people avmapper derived itself
         check = plan_check(reps, entry, library) or setup_check(reps, project.get("setup"), library)
         ask = None if entry else plan_question(reps, plan)
         if ask:  # ambiguous: ask in the update mail instead of guessing
@@ -1075,6 +1079,19 @@ def main() -> None:
     store = questions.load(CACHE_DIR)
     checks = questions.pick(store, questions.collect(processed), archive)
     questions.save(CACHE_DIR, store)
+
+    # avmapper's own production plan, refreshed with this run's recordings; at most 3 new points for the mail, each once
+    if project:
+        project["memory"] = memory = production_memory(project, library, archive)
+        (CACHE_DIR / "project_index.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
+        told = set(state.get("memory_told", []))
+        points = open_points(memory, told)
+        if points and processed:
+            word = lambda r: TEXT[LANG]["roles"].get(r, f", {r}")[2:]  # noqa: E731
+            points = [dict(x, plan=word(x["plan"]), seen=word(x["seen"])) if x["code"] == "plan_conflict" else x for x in points]
+            processed[0].setdefault("plan", {}).setdefault("missing", []).extend(points)
+            state["memory_told"] = sorted(told | {p["key"] for p in points})
+            save_seen_state(state)
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
