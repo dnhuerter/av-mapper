@@ -31,7 +31,32 @@ def noise_limit(kind: str | None) -> float:
 GENERIC_TOKENS = {
     "neue", "aufnahme", "new", "recording", "audio", "ptt", "voice", "memo", "sprachmemo",
     "zoom", "tascam", "wav", "m4a", "mp3", "opus", "final", "export", "bounce", "mix",
+    # additions: they say which kind of take it is, not which episode
+    "nachaufnahme", "neuaufnahme", "retake", "pickup", "feedback", "fix", "part", "teil",
 }
+
+# Naming convention "<show> S<season> E<episode> <title> <status>", e.g. "ABC S01 E03 Title Aufnahme Host".
+# Real show codes stay in local files; any 2-8 letter/digit prefix counts.
+NAME_RX = re.compile(r"^(?P<show>[a-z0-9äöü]{2,8})[ _-]+s(?P<season>\d{1,2})[ _-]*e(?P<episode>\d{1,3})(?![0-9])[ _-]*(?P<rest>.*)$", re.I)
+STATUS_RX = re.compile(r"\b(aufnahme|recording|master|version|mix|rohschnitt|rough cut)\b.*$", re.I)
+# A take with one of these words joins the existing episode folder instead of starting a new one
+ADDITION_RX = re.compile(r"\b(nachaufnahme|neuaufnahme|retake|pick-?up|feedback|fix|(part|teil)[ _-]?\d+)\b", re.I)
+
+
+def parse_name(name: str) -> dict:
+    """Episode code, title, status and addition from a file or folder name. code is None off-convention."""
+    stem = re.sub(r"\.[a-z][a-z0-9]{1,4}$", "", name.strip(), flags=re.I)  # file extension, if any
+    add = ADDITION_RX.search(stem)
+    out = {"code": None, "title": None, "status": None,
+           "addition": ("part" if add.group(2) else "retake") if add else None}
+    m = NAME_RX.match(stem)
+    if m:
+        rest = ADDITION_RX.sub("", m["rest"]).strip(" _-")
+        status = STATUS_RX.search(rest)
+        out.update(code=f"{m['show'].upper()} S{int(m['season']):02d} E{int(m['episode']):02d}",
+                   title=rest[:status.start()].strip(" _-") if status else rest or None,
+                   status=status.group(0).strip() if status else None)
+    return out
 
 
 def tokenize_name(text: str) -> set[str]:
@@ -122,6 +147,39 @@ def source_app(name: str, info: dict) -> tuple[str | None, str | None]:
     return None, None
 
 
+# Device groups: patterns for the embedded device name (bext originator, encoder, make/model) and for
+# factory-default file names. shortcut: file name patterns are factory defaults, not yet checked against real
+# files; adjust here or per group in devices.local.json next to this file (gitignored), e.g. {"zoom": {"name": "^rec\\d+"}}.
+DEVICE_GROUPS = {  # first match wins: a Zoom F2 or DR-10L counts as lavalier, a Zoom Q2n as camera
+    "lavalier": {"device": r"dji ?mic|dr-10l|\bf2\b|\blav", "name": r"^dji_\d+|^tx\d?_"},
+    "camera": {"device": r"canon|nikon|panasonic|blackmagic|ilce|fx\d|pxw|xf\d|zoom q\d|osmo|gopro hero",
+               "name": r"^(c\d{4}|mvi_\d+|dsc_?\d+|img_\d{4}|clip\d+|a\d{3}c\d{3})"},
+    "zoom": {"device": r"\bzoom\b|\bh[1-6](n|essential|studio)?\b|podtrak|livetrak|\bf[1-8]n?\b",
+             "name": r"^zoom\d{4}|^\d{6}_\d{3}$"},
+    "tascam": {"device": r"tascam|\bdr-\d+|portacapture|fr-av2", "name": r"^dr\d{4}|^tascam|^tc\d{4}"},
+    "field_recorder": {"device": r"sound ?devices|mixpre|\b8-?series|scorpio|cantar|aaton|nagra|marantz|roland|sony pcm",
+                       "name": r"^t\d{2,3}_|^\d{2}[a-z]?-t\d{2,3}"},
+    "rode": {"device": r"r(ø|o)de|rodecaster|wireless (go|pro)|interview pro", "name": r"^rode|^rec\d{4}"},
+    "smartphone": {"device": r"iphone|ipad|android|samsung|pixel|shure mv|motiv|am7|videomic me",
+                   "name": r"^(neue aufnahme|new recording|recording_\d{8}|voice ?\d+)"},
+}
+_LOCAL_DEVICES = Path(__file__).resolve().parent / "devices.local.json"
+if _LOCAL_DEVICES.exists():
+    for _g, _p in json.loads(_LOCAL_DEVICES.read_text(encoding="utf-8")).items():
+        DEVICE_GROUPS.setdefault(_g, {}).update(_p)
+RECORDER_GROUPS = {"zoom", "tascam", "field_recorder", "rode", "lavalier"}
+
+
+def device_group(name: str, device: str = "") -> str | None:
+    """Device group: embedded device name first, then the factory file name pattern."""
+    stem = Path(name).stem.lower()
+    for key, text in (("device", (device or "").lower()), ("name", stem)):
+        hit = next((g for g, p in DEVICE_GROUPS.items() if text and p.get(key) and re.search(p[key], text)), None)
+        if hit:
+            return hit
+    return None
+
+
 def source_type(name: str, info: dict) -> tuple[str, str]:
     """(source type, device). Order: embedded device data, technical profile, file name."""
     tags = info.get("tags") or {}
@@ -131,13 +189,19 @@ def source_type(name: str, info: dict) -> tuple[str, str]:
     if app_kind:
         return app_kind, device
     codec, channels, rate = info.get("codec"), info.get("channels"), info.get("bit_rate") or 0
-    if device and re.search(r"zoom|tascam|sound ?devices|roland|marantz|sony|olympus|h[1-6]n?\b|f[3-8]\b|dr-", device.lower()):
+    group = device_group(name, device) if device else None
+    if group == "camera":
+        return "camera", device
+    if group in RECORDER_GROUPS or (device and re.search(r"sony|olympus", device.lower())):
         return "field_recorder", device
     if codec == "opus" and channels == 1 and rate and rate < 64000:
         return "messenger", device
     if re.match(r"(ptt-\d{8}|audio-\d{4}-\d{2}-\d{2})", stem):
         return "messenger", device
-    if re.match(r"(zoom\d{4}|\d{6}_\d{3}$|dr\d{4}|tascam)", stem):
+    group = device_group(name)
+    if group == "camera":
+        return "camera", device
+    if group in RECORDER_GROUPS:
         return "field_recorder", device
     if re.match(r"(neue aufnahme|new recording|recording_\d{8}|voice ?\d+)", stem) or (codec == "aac" and channels == 1):
         return "voice_memo", device
@@ -147,7 +211,12 @@ def source_type(name: str, info: dict) -> tuple[str, str]:
 
 
 def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -> dict:
-    """Best script match by file name. Stage C = file name only, D = tie or no match."""
+    """Best script match by file name. Stage C = file name only, D = tie or no match.
+    The episode code (show, season, episode) wins over word overlap; it is still only the name signal."""
+    code = parse_name(audio_name)["code"]
+    same = [s for s in scripts if code and parse_name(s.get("name", ""))["code"] == code]
+    if len(same) == 1:
+        return {"script": same[0], "stage": "C", "score": 1.0, "reason": {"code": "episode_code", "words": [code]}}
     audio_tokens = _name_tokens(audio_name)
     scored = []
     for s in scripts:
@@ -165,6 +234,22 @@ def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -
                 "reason": {"code": "tie", "names": [best.get("name"), *rivals]}}
     return {"script": best, "stage": "C", "score": round(best_score, 2),
             "reason": {"code": "file_name", "score": round(best_score, 2), "words": words}}
+
+
+FIDELITY_MIN = 0.5  # transcript follows the script at least this much: content confirms the match
+
+
+def confidence(rep: dict, planned: bool = False) -> tuple[str, list[str]]:
+    """Stage A-D from independent signals. Name and folder count as one signal (same person names both).
+    planned = a production plan entry matches date/people. A = plan and content agree, B = two signals,
+    C = one signal, D = none or a tie between scripts."""
+    signals = [s for s, ok in (("name", bool(rep.get("script"))),
+                               ("content", (rep.get("script_fidelity") or 0) >= FIDELITY_MIN),
+                               ("plan", planned)) if ok]
+    if (rep.get("reason") or {}).get("code") == "tie":
+        return "D", signals
+    stage = "A" if {"plan", "content"} <= set(signals) else "B" if len(signals) >= 2 else "C" if signals else "D"
+    return stage, signals
 
 
 def analyse(audio_path: Path) -> dict:
@@ -321,6 +406,8 @@ def tips(rep: dict) -> list[dict]:
         out.append({"code": "mobile_long", "minutes": round(rep["duration_s"] / 60)})
     if rep.get("source_type") == "remote":
         out.append({"code": "remote"})
+    if rep.get("source_type") == "camera":
+        out.append({"code": "camera_reference"})
     return out
 
 
@@ -502,6 +589,8 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "source_type": kind,
         "source_app": app,
         "device": device or None,
+        "device_group": device_group(audio_path.name, device),
+        "name_parts": parse_name(audio_path.name),
         "recorded_at": when,
         "time_source": when_src,
         "duration_s": info.get("duration_s"),
