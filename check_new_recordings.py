@@ -721,6 +721,24 @@ def timeline_kind(rep: dict) -> str:
     return {"studio": "studio", "field_recorder": "field"}.get(rep.get("source_type"), "other")
 
 
+def local_time(created: str) -> str:
+    """Drive's createdTime (UTC, "…Z") as local time in the archive's format."""
+    return datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def upload_dates(archive: dict, items: list[dict]) -> bool:
+    """Archive entries without a recording date get their upload date (Drive id from the link, or the local path).
+    True if anything changed."""
+    uploaded = {k: f["createdTime"] for f in items if f.get("createdTime") for k in (f.get("id"), str(f.get("path") or "")) if k}
+    changed = False
+    for original, a in archive.items():
+        m = re.search(r"/d/([\w-]+)", a.get("drive_link") or "")
+        created = uploaded.get(m[1] if m else None) or uploaded.get(original)
+        if not a.get("recorded_at") and created:
+            a["recorded_at"], changed = local_time(created), True
+    return changed
+
+
 def timeline_link() -> str:
     """Gmail drops file:// links, so the page is served on this Mac: http://localhost stays clickable in the mail.
     Starts a tiny server on first use; it lives until the Mac restarts, the next mail starts it again.
@@ -955,6 +973,9 @@ def main() -> None:
         scripts += [{"name": Path(d["name"]).name, "path": Path(PROJECT_DIR) / d["name"]}
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
+    if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
+        ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
+        TIMELINE.write_text(timeline.html(archive), encoding="utf-8")
     # Heads-up once per planned appointment that has no recording (also on days without new files)
     alerted = set(state.get("missed_alerted", []))
     missed = [e for e in missed_recordings(plan, [a["recorded_at"] for a in archive.values() if a.get("recorded_at")],
@@ -987,6 +1008,8 @@ def main() -> None:
         local_audio = item.get("path") or (mirrored if mirrored and mirrored.is_file() else None) or download_file(service, file_id, DOWNLOAD_DIR / name)
         segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
+        if not report.get("recorded_at") and item.get("createdTime"):  # no date in the file or its name: the upload day
+            report["recorded_at"], report["time_source"] = local_time(item["createdTime"]), "upload"
         matched_script = report.pop("_script")
         local_script: Path | None = None
         script_text: str | None = None
