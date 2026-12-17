@@ -106,6 +106,12 @@ class RecallRoutingTest(unittest.TestCase):
         self.assertTrue(search.mine(r, "me@example.com", None, "Show"))
         self.assertFalse(search.mine(r, "me@example.com", None, "Other"))  # another project's tag stays out
 
+    def test_local_archive_with_title_subject(self):
+        r = reply("me@example.com", "Re: Show Title (ST): New recording: Person A, voice track")
+        self.assertTrue(search.mine(r, "me@example.com", None, "ST"))
+        self.assertFalse(search.mine(r, "me@example.com", None, "XY"))
+        self.assertFalse(search.mine(r, "me@example.com", "ST"))  # shared projects keep their own tag
+
     def test_shared_answer_has_no_local_paths(self):
         hits = [{"name": "memo, car", "original": "/Users/x/secret/memo.m4a", "drive_link": "https://drive/1",
                  "drive": None, "recorded_at": None, "all": True}]

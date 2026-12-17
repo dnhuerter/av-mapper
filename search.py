@@ -121,8 +121,10 @@ def mine(msg, receiver: str, project: str | None, own: str = "") -> bool:
     own: the local archive's own tag (AVMAPPER_PROJECT_NAME), so its tagged mails still count as local."""
     subject = str(make_header(decode_header(msg.get("Subject", ""))))
     tagged = "[avmapper · " in subject
+    local = "avmapper" in subject and (not tagged or bool(own) and f"[avmapper · {own}]" in subject) \
+        or bool(own) and f"({own}): " in subject  # "Show Title (TAG): ..." with AVMAPPER_PROJECT_TITLE set
     return (parseaddr(msg.get("From", ""))[1].lower() == receiver.lower()
-            and (f"[avmapper · {project}]" in subject if project else "avmapper" in subject and (not tagged or bool(own) and f"[avmapper · {own}]" in subject)))
+            and (f"[avmapper · {project}]" in subject if project else local))
 
 
 def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
