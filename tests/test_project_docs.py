@@ -7,7 +7,7 @@ sys.path.insert(0, str(ROOT))
 from datetime import date  # noqa: E402
 
 from project_docs import (build_index, classify, match_plan, missed_recordings, parse_freetext, parse_plan,  # noqa: E402
-                          plan_check, read_text, script_setup, setup_check)
+                          plan_check, plan_question, read_text, script_setup, setup_check)
 from report_mail import display_name  # noqa: E402
 
 SOLO = ("SHOW (case, 2017)\nS01E05: Title\nCall-To-Action:\n"
@@ -15,7 +15,7 @@ SOLO = ("SHOW (case, 2017)\nS01E05: Title\nCall-To-Action:\n"
         "Author B: Hi, this is Author B, the voice from off. You can support us now.\n"
         "Section 1: Opening\n" + "It is quiet in the courtroom when the witness speaks about that day. " * 20 +
         "\nMy name is Host and this is the show.\nCredits:\nArtikel: Some article\nArtikel: Another one\n")
-from report_mail import session_text  # noqa: E402
+from report_mail import mail_text, session_text  # noqa: E402
 
 FIX = ROOT / "benchmarks" / "fixtures"
 
@@ -56,6 +56,39 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(classify("call_notes.txt", notes), "plan")
         self.assertEqual(match_plan([{"recorded_at": "2027-01-14T15:10:00"}], plan)["kind"], "interview")
         self.assertEqual(match_plan([{"recorded_at": "2027-01-14T09:55:00"}], plan)["kind"], "host")
+
+    def test_match_by_file_name(self):
+        plan = parse_plan("Datum;Moderation;Gäste;Spuren\n02.02.2026;Noa;Kim;2\n09.02.2026;Noa;Lio;2\n")
+        by_day = match_plan([{"file": "Interview 2.2.26.wav"}], plan)
+        self.assertEqual(([p["name"] for p in by_day["people"]], by_day["matched_by"]), (["Noa", "Kim"], "file_name"))
+        self.assertEqual(match_plan([{"file": "Interview Lio.wav"}], plan)["date"], "2026-02-09")
+        self.assertIsNone(match_plan([{"file": "Interview Noa.wav"}], plan))  # host of both: ambiguous
+        self.assertIsNone(match_plan([{"file": "Interview 3.3.26.wav"}], plan))  # date not in the plan
+        # the metadata date is an export date with nothing planned: the name still decides
+        self.assertEqual(match_plan([{"file": "Aufnahme 2.2.26.wav", "recorded_at": "2026-05-01"}], plan)["date"], "2026-02-02")
+        self.assertEqual(plan_question([{"file": "Interview Noa.wav"}], plan),
+                         {"code": "plan_ambiguous", "options": ["2026-02-02 Noa & Kim", "2026-02-09 Noa & Lio"]})
+        self.assertEqual(plan_question([{"file": "Aufnahme 3.3.26.wav"}], plan), {"code": "plan_unknown_day", "day": "2026-03-03"})
+        self.assertIn("which one is it?", mail_text({"file": "x.wav", "tips": [plan_question([{"file": "Interview Noa.wav"}], plan)]},
+                                                     {"episode_dir": "X"}, "", lang="en"))
+        docs = [{"name": "Kim.txt", "setup": script_setup("Kim.txt", "Noa: Hello and welcome.\nKim: Thanks, glad to be here.\n")}]
+        e = match_plan([{"file": "Interview Kim.wav"}], [], docs)
+        self.assertEqual(({p["name"] for p in e["people"]}, e["matched_by"]), ({"Noa", "Kim"}, "script"))
+        rep = {"file": "Interview Kim.wav", "content": "speech"}
+        self.assertEqual(plan_check([rep], e)["missing"], [])  # two voices on one mic is fine without a plan
+
+    def test_voice_register_and_place(self):
+        plan = parse_plan("Datum;Ort;Moderation;Gäste\n02.02.2026;Garten;Noa;Frau Kim\n02.02.2026;Studio;Noa;Herr Lio\n")
+        self.assertEqual(plan[0]["people"][1], {"name": "Kim", "role": "guest", "register": "high"})
+        low = {"file": "Interview 2.2.26.wav", "content": "speech", "_voices": [{"vec": [1.0], "pitch_hz": 110.0}]}
+        self.assertEqual(match_plan([low], plan)["people"][1]["name"], "Lio")  # two interviews that day: the voice decides
+        tracks = [dict(low, file="Tr1.wav"), {"file": "Tr2.wav", "content": "speech", "_voices": [{"vec": [0.0, 1.0], "pitch_hz": 210.0}]}]
+        names = plan_check(tracks, dict(plan[0], people=[{"name": "Noa", "role": "host"}, plan[0]["people"][1]]))["names"]
+        self.assertEqual((names["Tr2.wav"]["name"], names["Tr2.wav"]["by"]), ("Kim", "register"))
+        atmo = {"file": "ZOOM0009_TrLR.WAV", "content": "ambience", "sounds": [("Bird vocalization, bird call, bird song", 0.4)]}
+        e = match_plan([atmo], plan)
+        self.assertEqual((e["location"], e["matched_by"]), ("Garten", "place"))
+        self.assertEqual(match_plan([dict(atmo, recorded_at="2026-02-02")], plan)["location"], "Garten")  # same day: place decides
 
     def test_missed_recording(self):
         plan = parse_freetext("Aufnahme 14.01.2027 10 Uhr\nInterview 14.01.2027 15:30\nInterview 20.01.2027 11:00")

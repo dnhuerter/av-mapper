@@ -10,7 +10,7 @@ Big audio productions drown in raw material. A documentary easily collects 90+ h
 
 avmapper does that groundwork automatically, in the background or overnight. It is an indexer that understands every recording on several levels at once:
 
-- **What it is:** studio, field recorder, voice memo or messenger audio, which device, mono, stereo or multitrack.
+- **What it is:** studio, field recorder, voice memo, messenger or camera audio, which device group (Zoom, Tascam, field recorders, Røde, lavaliers, smartphones with or without an interface, cameras), mono, stereo or multitrack.
 - **When and where:** recording time from BWF, embedded metadata or the file name, and an estimate of the room (studio, hall, outdoors) and how reverberant it is.
 - **What is in it:** transcript first, then speech vs. ambience/Foley, and which sounds are audible (waves, birds, traffic).
 - **How good it is:** a per-track score that only looks at the speech passages: SNR, noise floor, reverb, level spread, DNSMOS.
@@ -54,9 +54,19 @@ When new material lands, the morning mail looks like the page: a picture of the 
 - **Knows people by their voice**: every recording gets voice fingerprints (WeSpeaker, a 26 MB model that runs offline on the CPU), grouped into who speaks when. avmapper learns each regular voice once, from a solo host take or an interview where everyone else is already known, and from then on names tracks by voice instead of guessing from track order. A file with several voices shows who talks how much ("Voices: Host A 62%, voice 2 38%"). Fingerprints stay on your machine in `.cache/voices.json`, never in reports or the repo.
 - **Understands the show's setup from context:** it reads the scripts the way an editor would. Unlabelled prose is narration by the host, labelled lines ("Author B: ...") are other voices, and the host's name comes from the self-introduction, the credits or the folder ("scripts for ..."). A crime show narrated by one host with a short off-voice in the call-to-action comes out as a *solo* show with one expected speaker; a script where two voices share the lines is a *dialogue*. Without a plan entry, a new take of a solo show is named after the host ("Host, voice track, studio") and checked against its script, with no guests expected. The expected number of speakers is stored with every recording for speaker diarization. Real names stay in the local cache.
 - **Notices recordings that never arrived:** when a planned appointment from the last week has passed and no recording from that time (or upload from that day) exists, you get one heads-up mail: *"no recording has arrived for the planned interview on Thursday, 2027-01-14 at 15:30. Was it moved, or is the upload still pending?"* Each appointment is reported once, even on days without new files.
-- **Recognizes messenger, phone and remote audio**: WhatsApp, Telegram, Signal, iMessage, iPhone and Android voice memos, and call recordings from Riverside, Zencastr, SquadCast, Cleanfeed, Zoom and Teams (file name patterns, extensions, encoder tags). Phone and messenger audio is judged by milder standards, with a heads-up when it runs too long for broadcast. Remote recordings get a heads-up to check the guest's mic, and avmapper looks for a local recording of the same length as a double-ender and lines it up: where to place it under the remote take and how far the two clocks drift per hour, so the edit starts in sync.
+- **Recognizes messenger, phone and remote audio**: WhatsApp, Telegram, Signal, iMessage, iPhone and Android voice memos, and call recordings from Riverside, Zencastr, SquadCast, Cleanfeed, Zoom and Teams (file name patterns, extensions, encoder tags). Messenger apps strip almost all metadata, so usually only the date in the name and the codec are left; those files are matched by name, content and plan. Phone and messenger audio is judged by milder standards, with a heads-up when it runs too long for broadcast. Remote recordings get a heads-up to check the guest's mic, and avmapper looks for a local recording of the same length as a double-ender and lines it up: where to place it under the remote take and how far the two clocks drift per hour, so the edit starts in sync.
 - **Checks multitrack interviews for bleed, per speaker**: compares the parallel tracks every half second, shows who is in front how often, and warns when one voice is too loud on another mic (less than 15 dB apart). The voice fingerprints add who exactly bleeds into which track, and flag a second voice that belongs to no other track (two people on one mic).
-- **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
+- **Reads your naming convention** `<show> S<season> E<episode> <title> <status>` (status e.g. "Aufnahme <speaker>", "Master", "Version 1"). The episode code is the strongest name signal and beats loose word overlap. Real show codes never go in the repo; any short prefix counts.
+- **Assigns every recording with a confidence stage and its reasons**, from independent signals: the name (file name and folder count as one, because the same person picks both), the content (the transcript follows the script) and the production plan (date and people match).
+  - **A, certain:** plan and content agree. Assigned automatically.
+  - **B, likely:** two signals agree. Assigned automatically, marked in the report.
+  - **C, hint:** one signal, usually the file name. Still creates the episode folder; wrong matches show up in the mail.
+  - **D, unclear:** a tie between scripts or no signal at all. No script is assigned.
+- **Reads file names against the plan and the scripts, like an editor would:** "Interview Kim" or "Aufnahme 2.2.26" is enough. A date in the name points to that day's appointment in the production plan, a person to the appointment with that person, and without a plan entry a script whose voices include that person tells who talks ("Interview Kim" is a conversation between the host and Kim). This also kicks in when the embedded date is only an export date. When the name fits several appointments, or names a day the plan does not know, avmapper does not guess: the update mail asks *"the file name fits several planned recordings (…): which one is it?"*. A plan entry found through the name still counts as the name signal, not as a second one.
+- **Uses voice and sound as clues, too:** every voice gets its median speaking pitch. When the plan says "Frau Kim" or "Herr Lio" (or Moderatorin, Mr, Ms), a lower or higher voice settles which of two interviews that day it was and which track is whose. This is a weak hint, used only where it is unambiguous and never shown as a label. Recordings without a voice or a usable name are placed by how they sound: birds and wind mean outdoors in nature, so an atmo goes to the plan entry "garden" or "park" when it is the only one; traffic means the street or the station. Several fits get the same question in the mail.
+- **Explains what nobody assigned yet, in plain words:** for a recording without script or plan entry the mail says what happens in it, e.g. *"Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street."* The place is classified every 30 seconds (PANNs), so a walk from the flat onto the street shows up as such.
+- **Keeps retakes with their episode:** a name with an addition such as Nachaufnahme, Neuaufnahme, Retake, Pickup, Feedback, Fix or Part 2 never starts a new episode folder. The take joins the existing folder of the same episode (same script name or episode code), is marked "retake" or "part" in its display name, and leaves the first take's feedback markers alone.
+- **Knows the device groups** from embedded device names first (BWF originator, encoder) and factory file names second. The file name patterns are factory defaults that still need checking against one real file per device; adjust them per group in `devices.local.json` without touching the code. Camera audio is kept as reference and backup for syncing, not as a main track.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
 - **Detects ambience and Foley** (no speech) and tags sounds with PANNs (AudioSet classes).
@@ -75,11 +85,11 @@ When new material lands, the morning mail looks like the page: a picture of the 
 
 Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session) and uses made-up project documents in `benchmarks/fixtures`, runs avmapper on them and checks the results. It writes [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
-| Area | Cases | Result (2026-12-12) |
+| Area | Cases | Result (2026-12-17) |
 |---|---|---|
 | Script matching by file name | 6 | 6 pass |
 | Source type and date from file names | 5 | 5 pass |
-| Speech vs. ambience | 2 | 2 pass |
+| Speech vs. ambience (audio) | 2 | 2 pass |
 | Quality score, clean vs. noisy | 2 | 2 pass |
 | Reverb, church-like vs. dry | 2 | 2 pass |
 | Multitrack interview grouping | 1 | 1 pass |
@@ -87,7 +97,12 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Plan check: missing tracks, unplanned day | 2 | 2 pass |
 | Messenger and remote apps from file names | 9 | 9 pass |
 | Multitrack bleed | 1 | 1 pass |
-| **Total** | **35** | **35 pass** |
+| Naming convention and retake additions | 4 | 4 pass |
+| Device groups | 7 | 7 pass |
+| Confidence stages A–D | 4 | 4 pass |
+| Plan and script from the file name, ambiguity asked in the mail | 4 | 4 pass |
+| Voice register and place from sounds | 2 | 2 pass |
+| **Total** | **56** | **49 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
@@ -126,4 +141,4 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
 
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
 
-Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.
+Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `devices.local.json` (gitignored) and change it, e.g. `{"rode": {"name": "^rec\\d+"}}`. Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.

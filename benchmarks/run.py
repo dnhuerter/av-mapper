@@ -38,6 +38,17 @@ META_CASES = [  # (file name, source type, date)
     ("ZOOM0007.WAV", "field_recorder", None),
     ("260311_001.WAV", "field_recorder", None),
 ]
+RULE_CASES = [  # (file name, episode code, addition): naming convention with made-up show codes
+    ("ABC S01 E03 Harbour Aufnahme Host.wav", "ABC S01 E03", None),
+    ("ABC S1E3 Harbour Nachaufnahme.wav", "ABC S01 E03", "retake"),
+    ("XYZ S02 E11 Night Part 2.m4a", "XYZ S02 E11", "part"),
+    ("Episode 12 Station Take2.wav", None, None),
+]
+DEVICE_CASES = [  # (file name, embedded device name, group); file name patterns are unverified factory defaults
+    ("x.wav", "ZOOM F6", "zoom"), ("x.wav", "TASCAM DR-40X", "tascam"), ("x.wav", "MixPre-6 II", "field_recorder"),
+    ("x.wav", "RODECaster Pro II", "rode"), ("x.wav", "DJI Mic 2", "lavalier"), ("x.wav", "iPhone 15", "smartphone"),
+    ("C0001.WAV", "", "camera"),
+]
 APP_CASES = [  # (file name, app)
     ("WhatsApp Audio 2026-11-03 at 14.22.05.ogg", "whatsapp"), ("AUD-20261103-WA0002.m4a", "whatsapp"),
     ("audio_2026-11-03_14-22-05.ogg", "telegram"), ("Audio Message.caf", "imessage"),
@@ -113,6 +124,16 @@ def main() -> None:
     for name, kind, when in META_CASES:
         got = (e.source_type(name, {})[0], e.recorded_at(name, {})[0])
         rows.append(("Source type and date", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
+    for name, code, add in RULE_CASES:
+        got = e.parse_name(name)
+        rows.append(("Naming convention", f"{name} → {code or 'none'}, {add or 'new folder'}",
+                     (got["code"], got["addition"]) == (code, add)))
+    for name, dev, group in DEVICE_CASES:
+        rows.append(("Device groups", f"{dev or name} → {group}", e.device_group(name, dev) == group))
+    for case, rep, planned, stage in [("name only", {"script": "s"}, False, "C"), ("name + plan", {"script": "s"}, True, "B"),
+                                      ("name + content + plan", {"script": "s", "script_fidelity": 0.8}, True, "A"),
+                                      ("no signal", {}, False, "D")]:
+        rows.append(("Confidence", f"{case} → stage {stage}", e.confidence(rep, planned)[0] == stage))
     for name, app in APP_CASES:
         rows.append(("Messenger and remote apps", f"{name} → {app or 'none'}", e.source_app(name, {})[0] == app))
     tr1 = [(i * 0.5, -20.0) for i in range(10)] + [(5 + i * 0.5, -45.0) for i in range(10)]
@@ -134,6 +155,26 @@ def main() -> None:
                  check.get("missing") == [{"code": "missing_tracks", "planned": 2, "found": 1}]))
     rows.append(("Plan check", "recording on an unplanned day → no plan match",
                  pd.match_plan([dict(one, recorded_at="2026-12-01")], idx["plan"]) is None))
+
+    # File names read against the plan and scripts (made-up names)
+    named = pd.parse_plan("Datum;Moderation;Gäste\n02.02.2026;Noa;Kim\n09.02.2026;Noa;Lio\n")
+    rows.append(("Plan from file name", "Interview 2.2.26.wav → planned interview Noa & Kim",
+                 [x["name"] for x in (pd.match_plan([{"file": "Interview 2.2.26.wav"}], named) or {}).get("people", [])] == ["Noa", "Kim"]))
+    rows.append(("Plan from file name", "Interview Lio.wav → interview on 2026-02-09",
+                 (pd.match_plan([{"file": "Interview Lio.wav"}], named) or {}).get("date") == "2026-02-09"))
+    docs = [{"setup": pd.script_setup("s.txt", "Noa: Hello and welcome.\nKim: Thanks, glad to be here.\n")}]
+    rows.append(("Plan from file name", "Interview Kim.wav, no plan → script says Noa and Kim talk",
+                 {x["name"] for x in (pd.match_plan([{"file": "Interview Kim.wav"}], [], docs) or {}).get("people", [])} == {"Noa", "Kim"}))
+    rows.append(("Plan from file name", "Interview Noa.wav (host of both) → asked in the mail, no guess",
+                 pd.match_plan([{"file": "Interview Noa.wav"}], named) is None
+                 and (pd.plan_question([{"file": "Interview Noa.wav"}], named) or {}).get("code") == "plan_ambiguous"))
+    two = pd.parse_plan("Datum;Ort;Moderation;Gäste\n02.02.2026;Garten;Noa;Frau Kim\n02.02.2026;Studio;Noa;Herr Lio\n")
+    low = {"file": "Interview 2.2.26.wav", "content": "speech", "_voices": [{"vec": [1.0], "pitch_hz": 110.0}]}
+    rows.append(("Voice and place", "two interviews that day, lower voice → the one with Herr Lio",
+                 (pd.match_plan([low], two) or {}).get("people", [{}, {}])[1].get("name") == "Lio"))
+    atmo = {"file": "ZOOM0009_TrLR.WAV", "content": "ambience", "sounds": [("Bird vocalization, bird call, bird song", 0.4)]}
+    rows.append(("Voice and place", "atmo with birds, no name → plan entry in the garden",
+                 (pd.match_plan([atmo], two) or {}).get("location") == "Garten"))
 
     can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:

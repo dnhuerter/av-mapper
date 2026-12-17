@@ -46,5 +46,45 @@ class LinkTest(unittest.TestCase):
             self.assertEqual(link_original(folder, other, "real").name, "real (ZOOM0002_Tr1).WAV")  # never overwrites
 
 
+class EpisodeFolderTest(unittest.TestCase):
+    def test_retake_finds_existing_folder(self):
+        try:
+            import check_new_recordings as c
+        except ImportError:
+            self.skipTest("Google client libraries not installed")
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("2026-12-01_ABC S01 E03 Harbour", "2026-12-08_ABC S01 E03 Harbour", "2026-12-01_ABC S01 E04 Night"):
+                Path(d, n).mkdir()
+            old, c.SCHNITT_DIR = c.SCHNITT_DIR, Path(d)
+            try:
+                self.assertEqual(c.find_episode_dir("ABC S01 E03 Retake", "ABC S01 E03").name, "2026-12-08_ABC S01 E03 Harbour")
+                self.assertEqual(c.find_episode_dir("ABC S01 E04 Night", None).name, "2026-12-01_ABC S01 E04 Night")
+                self.assertIsNone(c.find_episode_dir("Other", None))
+            finally:
+                c.SCHNITT_DIR = old
+
+    def test_display_name_marks_retake(self):
+        rep = {"file": "ABC S01 E03 Retake.wav", "content": "speech", "source_type": "studio", "name_parts": {"addition": "retake"}}
+        self.assertEqual(display_name(rep, lang="en"), "voice track, studio, retake")
+
+
+class StoryTest(unittest.TestCase):
+    def test_unassigned_recording_in_plain_words(self):
+        from report_mail import mail_text
+        rep = {"file": "x.wav", "reason": {"code": "no_match"}, "places": ["small_room", "outdoors_urban"],
+               "speakers": [{"name": None, "share": 0.5, "register": "high"}, {"name": None, "share": 0.3, "register": "low"},
+                            {"name": None, "share": 0.2, "register": "low"}]}
+        self.assertIn("Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street.",
+                      mail_text(rep, {"episode_dir": "X"}, "", lang="en"))
+        self.assertIn("Hier sprechen 3 Leute (der Stimmlage nach eine Frau und 2 Männer), erst drinnen",
+                      mail_text(rep, {"episode_dir": "X"}, "", lang="de"))
+
+    def test_places_fold_repeats(self):
+        from detection import places
+        scenes = [[0, "Inside, small room", 0.3], [30, "Inside, small room", 0.2], [60, "Outside, urban or manmade", 0.4],
+                  [90, "Outside, rural or natural", 0.01]]
+        self.assertEqual(places(scenes), ["small_room", "outdoors_urban"])
+
+
 if __name__ == "__main__":
     unittest.main()
