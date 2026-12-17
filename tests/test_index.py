@@ -55,13 +55,13 @@ class EpisodeFolderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for n in ("2026-12-01_ABC S01 E03 Harbour", "2026-12-08_ABC S01 E03 Harbour", "2026-12-01_ABC S01 E04 Night"):
                 Path(d, n).mkdir()
-            old, c.SCHNITT_DIR = c.SCHNITT_DIR, Path(d)
+            old, c.EDIT_DIR = c.EDIT_DIR, Path(d)
             try:
                 self.assertEqual(c.find_episode_dir("ABC S01 E03 Retake", "ABC S01 E03").name, "2026-12-08_ABC S01 E03 Harbour")
                 self.assertEqual(c.find_episode_dir("ABC S01 E04 Night", None).name, "2026-12-01_ABC S01 E04 Night")
                 self.assertIsNone(c.find_episode_dir("Other", None))
             finally:
-                c.SCHNITT_DIR = old
+                c.EDIT_DIR = old
 
     def test_display_name_marks_retake(self):
         rep = {"file": "ABC S01 E03 Retake.wav", "content": "speech", "source_type": "studio", "name_parts": {"addition": "retake"}}
