@@ -12,7 +12,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from detection import VOICE_MATCH, _sim, learn, remember, who
+from detection import VOICE_MATCH, _sim, exclude, learn, remember, who
 
 ASKED = ("memory_guess", "plan_ambiguous")  # heads-up codes that are questions, they move into the check list
 LIMIT = 3  # more is more work than use (Denis)
@@ -195,6 +195,19 @@ def _assign(store: dict, qid: str, name: str, archive: dict, library: dict, t: d
             _assign(store, oid, name, archive, library, t, done, follow=True)
 
 
+def _rule_out(store: dict, q: dict, library: dict) -> None:
+    """A "no" is learned: the guessed person is ruled out for this voice, and open guesses of the same
+    person for the same voice are dropped, so the question never comes back."""
+    vec = ((q.get("rep") or {}).get("_voices") or [{}])[0].get("vec")
+    if not vec:
+        return  # shortcut: without a voice sample only this one question is dropped
+    exclude(library, q["name"], vec)
+    for oid, o in list(store.get("open", {}).items()):
+        ov = ((o.get("rep") or {}).get("_voices") or [{}])[0].get("vec")
+        if o["code"] == "memory_guess" and o.get("name") == q["name"] and ov and _sim(vec, ov) >= VOICE_MATCH:
+            store["open"].pop(oid)
+
+
 def _option(q: dict, answer: str) -> int | None:
     """Index of the plan option an answer means: its number, or a date, weekday or name that fits only one."""
     opts, low = q.get("options") or [], answer.lower()
@@ -233,6 +246,7 @@ def answer(store: dict, qid: str, text: str, archive: dict, library: dict, lang:
         name = m.group(1)
     elif rest is not None and q["code"] == "memory_guess" and not rest.strip():
         store["open"].pop(qid)
+        _rule_out(store, q, library)
         return t["dismissed"].format(id=qid, name=q["name"]), True
     elif rest is not None and len(rest.split()) <= 3 and rest[:1].isupper():  # "nein, Person Y"
         name = rest
@@ -245,6 +259,8 @@ def answer(store: dict, qid: str, text: str, archive: dict, library: dict, lang:
         return t["unclear"].format(id=qid), False
     done: list[str] = []
     _assign(store, qid, name, archive, library, t, done)
+    if q["code"] == "memory_guess" and name != q["name"]:  # "nein, Person Y": Y it is, and never X for this voice
+        _rule_out(store, q, library)
     return "\n".join(done), True
 
 

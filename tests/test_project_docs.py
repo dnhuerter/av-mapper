@@ -171,6 +171,12 @@ class ProjectDocsTest(unittest.TestCase):
         hit = match_by_name([{"file": "Interview Lio.wav"}], mem["entries"])
         self.assertEqual([p["name"] for p in hit["people"]], ["Host A", "Lio"])
 
+    def test_reply_marks_plan_entry_recorded(self):
+        idx = build_index([("plan.csv", "Datum;Moderation;Gäste\n07.11.2026;Host A;Guest B\n")])
+        self.assertEqual(production_memory(idx, {}, {})["timeline"][0]["status"], "planned")
+        archive = {"x.wav": {"plan": "2026-11-07 Host A & Guest B"}}  # a mail reply picked this entry
+        self.assertEqual(production_memory(idx, {}, archive)["timeline"][0]["status"], "recorded")
+
     def test_real_plan_wins_and_conflict_is_flagged(self):
         plan = "Datum;Moderation;Gäste\n07.11.2026;Host A;Guest B\n"
         idx = build_index([("Produktionsplan.csv", plan), ("mail.txt", "Host: Guest B\n")])
