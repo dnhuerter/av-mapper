@@ -12,5 +12,7 @@
   "AVMAPPER_EMAIL_SENDER": "sender@example.com",
   "AVMAPPER_EMAIL_RECEIVER": "receiver@example.com",
   "AVMAPPER_KEY_FILE": "",
-  "AVMAPPER_MAIL_LANG": "en"
+  "AVMAPPER_MAIL_LANG": "en",
+  "AVMAPPER_TEST_RECEIVER": "",
+  "AVMAPPER_TEST_DRIVE": ""
 }
