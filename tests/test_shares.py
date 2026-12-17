@@ -112,6 +112,27 @@ class RecallRoutingTest(unittest.TestCase):
         self.assertFalse(search.mine(r, "me@example.com", None, "XY"))
         self.assertFalse(search.mine(r, "me@example.com", "ST"))  # shared projects keep their own tag
 
+    def test_read_reply_from_own_account_is_answered_once(self):
+        try:
+            import check_new_recordings as c
+        except ImportError:
+            self.skipTest("Google API libraries not installed")
+        raw = reply("me@example.com", "Re: [avmapper] 3 new recordings").as_bytes()
+        imap = mock.MagicMock()
+        imap.__enter__.return_value = imap
+        imap.search.return_value = ("OK", [b"1"])
+        imap.fetch.return_value = ("OK", [(b"1", raw)])
+        with mock.patch.object(search.imaplib, "IMAP4_SSL", return_value=imap), \
+             mock.patch.multiple(c, EMAIL_SENDER="me@example.com", EMAIL_PASSWORD="x", PROJECT_NAME=""), \
+             mock.patch.object(c, "send_email", return_value=True) as sent, \
+             tempfile.TemporaryDirectory() as d:
+            self.assertEqual(search.answer_mail({}, ["me@example.com"], cache=Path(d)), 1)
+        criteria = imap.search.call_args[0]
+        self.assertIn("UNANSWERED", criteria)
+        self.assertNotIn("UNSEEN", criteria)  # Gmail marks a reply to yourself read at once
+        imap.store.assert_called_with(b"1", "+FLAGS", "(\\Seen \\Answered)")
+        sent.assert_called_once()
+
     def test_shared_answer_has_no_local_paths(self):
         hits = [{"name": "memo, car", "original": "/Users/x/secret/memo.m4a", "drive_link": "https://drive/1",
                  "drive": None, "recorded_at": None, "all": True}]
