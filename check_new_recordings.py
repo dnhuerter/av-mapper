@@ -15,6 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+import search
 import timeline
 from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
                        parse_name, script_fidelity, speakers, tokenize_name)
@@ -663,13 +664,14 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
     if not archive:
-        send_email(subject(shown), body)
+        send_email(subject(shown), body + f"\n{search.FOOTER}\n")
         return
     figures = timeline.status(archive)
-    body += f"\n{status_text(figures, project or {}, date.today())}\n{TIMELINE.as_uri()}\n"
+    body += f"\n{status_text(figures, project or {}, date.today())}\n{TIMELINE.as_uri()}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = subject(shown).replace("[avmapper] ", "")
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
+    html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
     send_email(subject(shown), body, picture, mail_html(title, html_text, figures, TIMELINE.as_uri(), bool(picture)))
 
 
@@ -944,7 +946,12 @@ def main() -> None:
                                   "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
                                   "kind": timeline_kind(rep), "outdoors": ((rep.get("room") or {}).get("place") or "").startswith("outdoors"),
                                   "score": (rep.get("quality") or {}).get("score"), "script": rep.get("script"),
-                                  "transcript": p["transcript"]}
+                                  "transcript": p["transcript"],
+                                  # for Recall (search.py): source, sounds, places and known voices
+                                  "source": rep.get("source_type"), "source_app": rep.get("source_app"),
+                                  "sounds": [lb for lb, _ in rep.get("sounds") or []],
+                                  "places": rep.get("places") or [(rep.get("room") or {}).get("place")],
+                                  "people": [v["name"] for v in rep.get("speakers") or [] if v.get("name")]}
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo

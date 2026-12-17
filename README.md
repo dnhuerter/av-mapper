@@ -32,6 +32,18 @@ You are responsible for the project and were not at the weekend recording. At 6 
 
 With a production plan in the project folder it names the scheduled people ("Host A's track (Tr1) & Guest B's track (Tr2) are there") and says things like *"the interview was planned with 2 tracks, only 1 arrived"*.
 
+### Ask the archive: Recall
+
+Three weeks later the editor needs one clip: *"where is the voice memo of Person A in the car?"* Nobody remembers the file name, the phone it came from or the folder it landed in. With Recall you ask the way you would ask a colleague, and get the answer with the path to the untouched original.
+
+- **Reply to any update mail.** Every update ends with *"Recall: looking for a recording or have a question? Just reply to this email."* Write your question in the reply; a few minutes later the hits arrive in the same thread, each with its display name, recording time, path and Drive link.
+- **Type it into the timeline page.** The search box on the archive page understands the same everyday words and fades everything that does not match.
+- **Double-click `Search recordings.command`** in the avmapper folder, type the question, read the hits.
+
+Recall combines what avmapper already knows about each track: the person (voice library and production plan), the place (room estimate, outdoors, car and road sounds), the source (voice memo, messenger, field recorder, studio, camera), the script and every word of the transcript. Filler words like "where", "the", "wo", "ich" are ignored, English and German both work, and tracks that match person, place and source rank above a passing mention in a transcript. It runs on your machine; the question and the archive never leave it except as the reply mail to you.
+
+To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same mail app password), copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.recall.plist`. It checks the inbox every 5 minutes over IMAP and answers only replies from your own receiver address.
+
 ## The archive at a glance
 
 ![The archive timeline with sample data](docs/timeline.png)
@@ -119,7 +131,7 @@ Audio first. Video comes later.
   3. Extract agreements such as "interview moved to Tuesday" with a language model, with a benchmark for the error rate.
 - **Index, not copies, everywhere:** the episode folder, Logic, the mail, the timeline and the search already use display names and links to the originals (see above). Next: the index also remembers originals on drives that are not connected.
 - **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
-- **Timeline, next steps:** the script as a band below the timeline with its gaps ("no recording for section 2.5 yet"), filters per kind, and semantic search ("wind at the dike") on top of the full text.
+- **Timeline, next steps:** the script as a band below the timeline with its gaps ("no recording for section 2.5 yet"), filters per kind, and semantic search ("wind at the dike") on top of Recall's word search, so a question finds a clip even when it uses other words than the transcript.
 - **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, referencing the original files by path, with multitrack sessions in one session.
 - **Speakers, next steps:** overlapping speech, sub-frame drift precision, and dropping the aligned double-ender straight into the rough-cut session.
 - **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
