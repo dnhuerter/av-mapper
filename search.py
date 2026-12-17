@@ -115,13 +115,14 @@ def question_of(msg) -> str:
     return " ".join(x for x in out if x)
 
 
-def mine(msg, receiver: str, project: str | None) -> bool:
+def mine(msg, receiver: str, project: str | None, own: str = "") -> bool:
     """A reply belongs to one archive only: the sender must be exactly a receiver of it, and a shared project's
-    tag must be in the subject. Replies to shared-project mails never reach the local archive."""
+    tag must be in the subject. Replies to shared-project mails never reach the local archive.
+    own: the local archive's own tag (AVMAPPER_PROJECT_NAME), so its tagged mails still count as local."""
     subject = str(make_header(decode_header(msg.get("Subject", ""))))
     tagged = "[avmapper · " in subject
     return (parseaddr(msg.get("From", ""))[1].lower() == receiver.lower()
-            and (f"[avmapper · {project}]" in subject if project else "avmapper" in subject and not tagged))
+            and (f"[avmapper · {project}]" in subject if project else "avmapper" in subject and (not tagged or bool(own) and f"[avmapper · {own}]" in subject)))
 
 
 def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
@@ -166,7 +167,7 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
             for i in ids[0].split():
                 _, data = m.fetch(i, "(BODY.PEEK[])")
                 msg = email.message_from_bytes(data[0][1])
-                if not mine(msg, receiver, project):  # another project's reply: stays unread for its own pass
+                if not mine(msg, receiver, project, c.PROJECT_NAME):  # another project's reply: stays unread for its own pass
                     continue
                 q = question_of(msg)
                 m.store(i, "+FLAGS", "\\Seen")
