@@ -60,8 +60,18 @@ class TimelineTest(unittest.TestCase):
         page = mail_html("New recording: <A>", "First.\n\n――――\n\nSecond.", timeline.status(ARCHIVE), "file:///x", True, lang="en")
         self.assertIn("&lt;A&gt;", page)
         self.assertIn('src="cid:timeline"', page)
+        self.assertIn('<a href="file:///x"><img', page)  # the picture opens the big timeline
         self.assertIn("<hr", page)
         self.assertIn(">3</div><div style=\"font-size:13px;color:#6b675e\">sessions", page)
+
+    def test_unassigned_session(self):
+        archive = {"/rec/a.m4a": {"kind": "memo", "unassigned": True, "story": "One person talks, outside in the street."},
+                   "/rec/b.wav": {"kind": "ambience", "session": "s2", "unassigned": True},
+                   "/rec/c.wav": {"kind": "interview", "session": "s2", "script": "E1"}}
+        ss = {s["id"]: s for s in timeline.sessions(archive)}
+        self.assertTrue(ss["/rec/a.m4a"]["unassigned"])
+        self.assertFalse(ss["s2"]["unassigned"])  # one assigned track places the session
+        self.assertEqual(ss["/rec/a.m4a"]["tracks"][0]["story"], "One person talks, outside in the street.")
 
 
 if __name__ == "__main__":
