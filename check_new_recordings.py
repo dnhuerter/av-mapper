@@ -117,6 +117,7 @@ LOGIC_TEMPLATE_PATH = Path(
 # the whole folder tree is the project, and nothing of the local setup (sources, folders, receiver) applies
 SHARED_FOLDER_ID = os.environ.get("AVMAPPER_SHARED_FOLDER_ID", "")
 PROJECT_NAME = _env_first("AVMAPPER_PROJECT_NAME")  # mail subject tag; also from the config file, so Recall sees it
+PROJECT_TITLE = _env_first("AVMAPPER_PROJECT_TITLE")  # full project name: subject "Title (TAG): ..." instead of "[avmapper · TAG] ..."
 if SHARED_FOLDER_ID:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
     PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
@@ -632,6 +633,13 @@ def notify_macos(title: str, message: str) -> None:
         pass
 
 
+def subject_line(subject: str) -> str:
+    """The project's tag in the subject, so Recall answers a reply from that project's index only (search.mine)."""
+    if PROJECT_NAME and PROJECT_TITLE:
+        return re.sub(r"^\[avmapper\]\s*", f"{PROJECT_TITLE} ({PROJECT_NAME}): ", subject)
+    return subject.replace("[avmapper]", f"[avmapper · {PROJECT_NAME}]") if PROJECT_NAME else subject
+
+
 def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
                to: str | None = None, attachment: Path | None = None) -> bool:
     to = to or EMAIL_RECEIVER
@@ -640,7 +648,7 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
         return False
     msg = EmailMessage()
     # shared project: its name in the subject, so Recall answers a reply from that project's index only
-    msg["Subject"] = subject.replace("[avmapper]", f"[avmapper · {PROJECT_NAME}]") if PROJECT_NAME else subject
+    msg["Subject"] = subject_line(subject)
     msg["From"] = EMAIL_SENDER
     msg["To"] = to
     msg.set_content(body)
