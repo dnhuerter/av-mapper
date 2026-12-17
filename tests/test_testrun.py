@@ -24,7 +24,7 @@ class TestrunTest(unittest.TestCase):
                 mock.patch.object(testrun, "OUT", Path(d) / "o"):
             cache, edit = Path(d) / "c" / "P", Path(d) / "o" / "P" / "2 Edit" / "s"
             cache.mkdir(parents=True), edit.mkdir(parents=True)
-            entry = {"display_name": "Host A, voice track", "session": "s1", "people": ["Host A"], "drive": "B2",
+            entry = {"display_name": "Host A, voice track", "episode_dir": "/e/s1", "people": ["Host A"], "drive": "B2",
                      "kind": "studio", "source": "studio"}
             archive = {"/Volumes/B2/a.wav": entry, "/Volumes/B2/b.wav": dict(entry, people=[], unassigned=True)}
             (cache / "archive_index.json").write_text(json.dumps(archive))

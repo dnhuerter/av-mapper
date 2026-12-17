@@ -159,7 +159,7 @@ def grade(project: Path, log: str) -> list[tuple[str, str, str]]:
         crash = next((ln for ln in reversed(log.splitlines()) if ln.strip()), "no output")
         return [row("Run", "red", f"nothing indexed: {crash[:160]}")]
     n = len(archive)
-    sessions = Counter(a.get("session") for a in archive.values() if a.get("session"))
+    sessions = Counter(a.get("episode_dir") for a in archive.values() if a.get("episode_dir"))  # one folder per session
     assigned = sum(not a.get("unassigned") for a in archive.values())
     named = sum(bool(a.get("people")) for a in archive.values())
     memory = index.get("memory") or {}
