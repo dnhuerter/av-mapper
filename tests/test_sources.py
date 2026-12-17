@@ -63,7 +63,7 @@ class MemoryTest(unittest.TestCase):
 
     def test_search_says_drive_is_unplugged(self):
         archive = {"/Volumes/Drive A/memo.m4a": {"display_name": "Person A, voice memo", "drive": "Drive A"}}
-        self.assertIn('external drive "Drive A", not connected', search.answer_text("memo", search.search(archive, "memo")))
+        self.assertIn('external drive „Drive A“, not connected', search.answer_text("memo", search.search(archive, "memo")))
 
 
 if __name__ == "__main__":
