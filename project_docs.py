@@ -36,6 +36,7 @@ COLUMNS = {
 # Free-text plan lines: a date plus one of these words means a planned recording (release dates stay out)
 RECORDING_WORDS = r"aufnahme|aufnehmen|aufzeichnung|recording|record|interview|gespräch|dreh|session|einsprechen|vertonung|studiotermin"
 DATE_RX = r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4})\b"
+YEARLESS_RX = r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)"  # "Aufnahme 2.2."
 TIME_RX = r"\b([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:uhr|h\b)|\b([01]?\d|2[0-3]):([0-5]\d)\b"
 
 
@@ -249,10 +250,24 @@ def setup_check(session_reports: list[dict], setup: dict | None, library: dict |
             "expected_speakers": setup.get("expected_speakers")}
 
 
+# "Kim aus Leipzig", "Kim, 34, aus Leipzig", "Kim wohnt in Leipzig", "Kim lives in Leeds"
+HOME_RX = re.compile(r"\b([A-ZÄÖÜ][a-zäöüß]+)(?:,\s*\d{1,3},)?\s+(?:aus|from|(?:wohnt|lebt|lives|is living) in)"
+                     r"\s+([A-ZÄÖÜ][\wäöüß-]+)")
+
+
+def homes(text: str) -> dict:
+    """Where people live, as the scripts say it: {name: place}, first mention wins.
+    Capitalised nouns ("Grüße aus Berlin") end up as keys too, but only names of known people are ever looked up."""
+    found = {}
+    for m in HOME_RX.finditer(text):
+        found.setdefault(m.group(1), m.group(2))
+    return found
+
+
 def build_index(docs: list[tuple[str, str]]) -> dict:
     """docs = [(name, text)], name may carry the folder path. Returns
-    {"documents": [{name, kind, setup?}], "plan": [entries], "setup": project setup or None}."""
-    index = {"documents": [], "plan": []}
+    {"documents": [{name, kind, setup?}], "plan": [entries], "setup": project setup or None, "homes": {name: place}}."""
+    index = {"documents": [], "plan": [], "homes": {}}
     for name, text in docs:
         kind = classify(name, text)
         doc = {"name": name, "kind": kind}
@@ -260,6 +275,7 @@ def build_index(docs: list[tuple[str, str]]) -> dict:
             index["plan"] += parse_plan(text) or parse_freetext(text)
         if kind == "script":
             doc["setup"] = script_setup(name, text)
+            index["homes"] = homes(text) | index["homes"]  # earlier documents win
         index["documents"].append(doc)
     index["setup"] = project_setup([d["setup"] for d in index["documents"] if d.get("setup")])
     return index
@@ -314,11 +330,18 @@ def _place_fits(entry: dict, place: str | None) -> bool:
 
 
 def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list[dict], set[str]]:
-    """Plan entries the file names point to: a date in the name ("Aufnahme 2.2.26") or a person in it
+    """Plan entries the file names point to: a date in the name ("Aufnahme 2.2.26", "Aufnahme 2.2.") or a person in it
     ("Interview Kim"). Returns (entries, dates found in the names)."""
     names = " ".join(r.get("file", "") for r in session_reports)
     words = tokenize_name(names)
     days = {d for m in re.finditer(DATE_RX, names) if (d := _date(m.group()))}
+    for m in re.finditer(YEARLESS_RX, " ".join(Path(r.get("file", "")).stem for r in session_reports)):
+        md = f"{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+        # the year from the plan entries on that day (the recording's time stamp picks among several), else this year
+        planned = {e["date"][:4] for e in plan if e["date"][5:] == md}
+        stamped = {r["recorded_at"][:4] for r in session_reports if r.get("recorded_at")}
+        years = (planned & stamped) or planned or stamped or {str(date.today().year)}
+        days |= {f"{y}-{md}" for y in years}
     hits = [e for e in plan if (not days or e["date"] in days)
             and (days or any(_named(p["name"], words) for p in e.get("people") or []))]
     if not hits and not days:  # nothing in the name, e.g. an atmo: the place it sounds like ("birds" = park/garden)
