@@ -254,6 +254,25 @@ class VoiceTest(unittest.TestCase):
         text = mail_text(dict(rep, content="speech"), {"episode_dir": "X"}, "", lang="en")
         self.assertIn("Voices: Host A 67%, voice 2 33%.", text)
 
+    def test_project_memory(self):
+        library = {}
+        outside = {"device_group": "zoom", "room": {"place": "outdoors_urban"}, "_voices": [{"vec": A, "pitch_hz": 110.0}]}
+        for _ in range(2):  # the host, twice out on a field recording
+            detection.learn(library, "Host A", A)
+            detection.remember(library, {"name": "Host A", "role": "host"}, outside, "Town Z")
+        detection.remember(library, {"name": "Guest B", "role": "guest"},
+                           {"device_group": "smartphone", "room": {"place": "small_room"}}, "Town Z")
+        self.assertEqual(library["Host A"]["devices"], {"zoom": 2})
+        self.assertNotIn("locations", library["Host A"])  # the host travels: places say nothing about them
+        self.assertEqual(library["Guest B"]["locations"], {"Town Z": 1})
+        self.assertEqual(detection.who(A, library), "Host A")  # a profile without voice is no problem
+        g = detection.guess_person(dict(outside, _voices=[{"vec": C, "pitch_hz": 112.0}]), library)
+        self.assertEqual((g["name"], g["why"]), ("Host A", ["zoom", "outdoors", "low"]))
+        g = detection.guess_person({"device_group": "tascam"}, library, "we met her at home in Town Z")
+        self.assertEqual((g["name"], g["why"]), ("Guest B", ["Town Z"]))
+        # a high voice rules the host out; nothing else fits
+        self.assertIsNone(detection.guess_person(dict(outside, _voices=[{"vec": C, "pitch_hz": 220.0}]), library))
+
     def test_bleed_per_speaker(self):
         # Tr2 also carries Tr1's voice; Tr1 carries a voice nobody else has
         mt = detection.multitrack_check([self.track("Tr1", A, C), self.track("Tr2", B, A, first=False)])
