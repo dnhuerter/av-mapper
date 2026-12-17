@@ -331,7 +331,13 @@ class RulesTest(unittest.TestCase):
         cases = {("x.wav", "ZOOM F6"): "zoom", ("x.wav", "TASCAM DR-40X"): "tascam", ("x.wav", "MixPre-6 II"): "field_recorder",
                  ("x.wav", "RODECaster Pro II"): "rode", ("x.wav", "ZOOM F2"): "lavalier", ("x.wav", "iPhone 15"): "smartphone",
                  ("x.wav", "ILCE-7SM3"): "camera", ("C0001.WAV", ""): "camera", ("ZOOM0001_Tr1.WAV", ""): "zoom",
-                 ("interview.wav", ""): None}
+                 ("interview.wav", ""): None,
+                 # factory names from the manuals
+                 ("ZOOM0002_LR.WAV", ""): "zoom", ("210101_001_Tr1.WAV", ""): "zoom", ("Scene001-001_Tr1.wav", ""): "zoom",
+                 ("Scene001_001_32FP.wav", ""): None, ("MIC1.WAV", ""): "zoom", ("PRJ001_MIX.WAV", ""): "zoom",
+                 ("DR0000_0001.wav", ""): "tascam", ("230123_0003.wav", ""): "tascam", ("230123_0001[001].wav", ""): "tascam",
+                 ("MIXPRE-001.WAV", ""): "field_recorder", ("C0001.MP4", ""): "camera", ("MVI_0001.MP4", ""): "camera",
+                 ("A001C003_260101AB.MP4", ""): "camera", ("x.m4a", "com.apple.VoiceMemos (iOS 18.1)"): "smartphone"}
         for (name, dev), want in cases.items():
             self.assertEqual(detection.device_group(name, dev), want, (name, dev))
         self.assertEqual(source_type("C0001.WAV", {}), ("camera", ""))

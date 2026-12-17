@@ -48,6 +48,9 @@ DEVICE_CASES = [  # (file name, embedded device name, group); file name patterns
     ("x.wav", "ZOOM F6", "zoom"), ("x.wav", "TASCAM DR-40X", "tascam"), ("x.wav", "MixPre-6 II", "field_recorder"),
     ("x.wav", "RODECaster Pro II", "rode"), ("x.wav", "DJI Mic 2", "lavalier"), ("x.wav", "iPhone 15", "smartphone"),
     ("C0001.WAV", "", "camera"),
+    # factory names from the makers' manuals (docs/devices.md)
+    ("Scene001-001_Tr1.wav", "", "zoom"), ("MIC1.WAV", "", "zoom"), ("DR0000_0001.wav", "", "tascam"),
+    ("MIXPRE-001.WAV", "", "field_recorder"), ("MVI_0001.MP4", "", "camera"),
 ]
 APP_CASES = [  # (file name, app)
     ("WhatsApp Audio 2026-11-03 at 14.22.05.ogg", "whatsapp"), ("AUD-20261103-WA0002.m4a", "whatsapp"),
@@ -175,6 +178,11 @@ def main() -> None:
     atmo = {"file": "ZOOM0009_TrLR.WAV", "content": "ambience", "sounds": [("Bird vocalization, bird call, bird song", 0.4)]}
     rows.append(("Voice and place", "atmo with birds, no name → plan entry in the garden",
                  (pd.match_plan([atmo], two) or {}).get("location") == "Garten"))
+    three = pd.parse_plan("Datum;Ort;Art;Gäste\n02.02.2026;Studio A;Interview;Kim\n02.02.2026;Garten;Interview;Lio\n"
+                          "02.02.2026;Handy;Sprachmemo;Noa\n")
+    for kind, where in (("field_recorder", "Garten"), ("studio", "Studio A"), ("voice_memo", "Handy")):
+        rows.append(("Device type and plan", f"Interview 2.2.26.wav from a {kind} → {where}",
+                     (pd.match_plan([{"file": "Interview 2.2.26.wav", "source_type": kind}], three) or {}).get("location") == where))
 
     can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:

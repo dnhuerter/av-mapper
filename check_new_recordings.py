@@ -21,7 +21,7 @@ import timeline
 from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
                        parse_name, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
-from report_mail import display_name, drives_text, mail_html, missed_text, session_text, status_text, subject
+from report_mail import LANG, TEXT, display_name, drives_text, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -954,6 +954,7 @@ def main() -> None:
             (p["episode_dir"] / "avmapper_report.json").write_text(
                 json.dumps({k: v for k, v in rep.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
                 encoding="utf-8")
+        planned = ((p.get("plan") or {}).get("names") or {}).get(rep["file"])
         archive[str(original)] = {"display_name": rep["display_name"], "drive_link": rep["drive_link"],
                                   "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
                                   "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
@@ -967,7 +968,12 @@ def main() -> None:
                                   "source": rep.get("source_type"), "source_app": rep.get("source_app"),
                                   "sounds": [lb for lb, _ in rep.get("sounds") or []],
                                   "places": rep.get("places") or [(rep.get("room") or {}).get("place")],
-                                  "people": [v["name"] for v in rep.get("speakers") or [] if v.get("name")]}
+                                  "device": rep.get("device"),
+                                  "people": sorted({v["name"] for v in rep.get("speakers") or [] if v.get("name")}
+                                                   | ({planned["name"]} if (planned or {}).get("name") else set())),
+                                  # no script and no plan person: a dashed strand on the timeline
+                                  "unassigned": not rep.get("script") and not planned,
+                                  "story": story(rep, TEXT[LANG])}
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
