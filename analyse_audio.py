@@ -51,7 +51,7 @@ def panns(audio_path: str) -> tuple[list, list]:
     # where it sounds like, every 30 s: [start_s, best environment class, score], for "first inside, then outside"
     step = 30 * 32000
     chunks = [audio[i:i + step] for i in range(0, len(audio) - step // 2, step)] if len(audio) > 2 * step else []
-    scenes = []
+    scenes, moments = [], []
     if chunks:
         chunks[-1] = np.pad(chunks[-1], (0, step - len(chunks[-1])))
         per, _ = tagger.inference(np.stack(chunks))
@@ -59,7 +59,9 @@ def panns(audio_path: str) -> tuple[list, list]:
         for k, row in enumerate(per):
             best = max(env, key=lambda i: row[i])
             scenes.append([k * 30, labels[best], round(float(row[best]), 3)])
-    return tags, scenes
+            # what else is clearly audible in these 30 s, so a heads-up (siren, wind) sits at the right spot
+            moments += [[k * 30, labels[i], round(float(row[i]), 3)] for i in np.argsort(row)[::-1][:3] if row[i] >= 0.1]
+    return tags, scenes, moments
 
 
 def brouhaha(audio_path: str) -> dict:
@@ -78,7 +80,14 @@ def brouhaha(audio_path: str) -> dict:
         mask[int(a / step):int(b / step) + 1] = True
     if not mask.any():
         return {"speech": [], "snr_db": None, "c50_db": None}
-    return {"speech": speech, "snr_db": round(float(snr[mask].mean()), 1), "c50_db": round(float(c50[mask].mean()), 1)}
+    # where it is worst: the 10 s stretch of speech with the lowest SNR and the lowest C50 (most reverb)
+    win = max(1, int(10 / step)) if step else 1
+    starts = [i for i in range(0, len(snr), win) if mask[i:i + win].sum() >= win // 2]
+
+    def worst(x):
+        return round(min(starts, key=lambda i: x[i:i + win][mask[i:i + win]].mean()) * step, 1) if starts else None
+    return {"speech": speech, "snr_db": round(float(snr[mask].mean()), 1), "c50_db": round(float(c50[mask].mean()), 1),
+            "snr_worst_s": worst(snr), "c50_worst_s": worst(c50)}
 
 
 def dnsmos(audio_path: str, speech: list | None) -> dict | None:
@@ -242,7 +251,7 @@ def main(source: str, ffmpeg: str = "ffmpeg") -> dict:
 
 def _analyse(audio_path: str, result: dict) -> dict:
     try:
-        result["tags"], result["scenes"] = panns(audio_path)
+        result["tags"], result["scenes"], result["moments"] = panns(audio_path)
     except Exception as exc:
         result["errors"]["tags"] = repr(exc)[:200]
     for key, fn in [("brouhaha", lambda: brouhaha(audio_path))]:

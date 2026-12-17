@@ -218,14 +218,14 @@ class MailTest(unittest.TestCase):
 
     def test_reads_as_text(self):
         text = mail_text(self.REP, {"episode_dir": "Edit/Episode 12"}, "https://example.org/x", lang="en")
-        self.assertIn("Probably a studio recording from 2026-11-03. Quality good. Complete. "
+        self.assertIn("Probably a studio recording from 2026-11-03. Quality 🟢 good. Complete. "
                       "Matches the script “Episode 12.gdoc” and follows it almost word for word.", text)
         self.assertIn("I created the folder for you: Edit/Episode 12", text)
 
     def test_german(self):
         rep = dict(self.REP, tips=[{"code": "reverb"}])
         text = mail_text(rep, {"episode_dir": "X"}, "", lang="de")
-        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität gut. Vollständig.", text)
+        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität 🟢 gut. Vollständig.", text)
         self.assertIn("Heads-up: Raum ist deutlich hörbar", text)
 
     def test_interview_session_update(self):
@@ -240,12 +240,33 @@ class MailTest(unittest.TestCase):
         self.assertIn("Update on the recording from Saturday, 2026-11-07: new files have landed.", text)
         self.assertIn("The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), "
                       "and the ambience runs alongside and is complete (TrLR).", text)
-        self.assertIn("Quality: Tr1 good, Tr2 very good. Complete.", text)
+        self.assertIn("Sound: Tr1 🟢, Tr2 🟢. Complete.", text)
         self.assertIn("Heads-up: Tr2: voice level varies a lot", text)
         self.assertNotIn("script", text.lower())  # interviews need no script check
         de = session_text([dict(reps[0], duration_s=600.0), reps[1], dict(reps[2], duration_s=300.0)], {}, [], lang="de")
         self.assertIn("Update zur Aufnahme vom Samstag, 07.11.2026", de)
         self.assertIn("aber die Atmo ist kürzer als das Interview (TrLR)", de)
+
+    def test_heads_up_at_the_worst_spot(self):
+        rep = {"content": "speech", "quality": {"snr_db": 12}, "room": {"reverb": "reverberant"},
+               "sounds": [("Siren", 0.3)], "_moments": [[0, "Speech", 0.9], [90, "Siren", 0.4]],
+               "_worst": {"snr": 42.0, "reverb": 300.0}}
+        self.assertEqual({x["code"]: x.get("at") for x in detection.tips(rep)}, {"snr": 42.0, "reverb": 300.0, "disturbance": 90})
+
+    def test_light_and_which_mic(self):
+        vec = [1.0, 0.0]
+        dry = {"file": "Mic1.wav", "content": "speech", "quality": {"score": 5, "deductions": []}, "_voices": [{"vec": vec}]}
+        wet = {"file": "Mic2.wav", "content": "speech", "_voices": [{"vec": vec}],
+               "quality": {"score": 3, "deductions": [{"code": "level_spread"}, {"code": "reverberant"}]}}
+        self.assertEqual(detection.light(wet), {"light": "yellow", "score": 3, "why": "reverberant"})
+        bleed = [{"code": "bleed", "source": "Mic2.wav", "tracks": ["Mic1.wav"], "db": 9}]
+        self.assertEqual(detection.light(dry, bleed)["why"], "bleed")
+        self.assertEqual(detection.advice([wet, dry]), [{"take": "Mic1.wav", "over": "Mic2.wav", "why": "reverberant"}])
+        other = dict(wet, _voices=[{"vec": [0.0, 1.0]}])
+        self.assertEqual(detection.advice([other, dry]), [])  # two people, two mics: nothing to choose
+        g = {"kind": "multitrack_interview", "id": "s"}
+        de = session_text([dict(dry, session=g), dict(wet, session=g)], {}, [], lang="de")
+        self.assertIn("Ton: Mic1.wav 🟢, Mic2.wav 🟡 hallt. Mic1.wav nehmen, Mic2.wav hallt.", de)
 
     def test_script_fidelity(self):
         segs = [{"text": "Hallo und willkommen zur Folge"}]
@@ -343,6 +364,10 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual((g["name"], g["why"]), ("Guest B", ["Town Z"]))
         # a high voice rules the host out; nothing else fits
         self.assertIsNone(detection.guess_person(dict(outside, _voices=[{"vec": C, "pitch_hz": 220.0}]), library))
+        # a reply said no: that voice is never that person again, neither guessed nor recognised
+        detection.exclude(library, "Host A", C)
+        self.assertIsNone(detection.guess_person(dict(outside, _voices=[{"vec": C, "pitch_hz": 112.0}]), library))
+        self.assertEqual(detection.who(A, library), "Host A")  # the host's own voice still counts
 
     def test_bleed_per_speaker(self):
         # Tr2 also carries Tr1's voice; Tr1 carries a voice nobody else has

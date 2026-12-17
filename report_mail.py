@@ -6,7 +6,7 @@ import os
 import re
 from datetime import date, datetime
 
-from detection import _track_base
+from detection import _track_base, advice, light
 
 LANG = os.environ.get("AVMAPPER_MAIL_LANG", "en")
 
@@ -56,7 +56,11 @@ TEXT = {
         "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
         "no_ambience": ", no ambience track.",
-        "track_quality": "Quality: {items}.", "device_files": "the", "lead": "In front: {items}.",
+        "track_quality": "Sound: {items}.", "take": "Take {take}, {over} {why}.",
+        "light": {"green": "🟢", "yellow": "🟡", "red": "🔴"},
+        "light_why": {"very_reverberant": "is very reverberant", "reverberant": "is reverberant", "snr": "is noisy",
+                      "noise_floor": "is noisy", "bleed": "picks up the other mics", "dnsmos": "sounds dull",
+                      "level_spread": "jumps in level"}, "device_files": "the", "lead": "In front: {items}.",
         "voices": "Voices: {items}.", "voice_n": "voice {n}",
         "missed_subject": "[avmapper] Planned recording missing",
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
@@ -76,8 +80,6 @@ TEXT = {
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
         "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
-        "ded": {"snr": "SNR {value} dB", "noise_floor": "noise floor {value} dBFS", "level_spread": "level spread {value} dB",
-                "reverberant": "reverberant", "very_reverberant": "very reverberant", "dnsmos": "DNSMOS {value}"},
         "tips": {
             "noise_floor": "noise floor {value} dBFS (target ≤ {limit:.0f}): check gain staging, denoise with DeepFilterNet if needed",
             "snr": "little distance between voice and noise: move the mic closer, DeepFilterNet if needed",
@@ -155,7 +157,10 @@ TEXT = {
         "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
         "no_ambience": ", keine Atmo-Spur.",
-        "track_quality": "Qualität: {items}.", "device_files": "", "lead": "Im Vordergrund: {items}.",
+        "track_quality": "Ton: {items}.", "take": "{take} nehmen, {over} {why}.",
+        "light": {"green": "🟢", "yellow": "🟡", "red": "🔴"},
+        "light_why": {"very_reverberant": "hallt stark", "reverberant": "hallt", "snr": "rauscht", "noise_floor": "rauscht",
+                      "bleed": "hat Übersprechen", "dnsmos": "klingt dumpf", "level_spread": "schwankt im Pegel"}, "device_files": "", "lead": "Im Vordergrund: {items}.",
         "voices": "Stimmen: {items}.", "voice_n": "Stimme {n}",
         "missed_subject": "[avmapper] Geplante Aufnahme fehlt",
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
@@ -175,9 +180,6 @@ TEXT = {
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
         "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
-        "ded": {"snr": "Rauschabstand {value} dB", "noise_floor": "Grundrauschen {value} dBFS",
-                "level_spread": "Pegelschwankung {value} dB", "reverberant": "verhallt",
-                "very_reverberant": "stark verhallt", "dnsmos": "DNSMOS {value}"},
         "tips": {
             "noise_floor": "Grundrauschen {value} dBFS (Ziel ≤ {limit:.0f}): Gain-Staging prüfen, im Schnitt notfalls mit DeepFilterNet entrauschen",
             "snr": "wenig Abstand zwischen Stimme und Rauschen: Mikro näher an die Quelle, ggf. DeepFilterNet",
@@ -219,7 +221,8 @@ def _fmt(template: str, item: dict) -> str:
 
 def marks(rep: dict, person: str | None = None, lang: str = LANG) -> list[dict]:
     """What the rough cut shows on a track, in file time: where it was recorded (a region per place),
-    who speaks when (turns of 3 s or more, pauses under 3 s bridged) and the heads-ups at the spot."""
+    who speaks when (turns of 3 s or more, pauses under 3 s bridged) and the heads-ups at the spot where it is
+    worst (noise, reverb, disturbance); file-wide ones such as the noise floor at the start."""
     t, dur, out = TEXT[lang], rep.get("duration_s") or 0, []
     changes = rep.get("place_changes") or []
     for i, (start, code) in enumerate(changes):
@@ -235,8 +238,8 @@ def marks(rep: dict, person: str | None = None, lang: str = LANG) -> list[dict]:
             else:
                 turns.append([a, b])
         out += [{"kind": "speaker", "start": a, "end": b, "text": label} for a, b in turns if b - a >= 3]
-    out += [{"kind": "note", "start": 0.0, "text": _fmt(t["tips"][x["code"]], x)} for x in rep.get("tips") or []
-            if x.get("code") in t["tips"]]
+    out += [{"kind": "note", "start": x.get("at", 0.0), "text": _fmt(t["tips"][x["code"]], x)}
+            for x in rep.get("tips") or [] if x.get("code") in t["tips"]]
     if rep.get("cut_off"):
         out.append({"kind": "note", "start": max(0.0, dur - 1), "text": t["cut_off"].rstrip(".")})
     return out
@@ -378,10 +381,9 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
                    (t["session_ambience"].format(files=", ".join(shown.get(f, f) for f in g["ambience"])) if g.get("ambience") else "."))
 
     q, r = rep.get("quality"), rep.get("room")
-    if q:
+    if lt := light(rep):
         word = t["score"].get(q["score"], t["score_low"])
-        ded = [_fmt(t["ded"][d["code"]], d) for d in q["deductions"]]
-        out.append(t["quality"].format(word=word) + (f" ({', '.join(ded)})." if ded else "."))
+        out.append(t["quality"].format(word=f"{t['light'][lt['light']]} {word}") + (f", {t['light_why'][lt['why']]}." if lt["why"] else "."))
     if r and (r.get("place") or r.get("reverb")):
         place = t["place"].get(r.get("place")) if r.get("place") else None
         reverb = t["reverb"].get(r.get("reverb")) if r.get("reverb") else None
@@ -459,14 +461,13 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     else:
         line += t["no_ambience"]
     out.append(line)
-    items = []
-    for r in voices:
-        q = r.get("quality")
-        if q:
-            ded = [_fmt(t["ded"][d["code"]], d) for d in q["deductions"]]
-            items.append(f"{lab(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
+    # a traffic light per track and, with two mics on one voice, which to take: advice, not measurements
+    items = [f"{lab(r['file'])} {t['light'][lt['light']]}" + (f" {t['light_why'][lt['why']]}" if lt["why"] else "")
+             for r in voices if (lt := light(r, g.get("bleed")))]
     if items:
         out.append(t["track_quality"].format(items=", ".join(items)))
+    out += [t["take"].format(take=lab(a["take"]), over=lab(a["over"]), why=t["light_why"][a["why"]])
+            for a in advice(voices, g.get("bleed"))]
     if sync_line:
         out.append(sync_line)
     if g.get("lead_share"):
