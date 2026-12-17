@@ -1,0 +1,50 @@
+import email
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import search  # noqa: E402
+import timeline  # noqa: E402
+
+ARCHIVE = {
+    "/rec/memo1.m4a": {"display_name": "Person A, voice track, voice memo", "kind": "memo", "source": "voice_memo",
+                       "sounds": ["Speech", "Vehicle", "Engine"], "places": [None], "people": ["Person A"],
+                       "recorded_at": "2026-11-08T19:00:00", "transcript": "we are almost at the harbour"},
+    "/rec/memo2.m4a": {"display_name": "Person A, voice track, voice memo", "kind": "memo", "source": "voice_memo",
+                       "sounds": ["Speech"], "places": ["small_room"], "recorded_at": "2026-11-09T08:00:00"},
+    "/rec/ZOOM0001_Tr1.WAV": {"display_name": "Person B, voice track, studio, mic 1", "kind": "interview",
+                              "source": "field_recorder", "places": ["small_room"], "transcript": "about the car industry"},
+    "/rec/old.wav": {"display_name": "undated", "kind": "memo"},  # entry from before these fields existed
+}
+
+
+class SearchTest(unittest.TestCase):
+    def test_person_car_memo(self):
+        hits = search.search(ARCHIVE, "wo finde ich die Aufnahme von Person A im Auto - eine Memo")
+        self.assertEqual(hits[0]["original"], "/rec/memo1.m4a")
+        self.assertTrue(hits[0]["all"])
+        self.assertNotIn("/rec/ZOOM0001_Tr1.WAV", [h["original"] for h in hits[:1]])
+
+    def test_english_and_transcript(self):
+        self.assertEqual(search.search(ARCHIVE, "where is the recording in the car")[0]["original"], "/rec/memo1.m4a")
+        self.assertEqual(search.search(ARCHIVE, "harbour")[0]["original"], "/rec/memo1.m4a")
+        self.assertEqual(search.search(ARCHIVE, "drinnen recorder")[0]["original"], "/rec/ZOOM0001_Tr1.WAV")
+
+    def test_answer_text(self):
+        self.assertIn("/rec/memo1.m4a", search.answer_text("car", search.search(ARCHIVE, "car")))
+        self.assertIn("nothing", search.answer_text("zebra", search.search(ARCHIVE, "zebra")))
+
+    def test_question_of_reply(self):
+        msg = email.message_from_string("Subject: Re: [avmapper] new\n\nPerson A im Auto\nals Memo\n\n"
+                                        "On Mon, 7 Dec 2026, avmapper wrote:\n> old update\n")
+        self.assertEqual(search.question_of(msg), "Person A im Auto als Memo")
+
+    def test_timeline_page_has_tags(self):
+        page = timeline.html(ARCHIVE)
+        self.assertIn("car auto", page)
+        self.assertIn('"finde"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()
