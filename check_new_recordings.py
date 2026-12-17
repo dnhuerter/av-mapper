@@ -116,7 +116,7 @@ LOGIC_TEMPLATE_PATH = Path(
 # A folder a customer shared with the avmapper account (set by shares.py, never in the config file):
 # the whole folder tree is the project, and nothing of the local setup (sources, folders, receiver) applies
 SHARED_FOLDER_ID = os.environ.get("AVMAPPER_SHARED_FOLDER_ID", "")
-PROJECT_NAME = os.environ.get("AVMAPPER_PROJECT_NAME", "")
+PROJECT_NAME = _env_first("AVMAPPER_PROJECT_NAME")  # mail subject tag; also from the config file, so Recall sees it
 if SHARED_FOLDER_ID:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
     PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
@@ -191,7 +191,7 @@ def list_files(service, folder_id: str) -> list[dict]:
 
 
 def walk(service, folder_id: str) -> list[dict]:
-    """All files in the folder tree, each with its folder path ("Scripts/Episode 3/")."""
+    """All files in the folder tree, each with its folder path ("Scripts/Episode 3/") under "folder"."""
     roots = [r for r in folder_id.split(",") if r]  # several folders one person shared form one project
     files, folders = [], [(r, "") for r in roots]
     if len(roots) > 1:  # keep each folder's name, it is context ("Skripte Person A")
@@ -202,7 +202,7 @@ def walk(service, folder_id: str) -> list[dict]:
             if f.get("mimeType") == "application/vnd.google-apps.folder":
                 folders.append((f["id"], f"{path}{f.get('name', '')}/"))
             else:
-                files.append(dict(f, path=path))
+                files.append(dict(f, folder=path))  # not "path": that key means a local file
     return files
 
 
@@ -674,11 +674,11 @@ def load_project_index(service) -> dict:
             if mime in exports:
                 data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute()
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
-                docs.append((f["path"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
+                docs.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
                 ids[docs[-1][0]] = f["id"]
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["path"] / name)
-                docs.append((f["path"] + name, read_text(local)))
+                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["folder"] / name)
+                docs.append((f["folder"] + name, read_text(local)))
                 ids[docs[-1][0]] = f["id"]
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
@@ -895,7 +895,7 @@ def save_seen_state(state: dict) -> None:
 
 def main() -> None:
     service = None if LOCAL_ONLY else get_drive_service()
-    recordings = list_files(service, RECORDINGS_FOLDER_ID)
+    recordings = walk(service, RECORDINGS_FOLDER_ID)  # subfolders too (e.g. "done")
     scripts = list_files(service, SCRIPTS_FOLDER_ID)
     if SHARED_FOLDER_ID:  # recordings and scripts anywhere in the shared folder
         recordings = walk(service, SHARED_FOLDER_ID)
@@ -1100,6 +1100,7 @@ def main() -> None:
                                   # external drive: the index still knows it while the drive is unplugged
                                   "drive": (p["file"].get("drive") or {}).get("name"),
                                   "drive_id": (p["file"].get("drive") or {}).get("id"),
+                                  "folder": p["file"].get("folder"),  # Drive subfolder, e.g. "done/"
                                   # for Recall (search.py): source, sounds, places and known voices
                                   "source": rep.get("source_type"), "source_app": rep.get("source_app"),
                                   "sounds": [lb for lb, _ in rep.get("sounds") or []],
