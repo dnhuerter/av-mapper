@@ -532,7 +532,8 @@ def format_feedback_block(entry: dict) -> str:
     window = entry.get("window") or "[00:00 - 00:00]"
     anchor_note = f" [{entry['anchor_source']}]" if entry.get("anchor_source") else ""
 
-    lines = [f'{window}{tag_str}{anchor_note} ({author}) — Comment: "{content}"']
+    who = f"{author}, in {entry['for']}'s copy" if entry.get("for") else author
+    lines = [f'{window}{tag_str}{anchor_note} ({who}) — Comment: "{content}"']
     if quote:
         lines.append(f'  Quoted / matched passage: "{quote}"')
     return "\n".join(lines)
@@ -649,6 +650,7 @@ def load_project_index(service) -> dict:
     """Read the project folder (Drive and/or local), classify the documents, parse the plan.
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
     docs: list[tuple[str, str]] = []
+    ids: dict[str, str] = {}  # document name -> Drive id, to read each script copy's own comments
     exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
     for f in walk(service, PROJECT_FOLDER_ID):
         name, mime = f.get("name", ""), f.get("mimeType") or ""
@@ -657,14 +659,18 @@ def load_project_index(service) -> dict:
                 data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute()
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
                 docs.append((f["path"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
+                ids[docs[-1][0]] = f["id"]
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
                 local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["path"] / name)
                 docs.append((f["path"] + name, read_text(local)))
+                ids[docs[-1][0]] = f["id"]
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         docs += [(str(p.relative_to(PROJECT_DIR)), read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
     index = build_index([d for d in docs if d[1].strip()])
+    for d in index["documents"]:
+        d["id"] = ids.get(d["name"])
     cache = CACHE_DIR / "project_index.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -758,7 +764,9 @@ def sync_episode_feedback(
     audio_path: Path,
     is_initial_run: bool = False,
     script_text: str | None = None,
+    versions: list[dict] | None = None,
 ) -> dict:
+    """versions: the script's copies [{id, owner}] (one per person); each comment is filed under its copy's owner."""
     ep_dir = Path(episode_dir)
     feedback_file = ep_dir / "Feedback_Marker.txt"
     new_count = 0
@@ -771,7 +779,8 @@ def sync_episode_feedback(
     ep_state = state.setdefault("episodes", {}).setdefault(ep_key, {"known_comment_ids": []})
     known_ids = set(ep_state.get("known_comment_ids", []))
 
-    raw_comments = fetch_doc_comments(service, script_file_info["id"])
+    raw_comments = [dict(c, _for=v.get("owner")) for v in versions or [{"id": script_file_info["id"]}]
+                    for c in fetch_doc_comments(service, v["id"])]
     new_raw = [c for c in raw_comments if c.get("id") and c.get("id") not in known_ids]
     if not new_raw:
         return {"feedback_file": str(feedback_file) if feedback_file.exists() else None, "new_count": 0}
@@ -808,6 +817,7 @@ def sync_episode_feedback(
             "resolved": bool(c.get("resolved", False)),
             "is_new": not is_initial_run,
             "sort_sec": sort_sec,
+            "for": c.get("_for"),
         }
         newly_formatted.append({"text": format_feedback_block(entry), "sort_sec": sort_sec})
         known_ids.add(c["id"])
@@ -979,8 +989,13 @@ def main() -> None:
         if workspace.get("error"):
             print(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
         if not existing:  # the markers belong to the first take; a retake must not overwrite them
+            sid = (lead["script"] or {}).get("id")
+            fam = next((f for f in project.get("families") or [] if sid and any(
+                d.get("id") == sid and d["name"] in {c["name"] for c in f["copies"]} for d in project.get("documents") or [])), None)
+            ids = {d["name"]: d.get("id") for d in project.get("documents") or []}
+            versions = [{"id": ids[c["name"]], "owner": c["owner"]} for c in fam["copies"] if ids.get(c["name"])] if fam else None
             sync_episode_feedback(service, lead["script"], episode_dir, lead_audio,
-                                  is_initial_run=is_initial_run, script_text=lead["script_text"])
+                                  is_initial_run=is_initial_run, script_text=lead["script_text"], versions=versions)
         for p in members:
             p["workspace"], p["episode_dir"] = workspace, episode_dir
         reps = [p["report"] for p in members]
