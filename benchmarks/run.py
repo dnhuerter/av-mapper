@@ -38,6 +38,17 @@ META_CASES = [  # (file name, source type, date)
     ("ZOOM0007.WAV", "field_recorder", None),
     ("260311_001.WAV", "field_recorder", None),
 ]
+RULE_CASES = [  # (file name, episode code, addition): naming convention with made-up show codes
+    ("ABC S01 E03 Harbour Aufnahme Host.wav", "ABC S01 E03", None),
+    ("ABC S1E3 Harbour Nachaufnahme.wav", "ABC S01 E03", "retake"),
+    ("XYZ S02 E11 Night Part 2.m4a", "XYZ S02 E11", "part"),
+    ("Episode 12 Station Take2.wav", None, None),
+]
+DEVICE_CASES = [  # (file name, embedded device name, group); file name patterns are unverified factory defaults
+    ("x.wav", "ZOOM F6", "zoom"), ("x.wav", "TASCAM DR-40X", "tascam"), ("x.wav", "MixPre-6 II", "field_recorder"),
+    ("x.wav", "RODECaster Pro II", "rode"), ("x.wav", "DJI Mic 2", "lavalier"), ("x.wav", "iPhone 15", "smartphone"),
+    ("C0001.WAV", "", "camera"),
+]
 APP_CASES = [  # (file name, app)
     ("WhatsApp Audio 2026-11-03 at 14.22.05.ogg", "whatsapp"), ("AUD-20261103-WA0002.m4a", "whatsapp"),
     ("audio_2026-11-03_14-22-05.ogg", "telegram"), ("Audio Message.caf", "imessage"),
@@ -113,6 +124,16 @@ def main() -> None:
     for name, kind, when in META_CASES:
         got = (e.source_type(name, {})[0], e.recorded_at(name, {})[0])
         rows.append(("Source type and date", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
+    for name, code, add in RULE_CASES:
+        got = e.parse_name(name)
+        rows.append(("Naming convention", f"{name} → {code or 'none'}, {add or 'new folder'}",
+                     (got["code"], got["addition"]) == (code, add)))
+    for name, dev, group in DEVICE_CASES:
+        rows.append(("Device groups", f"{dev or name} → {group}", e.device_group(name, dev) == group))
+    for case, rep, planned, stage in [("name only", {"script": "s"}, False, "C"), ("name + plan", {"script": "s"}, True, "B"),
+                                      ("name + content + plan", {"script": "s", "script_fidelity": 0.8}, True, "A"),
+                                      ("no signal", {}, False, "D")]:
+        rows.append(("Confidence", f"{case} → stage {stage}", e.confidence(rep, planned)[0] == stage))
     for name, app in APP_CASES:
         rows.append(("Messenger and remote apps", f"{name} → {app or 'none'}", e.source_app(name, {})[0] == app))
     tr1 = [(i * 0.5, -20.0) for i in range(10)] + [(5 + i * 0.5, -45.0) for i in range(10)]

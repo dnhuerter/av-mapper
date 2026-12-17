@@ -16,8 +16,8 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 import timeline
-from detection import (ANALYSIS_PYTHON, describe, group_sessions, learn, link_double_enders, multitrack_check, script_fidelity,
-                       speakers, tokenize_name)
+from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
+                       parse_name, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, read_text, setup_check
 from report_mail import display_name, mail_html, missed_text, session_text, status_text, subject
 
@@ -268,6 +268,13 @@ def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_p
         "logic_path": str(final_logic_path),
         "script_in_episode": str(script_in_episode) if script_in_episode else None,
     }
+
+
+def find_episode_dir(slug: str, code: str | None) -> Path | None:
+    """Newest existing folder of the same episode: same name after the date prefix, or same episode code."""
+    dirs = [d for d in SCHNITT_DIR.glob("*_*") if d.is_dir()] if SCHNITT_DIR.exists() else []
+    same = [d for d in dirs if d.name.split("_", 1)[1] == slug or (code and parse_name(d.name.split("_", 1)[1])["code"] == code)]
+    return max(same, default=None)  # folder names start with the date
 
 
 def link_original(folder: Path, original: Path, name: str) -> Path | None:
@@ -855,18 +862,26 @@ def main() -> None:
         report["script_fidelity"] = script_fidelity(segments, script_text)
         _, episode_slug = build_episode_names(local_audio, local_script)
         timestamp_prefix = datetime.now().strftime("%Y-%m-%d")
-        episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"
-        workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
+        parts = report["name_parts"]
+        # Retake, pickup, part 2 ...: into the existing episode folder, never a new one
+        existing = find_episode_dir(episode_slug, parts["code"]) if parts["addition"] else None
+        if existing:
+            episode_dir, logic = existing, next(existing.glob("*.logicx"), None)
+            workspace = {"episode_dir": str(existing), "logic_path": str(logic) if logic else None, "added": parts["addition"]}
+        else:
+            episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"
+            workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
         if workspace.get("error"):
             print(f"Logic setup error for {name}: {workspace['error']}")
-        sync_episode_feedback(
-            service,
-            matched_script,
-            episode_dir,
-            local_audio,
-            is_initial_run=is_initial_run,
-            script_text=script_text,
-        )
+        if not existing:  # the markers belong to the first take; a retake must not overwrite them
+            sync_episode_feedback(
+                service,
+                matched_script,
+                episode_dir,
+                local_audio,
+                is_initial_run=is_initial_run,
+                script_text=script_text,
+            )
 
         seen_ids.add(file_id)
         processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report,
@@ -887,7 +902,10 @@ def main() -> None:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         reps = [p["report"] for p in members]
         # no plan entry: fall back to the setup read from the scripts (e.g. a solo show with one host)
-        check = plan_check(reps, match_plan(reps, plan), library) or setup_check(reps, project.get("setup"), library)
+        entry = match_plan(reps, plan)
+        check = plan_check(reps, entry, library) or setup_check(reps, project.get("setup"), library)
+        for r in reps:
+            r["stage"], r["signals"] = confidence(r, planned=bool(entry))
         for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
             n = (check.get("names") or {}).get(p["report"]["file"])
             if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):

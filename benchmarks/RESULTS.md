@@ -1,4 +1,4 @@
-# Benchmark results (2026-12-12)
+# Benchmark results (2026-12-17)
 
 | Area | Case | Result |
 |---|---|---|
@@ -13,6 +13,21 @@
 | Source type and date | Recording_20261103_142205.m4a → voice_memo, 2026-11-03T14:22:05 | pass |
 | Source type and date | ZOOM0007.WAV → field_recorder, - | pass |
 | Source type and date | 260311_001.WAV → field_recorder, - | pass |
+| Naming convention | ABC S01 E03 Harbour Aufnahme Host.wav → ABC S01 E03, new folder | pass |
+| Naming convention | ABC S1E3 Harbour Nachaufnahme.wav → ABC S01 E03, retake | pass |
+| Naming convention | XYZ S02 E11 Night Part 2.m4a → XYZ S02 E11, part | pass |
+| Naming convention | Episode 12 Station Take2.wav → none, new folder | pass |
+| Device groups | ZOOM F6 → zoom | pass |
+| Device groups | TASCAM DR-40X → tascam | pass |
+| Device groups | MixPre-6 II → field_recorder | pass |
+| Device groups | RODECaster Pro II → rode | pass |
+| Device groups | DJI Mic 2 → lavalier | pass |
+| Device groups | iPhone 15 → smartphone | pass |
+| Device groups | C0001.WAV → camera | pass |
+| Confidence | name only → stage C | pass |
+| Confidence | name + plan → stage B | pass |
+| Confidence | name + content + plan → stage A | pass |
+| Confidence | no signal → stage D | pass |
 | Messenger and remote apps | WhatsApp Audio 2026-11-03 at 14.22.05.ogg → whatsapp | pass |
 | Messenger and remote apps | AUD-20261103-WA0002.m4a → whatsapp | pass |
 | Messenger and remote apps | audio_2026-11-03_14-22-05.ogg → telegram | pass |
@@ -30,12 +45,6 @@
 | Project documents | plan parsed → 4 entries, interview with 2 people and 2 tracks | pass |
 | Plan check | 1 of 2 planned interview tracks → heads-up 'missing tracks' | pass |
 | Plan check | recording on an unplanned day → no plan match | pass |
-| Audio | Speech detected (clean) → speech | pass |
-| Audio | Ambience detected (stereo noise) → ambience | pass |
-| Audio | Quality, clean → score ≥ 4 | pass |
-| Audio | Quality, noisy → score ≤ 3 | pass |
-| Audio | Reverb detected → reverberant | pass |
-| Audio | Reverb, clean → dry | pass |
-| Audio | Multitrack interview grouped → 1 session, 3 tracks | pass |
+| Audio | skipped (ffmpeg, speech synthesizer or .venv-analysis missing) | skip |
 
-**35 / 35 passed**
+**43 / 43 passed**
