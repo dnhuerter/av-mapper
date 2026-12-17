@@ -17,6 +17,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from timeline import sessions
+from workspace import code
 
 ACOUSTIC = {"small_room", "hall", "public_space", "outdoors_urban", "outdoors_nature"}  # room sound, not a named place
 WHY = {"session": "not assigned to an episode or script", "script": "no take recorded yet",
@@ -63,7 +64,7 @@ def graph(archive: dict, project: dict | None = None, today: date | None = None)
             by_day.setdefault(s["at"][:10], []).append(sid)
         for t in s["tracks"]:
             if t["episode"]:
-                link(node("episode", t["episode"]), sid)
+                link(node("episode", t["episode"], "episode"), sid)
             if t["script"]:
                 link(sid, head.get(Path(t["script"]).stem.lower()) or node("script", Path(t["script"]).stem))
             for p in t["people"]:
@@ -72,6 +73,11 @@ def graph(archive: dict, project: dict | None = None, today: date | None = None)
                 if pl not in ACOUSTIC:
                     link(sid, node("place", pl))
 
+    # the editor's own folder (workspace.py): status per episode; an episode only in the edit is on the map too
+    ws = (project.get("workspace") or {}).get("episodes") or {}
+    codes = {code(n["label"]): n for n in nodes.values() if n["type"] == "episode"}
+    for c, e in ws.items():
+        (codes.get(c) or nodes[node("episode", c)])["sub"] = e["status"]
     roots = [n for n in nodes if n.startswith("episode:")]
     for e in project.get("plan") or []:
         people = [p["name"] for p in e.get("people") or []]
