@@ -9,6 +9,21 @@ Every session then gets, in `2 Edit/<session>/`:
 
 `1 Recordings/<session>/` holds links named by display name that point to the untouched originals, for any DAW.
 
+## Markers on the timeline
+
+Every rough cut also shows what avmapper heard, at the spot:
+
+- **Places** as regions: where the recording happens and where it changes (every 30 s, e.g. indoors in the flat, then out in the street), coloured warm indoors, green in nature, grey-blue in the street. A place that several mics heard counts once.
+- **Speakers** by name (plan, voice library, else "voice 2"): turns of 3 s or more, short pauses bridged; the same person heard on two mics is one turn.
+- **Heads-ups** (reverb, noise floor, outside noise, level swings, remote mic, double-ender, a take that ends mid-sentence) as red markers on the track they belong to.
+
+| Format | Places | Speakers | Heads-ups |
+|---|---|---|---|
+| Reaper `.rpp` | Coloured regions | Named items on a "Speakers" track | Red markers |
+| DAWproject | Coloured markers | Markers | Red markers |
+| FCPXML (Logic, Final Cut, Resolve) | Markers with duration | Markers with duration | Markers |
+| AAF, Pro Tools session | Not yet | Not yet | Not yet |
+
 | DAW / editor | Automatic today | Next step |
 |---|---|---|
 | Reaper | Native `.rpp`: opens with every track in place, parts and gaps, clock drift corrected by play rate | ReaScript for markers |
