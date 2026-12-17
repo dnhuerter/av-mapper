@@ -187,5 +187,27 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(mem["entries"], [])  # plan people need no derived entries
 
 
+    def test_folders_per_person_and_script_copies(self):
+        # an editor's layout: one folder per person, the same script copied for each with its own feedback
+        script = "Host A: Welcome back to the show.\n" + "The witness remembers the cold morning in the courtroom. " * 10
+        idx = build_index([("Skripte Person A/E01 Version Person A.txt", script),
+                           ("Skripte Person B/E01 for host.txt", script + "Host A: One more line here.\n"),
+                           ("Skripte Person C/Cutter copy.txt", script),
+                           ("Skripte Person C/E02 other.txt", "Host A: A different episode entirely.\n" + "Bees fly over meadows. " * 10),
+                           ("Skripte alt/E00.txt", "Host A: Old pilot about something else.\n" + "Rain falls on rooftops. " * 10),
+                           ("Team.txt", "Host: Person B\nRedaktion: Person A\n")])
+        self.assertEqual(idx["folders"]["Skripte Person B"], {"person": "Person B", "kind": "scripts"})
+        self.assertNotIn("Skripte alt", idx["folders"])  # "old" is no person
+        fam = idx["families"]
+        self.assertEqual(len(fam), 1)
+        self.assertEqual([c["owner"] for c in fam[0]["copies"]], ["Person A", "Person B", "Person C"])
+        mem = production_memory(idx, {}, {"/r/take.wav": {"script": "Cutter copy.txt", "people": []}})
+        e01 = [s for s in mem["scripts"] if s["versions"]]
+        self.assertEqual(len(e01), 1)  # three copies, one script
+        self.assertEqual(e01[0]["takes"], 1)  # a take of any copy counts
+        self.assertEqual({v["owner"]: v["role"] for v in e01[0]["versions"]},
+                         {"Person A": "producer", "Person B": "host", "Person C": None})
+        self.assertIn("Person C", mem["people"])  # known from the folder alone
+
 if __name__ == "__main__":
     unittest.main()
