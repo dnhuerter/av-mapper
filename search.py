@@ -99,6 +99,16 @@ def answer_text(question: str, hits: list[dict], paths: bool = True) -> str:
     return "\n".join(lines)
 
 
+def status(question: str, cache: Path = ARCHIVE_INDEX.parent) -> str:
+    """"Is S5E1 mastered?": the episode's state in the editor's own folder (workspace.py), if the question names one."""
+    index = cache / "project_index.json"
+    ws = json.loads(index.read_text(encoding="utf-8")).get("workspace") if index.exists() else None
+    if not ws:
+        return ""
+    import workspace
+    return workspace.answer(ws, question)
+
+
 def plain(msg) -> str:
     """The whole plain text of a mail, quoted update mail included."""
     part = next((p for p in msg.walk() if p.get_content_type() == "text/plain"), None)
@@ -176,7 +186,7 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
                 if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
                     continue
                 subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
-                text = learned(archive, q, plain(msg), cache) or answer_text(q, search(archive, q), paths=not project)
+                text = learned(archive, q, plain(msg), cache) or status(q, cache) + answer_text(q, search(archive, q), paths=not project)
                 c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
                              text + "\n" + FOOTER + "\n", to=receiver)
                 n += 1
@@ -194,4 +204,4 @@ if __name__ == "__main__":
         answer_mail(archive)
     else:
         q = " ".join(sys.argv[1:]) or input("What are you looking for? ")
-        print(answer_text(q, search(archive, q)))
+        print(status(q) + answer_text(q, search(archive, q)))
