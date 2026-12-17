@@ -414,7 +414,7 @@ def plan_question(session_reports: list[dict], plan: list[dict]) -> dict | None:
     if len(hits) > 1:
         return {"code": "plan_ambiguous", "options": [
             " ".join(x for x in (e["date"], e.get("time"), " & ".join(p["name"] for p in e.get("people") or [])) if x)
-            for e in hits]}
+            for e in hits], "people": [[p["name"] for p in e.get("people") or []] for e in hits]}
     if days and not hits and plan:
         return {"code": "plan_unknown_day", "day": ", ".join(sorted(days))}
     return None

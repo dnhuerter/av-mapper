@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 import daw
+import questions
 import search
 import sources
 import timeline
@@ -693,7 +694,8 @@ def timeline_png(archive: dict, new: list[str]) -> bytes | None:
         return None
 
 
-def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None) -> None:
+def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None,
+                          checks: list[dict] | None = None, missing: int = 0) -> None:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
@@ -718,14 +720,19 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
             kind = "studio_interview"
         new.append((kind, [n for n in people if n], reps[0].get("recorded_at")))
     figures = timeline.status(archive)
+    store = questions.load(CACHE_DIR)
+    counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
     url = "" if SHARED_FOLDER_ID else TIMELINE.as_uri()  # the timeline page lives on this Mac only
     body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
-    body = title + "\n\n" + body
+    # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
+    checklist = questions.checklist_text(checks or [], counts, archive, LANG)
+    body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
-    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture)))
+    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture),
+                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)))
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -1071,6 +1078,11 @@ def main() -> None:
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
 
+    # questions out of the heads-ups into the check list: the three that settle the most get asked
+    store = questions.load(CACHE_DIR)
+    checks = questions.pick(store, questions.collect(processed), archive)
+    questions.save(CACHE_DIR, store)
+
     # avmapper's own production plan, refreshed with this run's recordings; at most 3 new points for the mail, each once
     if project:
         project["memory"] = memory = production_memory(project, library, archive)
@@ -1087,7 +1099,7 @@ def main() -> None:
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
-        notify_new_recordings(processed, archive, project)
+        notify_new_recordings(processed, archive, project, checks, len(missed))
 
 
 if __name__ == "__main__":

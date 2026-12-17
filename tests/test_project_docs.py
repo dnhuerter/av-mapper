@@ -77,7 +77,8 @@ class ProjectDocsTest(unittest.TestCase):
         # the metadata date is an export date with nothing planned: the name still decides
         self.assertEqual(match_plan([{"file": "Aufnahme 2.2.26.wav", "recorded_at": "2026-05-01"}], plan)["date"], "2026-02-02")
         self.assertEqual(plan_question([{"file": "Interview Noa.wav"}], plan),
-                         {"code": "plan_ambiguous", "options": ["2026-02-02 Noa & Kim", "2026-02-09 Noa & Lio"]})
+                         {"code": "plan_ambiguous", "options": ["2026-02-02 Noa & Kim", "2026-02-09 Noa & Lio"],
+                          "people": [["Noa", "Kim"], ["Noa", "Lio"]]})
         self.assertEqual(plan_question([{"file": "Aufnahme 3.3.26.wav"}], plan), {"code": "plan_unknown_day", "day": "2026-03-03"})
         self.assertIn("which one is it?", mail_text({"file": "x.wav", "tips": [plan_question([{"file": "Interview Noa.wav"}], plan)]},
                                                      {"episode_dir": "X"}, "", lang="en"))
