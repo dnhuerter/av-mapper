@@ -78,7 +78,8 @@ When new material lands, the morning mail looks like the page: a picture of the 
 - **Uses voice and sound as clues, too:** every voice gets its median speaking pitch. When the plan says "Frau Kim" or "Herr Lio" (or Moderatorin, Mr, Ms), a lower or higher voice settles which of two interviews that day it was and which track is whose. This is a weak hint, used only where it is unambiguous and never shown as a label. Recordings without a voice or a usable name are placed by how they sound: birds and wind mean outdoors in nature, so an atmo goes to the plan entry "garden" or "park" when it is the only one; traffic means the street or the station. Several fits get the same question in the mail.
 - **Explains what nobody assigned yet, in plain words:** for a recording without script or plan entry the mail says what happens in it, e.g. *"Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street."* The place is classified every 30 seconds (PANNs), so a walk from the flat onto the street shows up as such.
 - **Keeps retakes with their episode:** a name with an addition such as Nachaufnahme, Neuaufnahme, Retake, Pickup, Feedback, Fix or Part 2 never starts a new episode folder. The take joins the existing folder of the same episode (same script name or episode code), is marked "retake" or "part" in its display name, and leaves the first take's feedback markers alone.
-- **Knows the device groups** from embedded device names first (BWF originator, encoder) and factory file names second. The file name patterns are factory defaults that still need checking against one real file per device; adjust them per group in `devices.local.json` without touching the code. Camera audio is kept as reference and backup for syncing, not as a main track.
+- **Knows the device groups** from embedded device names first (BWF originator, encoder) and factory file names second: Zoom (`ZOOM0002_Tr1`, `Scene001-001_Tr1`, PodTrak `MIC1.WAV`), Tascam (`DR0000_0001`), Sound Devices (`MIXPRE-001`), cameras (`C0001`, `MVI_0001`) and phones, taken from the makers' manuals ([docs/devices.md](docs/devices.md)). They still need one real file per device; adjust any group in `devices.local.json` without touching the code. Camera audio is kept as reference and backup for syncing, not as a main track.
+- **Uses the device type as a clue for the plan:** a field recorder means an appointment on location, a studio take the studio, a phone memo a memo or phone appointment, a remote recording a call. When the name fits several appointments, that settles which one.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
 - **Detects ambience and Foley** (no speech) and tags sounds with PANNs (AudioSet classes).
@@ -110,11 +111,12 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Messenger and remote apps from file names | 9 | 9 pass |
 | Multitrack bleed | 1 | 1 pass |
 | Naming convention and retake additions | 4 | 4 pass |
-| Device groups | 7 | 7 pass |
+| Device groups, incl. factory names from the manuals | 12 | 12 pass |
 | Confidence stages A–D | 4 | 4 pass |
 | Plan and script from the file name, ambiguity asked in the mail | 4 | 4 pass |
 | Voice register and place from sounds | 2 | 2 pass |
-| **Total** | **56** | **49 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
+| Device type and plan | 3 | 3 pass |
+| **Total** | **64** | **57 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 

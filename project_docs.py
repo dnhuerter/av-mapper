@@ -285,6 +285,21 @@ SOUND_PLACES = [(r"bird|chirp|wind|stream|rain|water|insect|cricket|rustl", "out
                 (r"traffic|vehicle|car|bus|siren|train|crowd", "outdoors_urban")]
 
 
+# What a device type says about the appointment: field recorders go on location, phones mean a memo or a call
+SETTING_WORDS = {"studio": r"studio|kabine|booth", "voice_memo": r"memo|sprachnachricht|handy|telefon|phone",
+                 "messenger": r"memo|sprachnachricht|whatsapp|signal|telegram|handy|phone", "remote": r"remote|online|call|video"}
+
+
+def setting_fits(entry: dict, session_reports: list[dict]) -> bool:
+    """Does the device type fit the plan entry? A field recorder fits any place but a studio, memo or call; a studio take,
+    a phone memo or a call fits an entry whose place, kind or device says so."""
+    kinds = {r.get("source_type") for r in session_reports}
+    text = " ".join(str(entry.get(k) or "") for k in ("location", "kind", "device")).lower()
+    if "field_recorder" in kinds:
+        return not re.search("|".join(SETTING_WORDS.values()), text)
+    return any(re.search(SETTING_WORDS[k], text) for k in kinds if k in SETTING_WORDS)
+
+
 def heard_place(session_reports: list[dict]) -> str | None:
     """Place the session sounds like: PANNs environment class first, else typical sounds (birds = outdoors)."""
     for r in session_reports:
@@ -308,9 +323,12 @@ def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list
             and (days or any(_named(p["name"], words) for p in e.get("people") or []))]
     if not hits and not days:  # nothing in the name, e.g. an atmo: the place it sounds like ("birds" = park/garden)
         hits = [dict(e, matched_by="place") for e in plan if _place_fits(e, heard_place(session_reports))]
-    if len(hits) > 1:  # still several: keep the entries whose people fit the voice registers heard
+    if len(hits) > 1:  # still several: keep the entries whose people fit the voices heard, then the device type
         heard = [g for r in session_reports if (g := register(r))]
         fit = [e for e in hits if heard and all(g in [p.get("register") for p in e.get("people") or []] for g in heard)]
+        hits = fit if len(fit) == 1 else hits
+    if len(hits) > 1:
+        fit = [e for e in hits if setting_fits(e, session_reports)]
         hits = fit if len(fit) == 1 else hits
     return hits, days
 
@@ -353,13 +371,14 @@ def match_plan(session_reports: list[dict], plan: list[dict], documents: list[di
     when = next((r.get("recorded_at") for r in session_reports if r.get("recorded_at")), None)
     if not when:
         return match_by_name(session_reports, plan, documents)
-    device = next((r.get("device") for r in session_reports if r.get("device")), "") or ""
+    device = " ".join(x for r in session_reports for x in (r.get("device"), r.get("device_group")) if x)
     same_day = [e for e in plan if e["date"] == when[:10]]
     fits = [e for e in same_day if not e.get("device") or e["device"].lower() in device.lower()
             or device.lower() in e["device"].lower()] or same_day
-    if fits:  # several appointments that day: closest planned start, then the place it sounds like
+    if fits:  # several appointments that day: closest planned start, then the place it sounds like, then the device type
         place = heard_place(session_reports)
-        return dict(min(fits, key=lambda e: (_gap(e, when), not _place_fits(e, place))), matched_by="recorded_at")
+        return dict(min(fits, key=lambda e: (_gap(e, when), not _place_fits(e, place), not setting_fits(e, session_reports))),
+                    matched_by="recorded_at")
     return match_by_name(session_reports, plan, documents)  # e.g. the file date is an export date
 
 

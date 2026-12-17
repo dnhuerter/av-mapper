@@ -24,6 +24,11 @@
 | Device groups | DJI Mic 2 → lavalier | pass |
 | Device groups | iPhone 15 → smartphone | pass |
 | Device groups | C0001.WAV → camera | pass |
+| Device groups | Scene001-001_Tr1.wav → zoom | pass |
+| Device groups | MIC1.WAV → zoom | pass |
+| Device groups | DR0000_0001.wav → tascam | pass |
+| Device groups | MIXPRE-001.WAV → field_recorder | pass |
+| Device groups | MVI_0001.MP4 → camera | pass |
 | Confidence | name only → stage C | pass |
 | Confidence | name + plan → stage B | pass |
 | Confidence | name + content + plan → stage A | pass |
@@ -51,6 +56,9 @@
 | Plan from file name | Interview Noa.wav (host of both) → asked in the mail, no guess | pass |
 | Voice and place | two interviews that day, lower voice → the one with Herr Lio | pass |
 | Voice and place | atmo with birds, no name → plan entry in the garden | pass |
+| Device type and plan | Interview 2.2.26.wav from a field_recorder → Garten | pass |
+| Device type and plan | Interview 2.2.26.wav from a studio → Studio A | pass |
+| Device type and plan | Interview 2.2.26.wav from a voice_memo → Handy | pass |
 | Audio | skipped (ffmpeg, speech synthesizer or .venv-analysis missing) | skip |
 
-**49 / 49 passed**
+**57 / 57 passed**
