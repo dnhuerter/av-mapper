@@ -16,7 +16,7 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 - **Builds the rough cut in your DAW.** avmapper spots the DAW you work in (Logic, Reaper, Pro Tools, Cubase, Studio One, Bitwig and more) and opens the session with every track in sync and named, stopped recorders pieced back together, heads-ups as markers, plus an AAF to share. The edit starts where the listening used to.
 - **Links the whole project in one map.** Episodes, script copies, recordings, people, places and the plan on one page, each connected to what it belongs to, and a short list of what is still loose: the memo no episode claims, the script with no take, the guest who was planned but never heard. That is how you know nothing fell through.
 - **Tells you the story in one short mail.** Only when something new arrived: *"Person A recorded a new studio interview with Person B on Saturday."* What is missing, cut off or poor, and at most three questions.
-- **Knows where each episode stands.** It reads your own edit folder too, only as context: which episode has a session, which is mastered, what is music or SFX. None of it is mistaken for new recordings.
+- **Knows where each episode stands.** It finds your own show folder by itself and reads it only as context: which episode or chapter has a session, which is mastered, what is music or SFX, with or without episode codes. None of it is mistaken for new recordings.
 - **Finds anything later: Recall.** Reply to any mail with *"the voice memo of Person A in the car"* and get the hits back, including *"on drive B2, not connected right now."* Or ask *"is S5E1 mastered?"*
 
 Sound comes first: video files are read for their sound only. Every capability in detail: [docs/features.md](docs/features.md).
