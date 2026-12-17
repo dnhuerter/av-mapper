@@ -26,7 +26,7 @@ import questions
 import search
 import sources
 import timeline
-import workspace
+import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
@@ -942,7 +942,7 @@ def main() -> None:
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir() and not (SHARED_FOLDER_ID or LOCAL_ONLY):
-        project["workspace"] = workspace.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name})
+        project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name})
         (CACHE_DIR / "project_index.json").parent.mkdir(parents=True, exist_ok=True)
         (CACHE_DIR / "project_index.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
     plan = project.get("plan") or []
