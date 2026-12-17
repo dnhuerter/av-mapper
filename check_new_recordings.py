@@ -187,7 +187,10 @@ def list_files(service, folder_id: str) -> list[dict]:
 
 def walk(service, folder_id: str) -> list[dict]:
     """All files in the folder tree, each with its folder path ("Scripts/Episode 3/")."""
-    files, folders = [], [(folder_id, "")] if folder_id else []
+    roots = [r for r in folder_id.split(",") if r]  # several folders one person shared form one project
+    files, folders = [], [(r, "") for r in roots]
+    if len(roots) > 1:  # keep each folder's name, it is context ("Skripte Person A")
+        folders = [(r, service.files().get(fileId=r, fields="name").execute().get("name", "") + "/") for r in roots]
     while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
         folder_id, path = folders.pop()
         for f in list_files(service, folder_id):
