@@ -299,8 +299,12 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
     cells = "".join(f'<td style="padding:16px 24px 0 0;vertical-align:top"><div style="font:400 30px/1.1 Georgia,serif;'
                     f'color:#141413">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
                     for n, lab in zip(nums, t["figures"]))
-    pic = (f'<a href="{e(timeline_url)}"><img src="cid:timeline" width="600" alt="" style="display:block;width:100%;'
-           'max-width:600px;border-radius:6px;margin:8px 0 28px;border:0"></a>') if picture else ""  # click opens the big timeline
+    pic = (f'<img src="cid:timeline" width="600" alt="" style="display:block;width:100%;'
+           'max-width:600px;border-radius:6px;margin:8px 0 28px;border:0">') if picture else ""
+    if pic and timeline_url:  # click opens the big timeline (only on this Mac, so not for shared projects)
+        pic = f'<a href="{e(timeline_url)}">{pic}</a>'
+    link = (f'<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="color:#141413">{e(t["open_timeline"])}</a></p>'
+            if timeline_url else "")
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;
@@ -309,7 +313,7 @@ font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#
 <h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em">{e(title)}</h1>
 {pic}{paras}
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3dfd4;margin-top:28px"><tr>{cells}</tr></table>
-<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="color:#141413">{e(t["open_timeline"])}</a></p>
+{link}
 </td></tr></table></td></tr></table></body></html>"""
 
 
@@ -367,8 +371,9 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         lines += [t["tip"] + "; ".join(_fmt(t["tips"][x["code"]], x) for x in rep["tips"]) + ".", ""]
     if link:
         lines.append(f"Link: {link}")
-    lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else
-                 t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
+    if ws:  # empty for shared projects: no paths on this Mac in a customer's mail
+        lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else
+                     t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
 
 
@@ -442,5 +447,6 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     if heads:
         lines += [t["tip"] + "; ".join(heads) + ".", ""]
     lines += [f"Link: {link}" for link in links if link]
-    lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
+    if ws:  # empty for shared projects: no paths on this Mac in a customer's mail
+        lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
