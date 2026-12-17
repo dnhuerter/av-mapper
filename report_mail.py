@@ -214,7 +214,7 @@ TEXT = {
 
 
 def _fmt(template: str, item: dict) -> str:
-    return template.format(**{k: ", ".join(v) if isinstance(v, list) else v for k, v in item.items() if k != "code"})
+    return template.format(**{k: ", ".join(map(str, v)) if isinstance(v, list) else v for k, v in item.items() if k != "code"})
 
 
 def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str:
@@ -300,10 +300,11 @@ def status_text(archive_status: dict, project: dict, today: date, lang: str = LA
     return out
 
 
-def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG) -> str:
+def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG, extra: str = "") -> str:
     """The update mail in the look of the timeline page: warm paper, serif headline, the picture, calm text, three figures.
     Inline styles and tables only, so mail clients keep the layout."""
     t, e = TEXT[lang], html.escape
+    # extra: ready HTML under the picture, before the sessions (the check list, questions.checklist_html)
     paras = "".join('<hr style="border:0;border-top:1px solid #e3dfd4;margin:28px 0">' if p.startswith("――") else
                     f'<p style="margin:0 0 16px">{e(p).replace(chr(10), "<br>")}</p>'
                     for p in body.strip().split("\n\n") if p.strip())
@@ -323,7 +324,7 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
 font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
 <div style="font:13px Menlo,'SF Mono',monospace;color:#6b675e;margin-bottom:14px">{e(t["kicker"].format(when=datetime.now().strftime("%d.%m.%Y, %H:%M")))}</div>
 <h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em">{e(title)}</h1>
-{pic}{paras}
+{pic}{extra}{paras}
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3dfd4;margin-top:28px"><tr>{cells}</tr></table>
 {link}
 </td></tr></table></td></tr></table></body></html>"""
