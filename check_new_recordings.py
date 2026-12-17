@@ -9,6 +9,8 @@ import shutil
 import smtplib
 import socket
 import sys
+import urllib.error
+import urllib.request
 import subprocess
 from datetime import date, datetime
 from email.message import EmailMessage
@@ -645,7 +647,7 @@ def subject_line(subject: str) -> str:
 
 
 def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
-               to: str | None = None, attachment: Path | None = None) -> bool:
+               to: str | None = None) -> bool:
     to = to or EMAIL_RECEIVER
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and to):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
@@ -661,8 +663,6 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
         msg.add_alternative(html_body, subtype="html")
         if picture:
             msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
-    if attachment and attachment.exists():
-        msg.add_attachment(attachment.read_bytes(), maintype="text", subtype="html", filename=attachment.name)
     try:
         with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
             smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
@@ -718,14 +718,21 @@ def timeline_kind(rep: dict) -> str:
 
 def timeline_link() -> str:
     """Gmail drops file:// links, so the page is served on this Mac: http://localhost stays clickable in the mail.
-    Starts a tiny server on first use; it lives until the Mac restarts, the next mail starts it again."""
-    try:
-        socket.create_connection(("127.0.0.1", TIMELINE_PORT), timeout=.5).close()
-    except OSError:  # bound to 127.0.0.1 only: nobody else on the network sees the page
-        subprocess.Popen([sys.executable, "-m", "http.server", str(TIMELINE_PORT), "--bind", "127.0.0.1",
-                          "--directory", str(TIMELINE.parent)], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return f"http://localhost:{TIMELINE_PORT}/{TIMELINE.name}"
+    Starts a tiny server on first use; it lives until the Mac restarts, the next mail starts it again.
+    A port another app already uses is skipped: only a server that really returns the page counts."""
+    for port in range(TIMELINE_PORT, TIMELINE_PORT + 10):
+        url = f"http://localhost:{port}/{TIMELINE.name}"
+        try:
+            if urllib.request.urlopen(url.replace("localhost", "127.0.0.1"), timeout=1).read(15).startswith(b"<!DOCTYPE"):
+                return url
+        except urllib.error.HTTPError:
+            continue  # someone else's server on this port
+        except OSError:  # port free: start ours, bound to 127.0.0.1 only, nobody else on the network sees the page
+            subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
+                              "--directory", str(TIMELINE.parent)], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return url
+    return ""
 
 
 def timeline_png(archive: dict, new: list[str]) -> bytes | None:
@@ -769,8 +776,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     figures = timeline.status(archive)
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
-    page = None if SHARED_FOLDER_ID else TIMELINE  # the timeline page lives on this Mac only, so never for customers
-    url = timeline_link() if page else ""
+    url = "" if SHARED_FOLDER_ID else timeline_link()  # the timeline page lives on this Mac only, so never for customers
     body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
@@ -780,8 +786,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
     send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture),
-                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)),
-               attachment=page)
+                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)))
 
 
 def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
