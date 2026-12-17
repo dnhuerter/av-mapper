@@ -101,13 +101,12 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
                       [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
             amb = s["tracks"][i].get("kind") == "ambience"
             ec = ("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b"
-            # felt-tip look: a wobbly stroke over a wider, faint bleed of the same ink, drawn by hand rather than plotted
-            strokes = [(7, .2, (3, 70, 3)), (3.8, .95, (1.8, 40, 2))] if s["new"] else [(2.6, .5, (.5, 80, 2))]
-            for lw, alpha, sketch in strokes:
-                patch = PathPatch(p, fill=False, lw=lw, capstyle="round", joinstyle="round", ec=ec, alpha=alpha,
-                                  zorder=3 if s["new"] else 1)
-                patch.set_sketch_params(*sketch)
-                ax.add_patch(patch)
+            ax.add_patch(PathPatch(p, fill=False, lw=3.8 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
+                                   ec=ec, alpha=.88 if s["new"] else .5))
+            if s["new"]:  # felt-tip: same straight course, a darker streak where the ink lies thicker, an ink dot at the end
+                streak = MPath(p.vertices + [0, .05], p.codes)
+                ax.add_patch(PathPatch(streak, fill=False, lw=1.3, capstyle="round", zorder=3, ec="#b8382a", alpha=.35))
+                ax.plot([x1], [y + o], "o", ms=5.2, color=ec, alpha=.95, mew=0, zorder=3)
         if s["new"]:
             ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
