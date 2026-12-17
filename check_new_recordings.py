@@ -16,11 +16,12 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 import search
+import sources
 import timeline
 from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
                        parse_name, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
-from report_mail import LANG, TEXT, display_name, mail_html, missed_text, session_text, status_text, story, subject
+from report_mail import LANG, TEXT, display_name, drives_text, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -66,6 +67,10 @@ SCRIPTS_FOLDER_ID = _env_first("AVMAPPER_SCRIPTS_FOLDER_ID", "PODCAST_HELPER_SCR
 RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELPER_RECORDINGS_FOLDER_ID")
 # Local mirror of the recordings folder (e.g. Google Drive for desktop): read originals there instead of downloading
 RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
+# More sources as local folders, separated by ";": Dropbox/OneDrive sync folders, folders on external drives,
+# or /Volumes for every external drive that is plugged in
+SOURCES = [s.strip() for s in _env_first("AVMAPPER_SOURCES").split(";") if s.strip()]
+DRIVES_FILE = BASE_DIR / ".cache" / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = BASE_DIR / ".cache" / "archive_index.json"  # display name -> original, local only
 TIMELINE = BASE_DIR / ".cache" / "timeline.html"  # open in a browser: all sessions, searchable
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
@@ -815,6 +820,8 @@ def main() -> None:
             if ALLOWED_UPLOADER_EMAIL and owner_email and owner_email != ALLOWED_UPLOADER_EMAIL.lower():
                 continue
             audio_items.append(f)
+    local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS)
+    audio_items += local_items
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     plan = project.get("plan") or []
@@ -828,6 +835,12 @@ def main() -> None:
         state["missed_alerted"] = sorted(alerted | {f"{e['date']} {e.get('time')}" for e in missed})
         save_seen_state(state)
 
+    drives = json.loads(DRIVES_FILE.read_text(encoding="utf-8")) if DRIVES_FILE.exists() else {}
+    away = sources.update_memory(drives, mounted, archive)
+    if not away or send_email(*drives_text(away)):  # unsent: stays unreported, retried next run
+        DRIVES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        DRIVES_FILE.write_text(json.dumps(drives, ensure_ascii=False, indent=2), encoding="utf-8")
+
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
         print("No new audio recordings found.")
@@ -838,7 +851,7 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         mirrored = Path(RECORDINGS_DIR) / name if RECORDINGS_DIR else None
-        local_audio = mirrored if mirrored and mirrored.is_file() else download_file(service, file_id, DOWNLOAD_DIR / name)
+        local_audio = item.get("path") or (mirrored if mirrored and mirrored.is_file() else None) or download_file(service, file_id, DOWNLOAD_DIR / name)
         segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
         matched_script = report.pop("_script")
@@ -948,6 +961,9 @@ def main() -> None:
                                   "kind": timeline_kind(rep), "outdoors": ((rep.get("room") or {}).get("place") or "").startswith("outdoors"),
                                   "score": (rep.get("quality") or {}).get("score"), "script": rep.get("script"),
                                   "transcript": p["transcript"],
+                                  # external drive: the index still knows it while the drive is unplugged
+                                  "drive": (p["file"].get("drive") or {}).get("name"),
+                                  "drive_id": (p["file"].get("drive") or {}).get("id"),
                                   # for Recall (search.py): source, sounds, places and known voices
                                   "source": rep.get("source_type"), "source_app": rep.get("source_app"),
                                   "sounds": [lb for lb, _ in rep.get("sounds") or []],
