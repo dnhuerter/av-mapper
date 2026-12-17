@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+from datetime import date, timedelta
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
@@ -174,15 +175,17 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
         m.select("INBOX")
         for receiver in receivers:
             # only the receivers' own mails: nobody else can query the archive (From is not signed, Gmail spam checks apply)
-            # replies only (In-Reply-To): update mails sent to the same address stay untouched and unread
-            _, ids = m.search(None, "UNSEEN", "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
+            # replies only (In-Reply-To): update mails sent to the same address stay untouched
+            # UNANSWERED, not UNSEEN: with sender = receiver Gmail marks the reply read at once; SINCE yesterday keeps old replies out
+            since = (date.today() - timedelta(days=1)).strftime("%d-%b-%Y")
+            _, ids = m.search(None, "UNANSWERED", "SINCE", since, "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
             for i in ids[0].split():
                 _, data = m.fetch(i, "(BODY.PEEK[])")
                 msg = email.message_from_bytes(data[0][1])
                 if not mine(msg, receiver, project, c.PROJECT_NAME):  # another project's reply: stays unread for its own pass
                     continue
                 q = question_of(msg)
-                m.store(i, "+FLAGS", "\\Seen")
+                m.store(i, "+FLAGS", "(\\Seen \\Answered)")
                 if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
                     continue
                 subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
