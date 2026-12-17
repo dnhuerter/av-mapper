@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import io
 import json
 import os
@@ -24,7 +25,7 @@ from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describ
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
                           production_memory, read_text, setup_check)
-from report_mail import LANG, TEXT, display_name, marks, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
+from report_mail import LANG, TEXT, feedback_digest, feedback_mail, plain_html, display_name, marks, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -132,6 +133,7 @@ SMTP_PORT = int(_env_first("AVMAPPER_SMTP_PORT", "PODCAST_HELPER_SMTP_PORT", def
 EMAIL_SENDER = _env_first("AVMAPPER_EMAIL_SENDER", "PODCAST_HELPER_EMAIL_SENDER")
 EMAIL_PASSWORD = _env_first("AVMAPPER_EMAIL_PASSWORD", "PODCAST_HELPER_EMAIL_PASSWORD")
 EMAIL_RECEIVER = _env_first("AVMAPPER_EMAIL_RECEIVER", "PODCAST_HELPER_EMAIL_RECEIVER", default=EMAIL_SENDER)
+RECEIVER_NAME = _env_first("AVMAPPER_RECEIVER_NAME")  # the receiver's first name: notes "for <someone else>" stay out of the mail
 
 WHISPER_VENV_PYTHON = Path(
     _env_first(
@@ -628,7 +630,7 @@ def notify_macos(title: str, message: str) -> None:
 
 
 def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
-               to: str | None = None) -> bool:
+               to: str | None = None, attachment: Path | None = None) -> bool:
     to = to or EMAIL_RECEIVER
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and to):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
@@ -639,10 +641,13 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
     msg["From"] = EMAIL_SENDER
     msg["To"] = to
     msg.set_content(body)
+    html_body = html_body or plain_html(body)  # no mail as a bare text dump
     if html_body:  # same text in the look of the timeline page, with the picture inline
         msg.add_alternative(html_body, subtype="html")
         if picture:
             msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
+    if attachment and attachment.exists():
+        msg.add_attachment(attachment.read_bytes(), maintype="text", subtype="html", filename=attachment.name)
     try:
         with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
             smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
@@ -737,8 +742,8 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     figures = timeline.status(archive)
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
-    url = "" if SHARED_FOLDER_ID else TIMELINE.as_uri()  # the timeline page lives on this Mac only
-    body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
+    page = None if SHARED_FOLDER_ID else TIMELINE  # the timeline page lives on this Mac only, so never for customers
+    body += f"\n{status_text(figures, project or {}, date.today())}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
     # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
@@ -746,24 +751,17 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
-    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture),
-                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)))
+    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, bool(page), bool(picture),
+                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)),
+               attachment=page)
 
 
-def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
-    if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
+def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
+    items = feedback_digest(entries, RECEIVER_NAME)
+    if not items:  # only resolved points or notes for someone else: no mail
         return
-    body_lines = [
-        f"Episode: {episode_name}",
-        *([] if SHARED_FOLDER_ID else [f"Marker file: {feedback_file}"]),  # customers never see paths on this Mac
-        f"New entries: {len(newly_formatted)}",
-        "",
-    ]
-    for item in newly_formatted:
-        body_lines.append(item["text"])
-        body_lines.append("")
-
-    send_email(f"[avmapper] Feedback markers for {episode_name}", "\n".join(body_lines))
+    subj, text, html_body = feedback_mail(episode_name, items)
+    send_email(subj, text, html_body=html_body)
 
 
 def sync_episode_feedback(
@@ -807,9 +805,16 @@ def sync_episode_feedback(
                     pass
 
     newly_formatted: list[dict] = []
+    entries: list[dict] = []
+    seen: set[tuple] = set()
     for c in new_raw:
-        quote = ((c.get("quotedFileContent") or {}).get("value") or "").strip()
-        content = (c.get("content") or "").strip()
+        known_ids.add(c["id"])
+        # Drive returns the quoted passage HTML-escaped (&#252;)
+        quote = html.unescape(((c.get("quotedFileContent") or {}).get("value") or "").strip())
+        content = html.unescape((c.get("content") or "").strip())
+        if (quote, content, bool(c.get("resolved"))) in seen:  # the same comment in another person's script copy
+            continue
+        seen.add((quote, content, bool(c.get("resolved"))))
         window, sort_sec, anchor_source = estimate_time_window(
             quote,
             segments,
@@ -829,7 +834,7 @@ def sync_episode_feedback(
             "for": c.get("_for"),
         }
         newly_formatted.append({"text": format_feedback_block(entry), "sort_sec": sort_sec})
-        known_ids.add(c["id"])
+        entries.append(entry)
         if not is_initial_run:
             new_count += 1
 
@@ -843,7 +848,7 @@ def sync_episode_feedback(
     write_sorted_feedback_file(feedback_file, combined)
 
     if not is_initial_run and new_count > 0:
-        notify_feedback_email(ep_dir.name, feedback_file, newly_formatted, is_initial=False)
+        notify_feedback_email(ep_dir.name, entries)
         notify_macos("avmapper", f"{new_count} new feedback markers for {ep_dir.name}")
 
     return {

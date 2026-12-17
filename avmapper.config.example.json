@@ -11,6 +11,7 @@
   "AVMAPPER_LOGIC_TEMPLATE": "",
   "AVMAPPER_EMAIL_SENDER": "sender@example.com",
   "AVMAPPER_EMAIL_RECEIVER": "receiver@example.com",
+  "AVMAPPER_RECEIVER_NAME": "Your first name",
   "AVMAPPER_KEY_FILE": "",
   "AVMAPPER_MAIL_LANG": "en",
   "AVMAPPER_TEST_RECEIVER": "",
