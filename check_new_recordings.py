@@ -21,7 +21,7 @@ import timeline
 from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
                        parse_name, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
-from report_mail import LANG, TEXT, display_name, drives_text, mail_html, missed_text, session_text, status_text, story, subject
+from report_mail import LANG, TEXT, display_name, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -671,10 +671,21 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     if not archive:
         send_email(subject(shown), body + f"\n{search.FOOTER}\n")
         return
+    new = []
+    for group in by_session.values():  # who recorded what with whom: plan names, else known voices, in track order
+        reps = [p["report"] for p in group]
+        names = (group[0].get("plan") or {}).get("names") or {}
+        people = list(dict.fromkeys([(names.get(r["file"]) or {}).get("name") for r in reps]
+                                    + [v.get("name") for r in reps for v in r.get("speakers") or []]))
+        kind = next((timeline_kind(r) for r in reps if timeline_kind(r) != "ambience"), "ambience")
+        if kind == "interview" and any(r.get("source_type") == "studio" for r in reps):
+            kind = "studio_interview"
+        new.append((kind, [n for n in people if n], reps[0].get("recorded_at")))
     figures = timeline.status(archive)
     body += f"\n{status_text(figures, project or {}, date.today())}\n{TIMELINE.as_uri()}\n\n{search.FOOTER}\n"
     picture = timeline_png(archive, [str(p["original"]) for p in processed])
-    title = subject(shown).replace("[avmapper] ", "")
+    title = headline(figures["sessions"], new)
+    body = title + "\n\n" + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
     html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
     send_email(subject(shown), body, picture, mail_html(title, html_text, figures, TIMELINE.as_uri(), bool(picture)))

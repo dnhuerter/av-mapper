@@ -73,6 +73,14 @@ class TimelineTest(unittest.TestCase):
         self.assertFalse(ss["s2"]["unassigned"])  # one assigned track places the session
         self.assertEqual(ss["/rec/a.m4a"]["tracks"][0]["story"], "One person talks, outside in the street.")
 
+    def test_headline_tells_the_story(self):
+        from report_mail import headline
+        self.assertEqual(headline(7, [("studio_interview", ["Person A", "Person B"], "2026-11-07T10:00:00")], lang="en"),
+                         "The archive holds 7 sessions. Person A recorded a new studio interview with Person B on Saturday.")
+        self.assertEqual(headline(3, [("memo", [], None)], lang="en"), "The archive holds 3 sessions. A new voice memo arrived.")
+        self.assertEqual(headline(7, [("interview", ["Person A", "Person B"], "2026-11-07")], lang="de"),
+                         "Das Archiv umfasst 7 Sessions. Person A hat am Samstag ein neues Interview mit Person B aufgenommen.")
+
 
 if __name__ == "__main__":
     unittest.main()

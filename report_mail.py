@@ -64,6 +64,12 @@ TEXT = {
         "drives_subject": "[avmapper] External drive not connected",
         "drive_away": "Heads-up: the drive “{name}” has not been connected since {day}. It holds {n} recording(s) from the "
                       "archive; they stay in the index and searchable, plug the drive in to open them.",
+        "head_archive": "The archive holds {n} sessions.", "head_who": "{a} recorded {what}{with_}{day}.",
+        "head_none": "{what} arrived{day}.", "head_with": " with {b}", "head_day": " on {day}", "head_and": " and ",
+        "head_more": "And {n} more sessions.",
+        "head_kind": {"interview": "a new interview", "studio_interview": "a new studio interview", "studio": "a new studio recording",
+                      "field": "a new field recording", "memo": "a new voice memo", "ambience": "a new ambience recording",
+                      "other": "a new recording"},
         "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
         "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
@@ -144,6 +150,12 @@ TEXT = {
         "drives_subject": "[avmapper] Externe Platte nicht angeschlossen",
         "drive_away": "Heads-up: Die Platte „{name}“ war seit {day} nicht mehr angeschlossen. Darauf liegen {n} Aufnahme(n) "
                       "aus dem Archiv; sie bleiben im Index und auffindbar, zum Öffnen die Platte anschließen.",
+        "head_archive": "Das Archiv umfasst {n} Sessions.", "head_who": "{a} hat{day} {what}{with_} aufgenommen.",
+        "head_none": "Neu{day}: {what}.", "head_with": " mit {b}", "head_day": " am {day}", "head_and": " und ",
+        "head_more": "Dazu {n} weitere Sessions.",
+        "head_kind": {"interview": "ein neues Interview", "studio_interview": "ein neues Studio-Interview",
+                      "studio": "eine neue Studioaufnahme", "field": "eine neue Feldaufnahme", "memo": "ein neues Sprachmemo",
+                      "ambience": "eine neue Atmo", "other": "eine neue Aufnahme"},
         "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
         "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
@@ -206,6 +218,25 @@ def story(rep: dict, t: dict) -> str | None:
         line += (t["story_first"].format(a=w[0]) + "".join(t["story_then"].format(b=b) for b in w[1:])) if len(w) > 1 \
             else t["story_alone"].format(a=w[0])
     return (line.lstrip(", ")[:1].upper() + line.lstrip(", ")[1:] + ".") if line else None
+
+
+def headline(sessions: int, new: list[tuple[str, list[str], str | None]], lang: str = LANG) -> str:
+    """Top of the update mail as a story: "The archive holds 7 sessions. Person A recorded a new studio interview
+    with Person B on Saturday." new = [(kind, people in track order, recorded_at)], kind as on the timeline
+    (plus "studio_interview"). The first person is the one who recorded, the others are with them."""
+    t, out = TEXT[lang], [TEXT[lang]["head_archive"].format(n=sessions)]
+    for kind, people, when in new[:3]:
+        what = t["head_kind"].get(kind, t["head_kind"]["other"])
+        day = t["head_day"].format(day=t["weekdays"][date.fromisoformat(when[:10]).weekday()]) if when else ""
+        if people:
+            with_ = t["head_with"].format(b=t["head_and"].join(people[1:])) if people[1:] else ""
+            out.append(t["head_who"].format(a=people[0], what=what, with_=with_, day=day))
+        else:
+            line = t["head_none"].format(what=what, day=day)
+            out.append(line[0].upper() + line[1:])
+    if len(new) > 3:
+        out.append(t["head_more"].format(n=len(new) - 3))
+    return " ".join(out)
 
 
 def subject(files: list[str], lang: str = LANG) -> str:
