@@ -19,6 +19,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 import daw
+import projectmap
 import questions
 import search
 import sources
@@ -1155,6 +1156,8 @@ def main() -> None:
             processed[0].setdefault("plan", {}).setdefault("missing", []).extend(points)
             state["memory_told"] = sorted(told | {p["key"] for p in points})
             save_seen_state(state)
+    # one map that links episodes, recordings, scripts, people and places, and shows what is still loose
+    (CACHE_DIR / "map.html").write_text(projectmap.html(archive, project), encoding="utf-8")
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
