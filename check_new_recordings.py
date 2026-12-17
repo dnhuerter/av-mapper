@@ -15,11 +15,12 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+import daw
 import questions
 import search
 import sources
 import timeline
-from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
+from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
 from report_mail import LANG, TEXT, display_name, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
@@ -95,6 +96,10 @@ DOWNLOAD_DIR = Path(
 SCHNITT_DIR = Path(
     _env_first("AVMAPPER_SCHNITT_DIR", "PODCAST_HELPER_SCHNITT_DIR", default=str(Path.home() / "Schnitt"))
 )
+# The project folder gets a fixed structure: links by display name in "1 Recordings", the DAW session in "2 Edit"
+RECORDINGS_LINKS_DIR, EDIT_DIR = SCHNITT_DIR / "1 Recordings", SCHNITT_DIR / "2 Edit"
+DAW = _env_first("AVMAPPER_DAW")  # logic, reaper, protools, ableton ...; empty: detected from the Mac
+SHARE_AAF = _env_first("AVMAPPER_SHARE_AAF", default="1") != "0"  # AAF with embedded audio for collaborators
 LOGIC_TEMPLATE_PATH = Path(
     _env_first(
         "AVMAPPER_LOGIC_TEMPLATE",
@@ -113,6 +118,8 @@ if SHARED_FOLDER_ID:
 
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".aiff", ".flac"}
+# Video: only the sound is analysed (ffmpeg reads the audio stream), the original stays where it is
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"}
 SCRIPT_EXTENSIONS = {".txt", ".md", ".rtf", ".docx", ".pdf", ".gdoc"}
 
 SMTP_SERVER = _env_first("AVMAPPER_SMTP_SERVER", "PODCAST_HELPER_SMTP_SERVER", default="smtp.gmail.com")
@@ -243,9 +250,14 @@ def copy_template_with_retry(src: Path, dst: Path, attempts: int = 3) -> tuple[b
     return False, last_err
 
 
-def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_path: Path | None = None) -> dict:
+def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_path: Path | None = None,
+                                   with_template: bool = True) -> dict:
     if not SCHNITT_DIR.exists():
         return {"error": f"Editing folder not found: {SCHNITT_DIR}"}
+    if not with_template:  # another DAW: its session is written once the tracks have display names
+        Path(episode_dir).mkdir(parents=True, exist_ok=True)
+        return {"episode_dir": str(episode_dir), "logic_path": None,
+                "script_in_episode": _copy_script(Path(episode_dir), script_path)}
     template_path = LOGIC_TEMPLATE_PATH
     if not template_path.exists():
         # Fallback: template in the editing folder, e.g. "01 My Template.logicx"
@@ -288,23 +300,26 @@ def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_p
     shutil.move(str(resolved_logic_path), str(final_logic_path))
     shutil.rmtree(staged_dir, ignore_errors=True)
 
-    script_in_episode: Path | None = None
-    if script_path and Path(script_path).exists():
-        src_script = Path(script_path)
-        script_in_episode = ep_dir / src_script.name
-        if src_script.resolve() != script_in_episode.resolve():
-            shutil.copy2(src_script, script_in_episode)
-
     return {
         "episode_dir": str(ep_dir),
         "logic_path": str(final_logic_path),
-        "script_in_episode": str(script_in_episode) if script_in_episode else None,
+        "script_in_episode": _copy_script(ep_dir, script_path),
     }
+
+
+def _copy_script(ep_dir: Path, script_path: Path | None) -> str | None:
+    if not (script_path and Path(script_path).exists()):
+        return None
+    src_script = Path(script_path)
+    script_in_episode = ep_dir / src_script.name
+    if src_script.resolve() != script_in_episode.resolve():
+        shutil.copy2(src_script, script_in_episode)
+    return str(script_in_episode)
 
 
 def find_episode_dir(slug: str, code: str | None) -> Path | None:
     """Newest existing folder of the same episode: same name after the date prefix, or same episode code."""
-    dirs = [d for d in SCHNITT_DIR.glob("*_*") if d.is_dir()] if SCHNITT_DIR.exists() else []
+    dirs = [d for d in EDIT_DIR.glob("*_*") if d.is_dir()] if EDIT_DIR.exists() else []
     same = [d for d in dirs if d.name.split("_", 1)[1] == slug or (code and parse_name(d.name.split("_", 1)[1])["code"] == code)]
     return max(same, default=None)  # folder names start with the date
 
@@ -855,7 +870,7 @@ def main() -> None:
         name = f.get("name", "")
         ext = Path(name).suffix.lower()
         mime = (f.get("mimeType") or "").lower()
-        if ext in AUDIO_EXTENSIONS or mime.startswith("audio/"):
+        if ext in AUDIO_EXTENSIONS | VIDEO_EXTENSIONS or mime.startswith(("audio/", "video/")):
             owner_email = ""
             owners = f.get("owners") or []
             if owners:
@@ -863,7 +878,7 @@ def main() -> None:
             if ALLOWED_UPLOADER_EMAIL and owner_email and owner_email != ALLOWED_UPLOADER_EMAIL.lower():
                 continue
             audio_items.append(f)
-    local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS)
+    local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS)
     audio_items += local_items
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
@@ -894,6 +909,10 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         mirrored = Path(RECORDINGS_DIR) / name if RECORDINGS_DIR else None
+        is_video = Path(name).suffix.lower() in VIDEO_EXTENSIONS or (item.get("mimeType") or "").startswith("video/")
+        if is_video and not item.get("path") and not (mirrored and mirrored.is_file()):
+            print(f"Skipping video {name}: read only from a local source or the Drive mirror, never downloaded")
+            continue  # stays unseen: picked up once the mirror has it
         local_audio = item.get("path") or (mirrored if mirrored and mirrored.is_file() else None) or download_file(service, file_id, DOWNLOAD_DIR / name)
         segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
@@ -929,15 +948,20 @@ def main() -> None:
     # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
     # Real names: private, local only, gitignored
     voices_file = CACHE_DIR / "voices.json"
+    home = project.get("homes") or {}  # where people live, read from the scripts
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
     for p in processed:
         p["report"]["speakers"] = speakers(p["report"], library)
     link_double_enders([p["report"] for p in processed])
-    sessions = group_sessions([p["report"] for p in processed])
+    sessions = chain_takes(group_sessions([p["report"] for p in processed]), [p["report"] for p in processed])
+    # the editor's DAW: the newest project file on this Mac, else the installed app
+    daw_name = DAW or daw.detect([SCHNITT_DIR, Path(PROJECT_DIR) if PROJECT_DIR else None,
+                                  Path.home() / "Music", Path.home() / "Documents"])
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         # one folder and one Logic project per session: all its tracks (other mics, recorders, camera) link in there
-        lead = next((p for p in members if p["script"]), None) or max(members, key=lambda p: p["report"].get("duration_s") or 0)
+        lead = next((p for p in members if p["script"]), None) or max(  # a sound track leads, the camera follows
+            members, key=lambda p: (p["report"].get("source_type") != "camera", p["report"].get("duration_s") or 0))
         lead_audio, local_script = lead["original"], lead["local_script"]
         _, episode_slug = build_episode_names(lead_audio, local_script)
         parts = lead["report"]["name_parts"]
@@ -947,8 +971,9 @@ def main() -> None:
             episode_dir, logic = existing, next(existing.glob("*.logicx"), None)
             workspace = {"episode_dir": str(existing), "logic_path": str(logic) if logic else None, "added": parts["addition"]}
         else:
-            episode_dir = SCHNITT_DIR / f"{datetime.now().strftime('%Y-%m-%d')}_{episode_slug}"
-            workspace = create_episode_logic_workspace(episode_dir, lead_audio, local_script)
+            episode_dir = EDIT_DIR / f"{datetime.now().strftime('%Y-%m-%d')}_{episode_slug}"
+            workspace = create_episode_logic_workspace(episode_dir, lead_audio, local_script,
+                                                       with_template=daw_name in (None, "logic"))
         if workspace.get("error"):
             print(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
         if not existing:  # the markers belong to the first take; a retake must not overwrite them
@@ -971,15 +996,17 @@ def main() -> None:
             if n and n.get("by") in ("voice", "deduced"):
                 if rep.get("_voices"):
                     learn(library, n["name"], rep["_voices"][0]["vec"])
-                remember(library, n, rep, ((check.get("entry") or {}).get("location")))
+                remember(library, n, rep, (check.get("entry") or {}).get("location") or home.get(n["name"]))
             elif not n and rep.get("content") == "speech":
                 main = (rep.get("speakers") or [{}])[0]
                 if main.get("name") and main.get("share", 0) >= 0.8:  # recognised by voice alone: certain too
-                    remember(library, {"name": main["name"]}, rep)
+                    remember(library, {"name": main["name"]}, rep, home.get(main["name"]))
                 elif not main.get("name") and (hint := guess_person(rep, library, p["transcript"])):
                     t = TEXT[LANG]  # a hint with confidence: the update mail asks instead of assigning
                     rep.setdefault("tips", []).append(dict(hint, role=t["roles"].get(hint["role"], ""),
                                                            why=[t["why"].get(w, w) for w in hint["why"]]))
+        if g.get("parts"):
+            reps[0].setdefault("tips", []).append({"code": "parts", "parts": len(g["parts"])})
         mt = multitrack_check([p["report"] for p in members], g.get("sync"))
         g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
@@ -999,7 +1026,7 @@ def main() -> None:
         rep["original"], rep["drive_link"] = str(original), p["file"].get("webViewLink")
         (rep.get("session") or {}).setdefault("display_names", {})[rep["file"]] = rep["display_name"]
         if p["episode_dir"].exists():
-            link_original(p["episode_dir"], original, rep["display_name"])
+            link_original(RECORDINGS_LINKS_DIR / p["episode_dir"].name, original, rep["display_name"])
             logic = Path(ws.get("logic_path") or "")
             if ws.get("logic_path") and logic.is_dir():
                 link_original(logic / "Media" / "Audio Files", original, rep["display_name"])
@@ -1028,6 +1055,18 @@ def main() -> None:
                                   # no script and no plan person: a dashed strand on the timeline
                                   "unassigned": not rep.get("script") and not planned,
                                   "story": story(rep, TEXT[LANG])}
+    # rough cut: every track of a session in place, in the editor's DAW, plus an AAF to share
+    for g in sessions:
+        members = [p for p in processed if p["report"]["file"] in g["files"]]
+        folder, ws = members[0]["episode_dir"], members[0]["workspace"]
+        if not folder.exists():
+            continue
+        title = folder.name.split("_", 1)[-1] + (f" {ws['added']}" if ws.get("added") else "")  # a retake never overwrites
+        try:
+            ws["daw"], ws["rough_cut"] = daw_name, [str(x) for x in daw.write(
+                daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG)]
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"Rough cut error for {folder.name}: {exc}")
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
