@@ -1,18 +1,21 @@
 """Rough-cut sessions in the DAW the editor actually uses: every track of a session lined up on the timeline,
 pointing to the untouched originals. Reaper gets a ready .rpp; Logic, Final Cut, Resolve and Premiere get an
-FCPXML to import once (Logic has no API to place regions)."""
+FCPXML to import once (Logic has no API to place regions), Bitwig/Studio One/Cubase a DAWproject,
+Pro Tools a session built through its scripting SDK (PTSL)."""
 from __future__ import annotations
 
 import os
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 PROJECT_FILES = {".logicx": "logic", ".rpp": "reaper", ".ptx": "protools", ".als": "ableton",
-                 ".aup3": "audacity", ".cpr": "cubase", ".song": "studioone"}
+                 ".aup3": "audacity", ".cpr": "cubase", ".song": "studioone", ".bwproject": "bitwig"}
 APPS = {"logic": ["Logic Pro*.app"], "reaper": ["REAPER*.app"], "protools": ["Pro Tools*.app"],
         "ableton": ["Ableton Live*.app"], "cubase": ["Cubase*.app", "Nuendo*.app"], "studioone": ["Studio One*.app"],
+        "bitwig": ["Bitwig Studio*.app"],
         "audacity": ["Audacity.app"]}
 
 
@@ -133,19 +136,81 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
     return True
 
 
+DAWPROJECT = {"bitwig", "studioone", "cubase"}  # open the DAWproject format natively
+
+
+def dawproject(path: Path, title: str, tracks: list[dict], rate: int = 48000) -> None:
+    """DAWproject (Bitwig, Studio One 6.5+, Cubase 14+): a zip with project.xml, audio referenced by path."""
+    ids = iter(range(1, 10**6))
+    nid = lambda: f"id{next(ids)}"  # noqa: E731
+    master = nid()
+    struct, lanes = [], []
+    for name, items in _lanes(tracks).items():
+        tid, ch = nid(), max(1, int(items[0]["channels"]))
+        struct.append(f'    <Track contentType="audio" loaded="true" id="{tid}" name={quoteattr(name)}>'
+                      f'<Channel audioChannels="{ch}" destination="{master}" role="regular" id="{nid()}"/></Track>')
+        clips = []
+        for t in items:
+            speed = 1 / (1 + t["drift_ms_per_h"] / 3_600_000)
+            audio = (f'<Audio channels="{ch}" duration="{t["duration"]:.6f}" sampleRate="{rate}" id="{nid()}">'
+                     f'<File path={quoteattr(str(Path(t["path"]).resolve()))} external="true"/></Audio>')
+            if t["drift_ms_per_h"]:  # a slower clock: stretch it under the reference
+                audio = (f'<Warps contentTimeUnit="seconds" timeUnit="seconds" id="{nid()}">{audio}<Warp time="0" contentTime="0"/>'
+                         f'<Warp time="{t["duration"] / speed:.6f}" contentTime="{t["duration"]:.6f}"/></Warps>')
+            clips.append(f'        <Clip time="{t["position"]:.6f}" duration="{t["duration"] / speed:.6f}" playStart="0" '
+                         f'contentTimeUnit="seconds" name={quoteattr(name)}>{audio}</Clip>')
+        lanes.append(f'      <Lanes track="{tid}" id="{nid()}"><Clips id="{nid()}">\n' + "\n".join(clips) + "\n      </Clips></Lanes>")
+    xml = "\n".join([
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<Project version="1.0">',
+        '  <Application name="avmapper" version="1.0"/>', "  <Structure>", *struct,
+        f'    <Track contentType="audio" loaded="true" id="{nid()}" name="Master"><Channel audioChannels="2" role="master" id="{master}"/></Track>',
+        "  </Structure>", f'  <Arrangement id="{nid()}">', f'    <Lanes timeUnit="seconds" id="{nid()}">', *lanes,
+        "    </Lanes>", "  </Arrangement>", "</Project>", ""])
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("project.xml", xml)
+        z.writestr("metadata.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<MetaData><Title>{_esc(title)}</Title></MetaData>\n')
+
+
+def _esc(text: str) -> str:
+    return quoteattr(text)[1:-1]
+
+
+def protools(folder: Path, title: str, aaf_path: Path) -> Path | None:
+    """A real Pro Tools session from the AAF through PTSL (Pro Tools 2022.12+, py-ptsl), only while Pro Tools
+    runs with no session open, so nobody's work is interrupted. Otherwise the AAF stays the way in."""
+    try:
+        import ptsl
+        with ptsl.open_engine(company_name="avmapper", application_name="avmapper") as engine:
+            if engine.session_name():
+                return None
+            engine.create_session_from_aaf(title, str(folder), str(aaf_path)).create()
+            engine.close_session(save_on_close=True)
+    except Exception:  # not installed, Pro Tools closed or PTSL refused: the AAF is still there
+        return None
+    session = folder / title / f"{title}.ptx"
+    return session if session.exists() else None
+
+
 def write(daw: str | None, folder: Path, title: str, tracks: list[dict], share_aaf: bool = True,
           ffmpeg: str = "ffmpeg") -> list[Path]:
-    """Reaper: a session that opens with every track in place. Everything else: an FCPXML to import
+    """Reaper: a session that opens with every track in place. Bitwig, Studio One, Cubase: a DAWproject.
+    Pro Tools: a session built from the AAF while Pro Tools runs. Everything else: an FCPXML to import
     (Logic: File > Import > Final Cut Pro XML). Plus an AAF with embedded audio to send to others. The links in "1 Recordings" work in any DAW."""
     if not tracks:
         return []
     folder.mkdir(parents=True, exist_ok=True)
     if daw == "reaper":
-        path, text = folder / f"{title}.rpp", rpp(tracks)
+        path = folder / f"{title}.rpp"
+        path.write_text(rpp(tracks), encoding="utf-8")
+    elif daw in DAWPROJECT:
+        path = folder / f"{title}.dawproject"
+        dawproject(path, title, tracks)
     else:
-        path, text = folder / f"{title} (import into {'Logic' if daw in (None, 'logic') else 'the DAW'}).fcpxml", fcpxml(title, tracks)
-    path.write_text(text, encoding="utf-8")
-    made = [path]
-    if share_aaf and aaf(folder / f"{title} (to share).aaf", title, tracks, ffmpeg):
-        made.append(folder / f"{title} (to share).aaf")
+        path = folder / f"{title} (import into {'Logic' if daw in (None, 'logic') else 'the DAW'}).fcpxml"
+        path.write_text(fcpxml(title, tracks), encoding="utf-8")
+    made, shared = [path], folder / f"{title} (to share).aaf"
+    if (share_aaf or daw == "protools") and aaf(shared, title, tracks, ffmpeg):
+        made.append(shared)
+        if daw == "protools" and (session := protools(folder, title, shared)):
+            made.append(session)
     return made

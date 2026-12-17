@@ -89,6 +89,54 @@ class WriteTest(unittest.TestCase):
         self.assertEqual([(c.get("lane"), c.get("offset")) for c in clips], [("1", "0/48000s"), ("1", "192000/48000s"), ("2", "72000/48000s")])
         self.assertTrue(root.find(".//media-rep").get("src").startswith("file:///rec/a%201.wav"))
 
+    def test_dawproject(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            made = daw.write("bitwig", Path(d), "Ep 1", self.tracks, share_aaf=False)
+            self.assertEqual([p.name for p in made], ["Ep 1.dawproject"])
+            root = ET.fromstring(zipfile.ZipFile(made[0]).read("project.xml"))
+        self.assertEqual(root.find("Arrangement/Lanes").get("timeUnit"), "seconds")
+        self.assertEqual([t.get("name") for t in root.iter("Track")], ["Person A, mic 1", "Camera", "Master"])
+        clips = list(root.iter("Clip"))
+        self.assertEqual([c.get("time") for c in clips], ["0.000000", "4.000000", "1.500000"])
+        self.assertEqual(clips[0].find("Audio/File").get("path"), "/rec/a 1.wav")
+        self.assertEqual(clips[0].find("Audio/File").get("external"), "true")
+        self.assertIsNotNone(clips[2].find("Warps/Audio"))  # the drifting camera is stretched
+
+    def test_pro_tools_only_when_no_session_is_open(self):
+        import contextlib
+        import types
+        calls = []
+
+        class Engine:
+            open_name = ""
+
+            def session_name(self):
+                return Engine.open_name
+
+            def create_session_from_aaf(self, name, path, aaf_path):
+                calls.append((name, path, aaf_path))
+                Path(path, name).mkdir()
+                Path(path, name, f"{name}.ptx").write_text("")
+                return types.SimpleNamespace(create=lambda: None)
+
+            def close_session(self, save_on_close):
+                calls.append(save_on_close)
+
+        fake = types.SimpleNamespace(open_engine=contextlib.contextmanager(lambda **kw: (yield Engine())))
+        sys.modules["ptsl"] = fake
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                Engine.open_name = "Someone else's mix"
+                self.assertIsNone(daw.protools(Path(d), "Ep 1", Path(d, "x.aaf")))
+                self.assertEqual(calls, [])
+                Engine.open_name = ""
+                self.assertEqual(daw.protools(Path(d), "Ep 1", Path(d, "x.aaf")), Path(d, "Ep 1", "Ep 1.ptx"))
+                self.assertEqual(calls, [("Ep 1", d, str(Path(d, "x.aaf"))), True])
+        finally:
+            del sys.modules["ptsl"]
+        self.assertIsNone(daw.protools(Path("/nowhere"), "Ep 1", Path("x.aaf")))  # no py-ptsl: AAF stays the way in
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
     def test_aaf_embeds_audio_with_gap(self):
         try:
