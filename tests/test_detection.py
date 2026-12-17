@@ -250,7 +250,7 @@ class VoiceTest(unittest.TestCase):
         self.assertIsNone(detection.who(C, library))
         rep = self.track("ZOOM0001.WAV", A, C)
         rep["speakers"] = detection.speakers(rep, library)
-        self.assertEqual(rep["speakers"], [{"name": "Host A", "share": 0.67}, {"name": None, "share": 0.33}])
+        self.assertEqual(rep["speakers"], [{"name": "Host A", "share": 0.67, "register": None}, {"name": None, "share": 0.33, "register": None}])
         text = mail_text(dict(rep, content="speech"), {"episode_dir": "X"}, "", lang="en")
         self.assertIn("Voices: Host A 67%, voice 2 33%.", text)
 
@@ -311,3 +311,52 @@ class VoiceModelTest(unittest.TestCase):
         a = aa.align(str(tmp / "remote.wav"), str(tmp / "talk.wav"), chunk_s=5)
         self.assertAlmostEqual(a["offset_s"], 2.0, delta=0.02)
         self.assertGreater(a["match"], 0.5)
+
+
+class RulesTest(unittest.TestCase):
+    def test_naming_convention(self):
+        p = detection.parse_name("ABC S01 E03 Some Title Aufnahme Host.wav")
+        self.assertEqual((p["code"], p["title"], p["status"], p["addition"]), ("ABC S01 E03", "Some Title", "Aufnahme Host", None))
+        self.assertEqual(detection.parse_name("abc s1e3 Some Title Retake.m4a")["addition"], "retake")
+        self.assertEqual(detection.parse_name("ABC S01 E03 Part 2.wav")["addition"], "part")
+        self.assertEqual(detection.parse_name("Neuaufnahme Intro.wav")["addition"], "retake")  # addition off-convention too
+        self.assertIsNone(detection.parse_name("Episode 12 Station.wav")["code"])
+
+    def test_episode_code_beats_word_overlap(self):
+        scripts = [{"name": "ABC S01 E03 Harbour.gdoc"}, {"name": "ABC S01 E04 Harbour Night.gdoc"}]
+        r = match_script("ABC S01 E03 Nachaufnahme.wav", scripts)
+        self.assertEqual((r["script"]["name"], r["stage"], r["reason"]["code"]), ("ABC S01 E03 Harbour.gdoc", "C", "episode_code"))
+
+    def test_device_groups(self):
+        cases = {("x.wav", "ZOOM F6"): "zoom", ("x.wav", "TASCAM DR-40X"): "tascam", ("x.wav", "MixPre-6 II"): "field_recorder",
+                 ("x.wav", "RODECaster Pro II"): "rode", ("x.wav", "ZOOM F2"): "lavalier", ("x.wav", "iPhone 15"): "smartphone",
+                 ("x.wav", "ILCE-7SM3"): "camera", ("C0001.WAV", ""): "camera", ("ZOOM0001_Tr1.WAV", ""): "zoom",
+                 ("interview.wav", ""): None}
+        for (name, dev), want in cases.items():
+            self.assertEqual(detection.device_group(name, dev), want, (name, dev))
+        self.assertEqual(source_type("C0001.WAV", {}), ("camera", ""))
+        self.assertIn({"code": "camera_reference"}, tips({"source_type": "camera"}))
+
+    def test_confidence(self):
+        conf = detection.confidence
+        self.assertEqual(conf({"script": "s"})[0], "C")
+        self.assertEqual(conf({"script": "s"}, planned=True)[0], "B")
+        self.assertEqual(conf({"script": "s", "script_fidelity": 0.7}, planned=True), ("A", ["name", "content", "plan"]))
+        self.assertEqual(conf({"script": None, "reason": {"code": "tie"}}, planned=True)[0], "D")
+        self.assertEqual(conf({})[0], "D")
+
+
+class PitchTest(unittest.TestCase):
+    def test_pitch(self):
+        try:
+            import numpy as np
+            import analyse_audio as aa
+            import librosa  # noqa: F401  (only to skip without it)
+        except ImportError:
+            self.skipTest("librosa not installed (lives in .venv-analysis)")
+        t = np.arange(0, 5, 1 / 16000)
+        for hz in (110, 210):
+            tone = (0.5 * np.sin(2 * np.pi * hz * t) + 0.2 * np.sin(4 * np.pi * hz * t)).astype("float32")
+            self.assertAlmostEqual(aa.pitch(tone, 16000, [[0, 5]]), hz, delta=3)
+        self.assertEqual([detection.register({"_voices": [{"pitch_hz": h}]}) for h in (110, 165, 210, None)],
+                         ["low", None, "high", None])

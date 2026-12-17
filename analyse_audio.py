@@ -36,16 +36,30 @@ def model(name: str, folder: Path = CACHE) -> Path:
     return path
 
 
-def panns(audio_path: str) -> list:
+def panns(audio_path: str) -> tuple[list, list]:
     import librosa
+    import numpy as np
     panns_dir = Path.home() / "panns_data"  # panns_inference expects both exactly there
     model("class_labels_indices.csv", panns_dir)
     model("Cnn14_mAP=0.431.pth", panns_dir)
     from panns_inference import AudioTagging
     from panns_inference.config import labels
     audio, _ = librosa.load(audio_path, sr=32000, mono=True, duration=600)
-    scores, _ = AudioTagging(device="cpu").inference(audio[None, :])
-    return sorted([(lb, round(float(x), 3)) for lb, x in zip(labels, scores[0]) if x >= 0.02], key=lambda x: -x[1])
+    tagger = AudioTagging(device="cpu")
+    scores, _ = tagger.inference(audio[None, :])
+    tags = sorted([(lb, round(float(x), 3)) for lb, x in zip(labels, scores[0]) if x >= 0.02], key=lambda x: -x[1])
+    # where it sounds like, every 30 s: [start_s, best environment class, score], for "first inside, then outside"
+    step = 30 * 32000
+    chunks = [audio[i:i + step] for i in range(0, len(audio) - step // 2, step)] if len(audio) > 2 * step else []
+    scenes = []
+    if chunks:
+        chunks[-1] = np.pad(chunks[-1], (0, step - len(chunks[-1])))
+        per, _ = tagger.inference(np.stack(chunks))
+        env = [i for i, lb in enumerate(labels) if lb.startswith(("Inside,", "Outside,"))]
+        for k, row in enumerate(per):
+            best = max(env, key=lambda i: row[i])
+            scenes.append([k * 30, labels[best], round(float(row[best]), 3)])
+    return tags, scenes
 
 
 def brouhaha(audio_path: str) -> dict:
@@ -148,8 +162,20 @@ def voices(audio_path: str, speech: list | None, max_windows: int = 4000) -> lis
                 spans.append([a, b])
         c = vecs[idx].mean(axis=0)
         out.append({"seconds": round(seconds, 1), "spans": [[round(a, 2), round(b, 2)] for a, b in spans],
-                    "vec": [round(float(x), 4) for x in c / np.linalg.norm(c)]})
+                    "vec": [round(float(x), 4) for x in c / np.linalg.norm(c)], "pitch_hz": pitch(audio, sr, spans)})
     return sorted(out, key=lambda v: -v["seconds"])
+
+
+def pitch(audio, sr: int, spans: list, max_s: float = 30) -> float | None:
+    """Median speaking pitch (F0) of one voice over its first max_s seconds, via pYIN. None if too little voiced audio."""
+    import librosa
+    import numpy as np
+    clip = np.concatenate([audio[int(a * sr):int(b * sr)] for a, b in spans])[:int(max_s * sr)]
+    if len(clip) < sr:
+        return None
+    f0, voiced, _ = librosa.pyin(clip, fmin=60, fmax=400, sr=sr, frame_length=1024)
+    f0 = f0[voiced & ~np.isnan(f0)]
+    return round(float(np.median(f0)), 1) if len(f0) >= 20 else None
 
 
 VOICE_SPLIT = 0.7  # cosine distance between 1.5 s windows; measured: same voice ~0.4, different ~1.0
@@ -215,7 +241,11 @@ def main(source: str, ffmpeg: str = "ffmpeg") -> dict:
 
 
 def _analyse(audio_path: str, result: dict) -> dict:
-    for key, fn in [("tags", lambda: panns(audio_path)), ("brouhaha", lambda: brouhaha(audio_path))]:
+    try:
+        result["tags"], result["scenes"] = panns(audio_path)
+    except Exception as exc:
+        result["errors"]["tags"] = repr(exc)[:200]
+    for key, fn in [("brouhaha", lambda: brouhaha(audio_path))]:
         try:
             result[key] = fn()
         except Exception as exc:

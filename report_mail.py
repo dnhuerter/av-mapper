@@ -14,7 +14,7 @@ TEXT = {
     "en": {
         "kind": {"studio": "a studio recording", "field_recorder": "a field recording", "voice_memo": "a voice memo",
                  "messenger": "a messenger voice message", "remote": "a remote recording",
-                 "unknown": "a recording of unknown origin"},
+                 "camera": "camera audio", "unknown": "a recording of unknown origin"},
         "app": {"whatsapp": "a WhatsApp voice message", "telegram": "a Telegram voice message",
                 "signal": "a Signal voice message", "imessage": "an iMessage audio message",
                 "iphone_memo": "an iPhone voice memo", "android_recorder": "an Android recording",
@@ -35,8 +35,13 @@ TEXT = {
         "script": "Matches the script “{name}”", "literal": " and follows it almost word for word",
         "partly": " and follows it to {pct}", "name_only": " (matched by file name only).",
         "no_script": "No script assigned", "no_match": "no script name matches",
+        "story_people": "Here {n} people talk", "story_one": "One person talks",
+        "story_voices": " (by pitch {items})", "story_reg": {"high": ("one woman", "{k} women"), "low": ("one man", "{k} men")},
+        "story_and": " and ", "story_first": ", first {a}", "story_then": ", then {b}", "story_alone": ", {a}",
+        "where": {"small_room": "indoors in a small room", "hall": "in a hall", "public_space": "in a public indoor space",
+                  "outdoors_urban": "outside in the street", "outdoors_nature": "outdoors in nature"},
         "tie": "tie between {names}", "new": "New recording “{file}”", "tip": "Heads-up: ",
-        "folder": "I created the folder for you: {path}", "folder_error": "Folder missing: {error}",
+        "folder": "I created the folder for you: {path}", "folder_added": "Added to the existing episode folder: {path}", "folder_error": "Folder missing: {error}",
         "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
         "update": "Update on the recording from {day}: new files have landed.",
         "update_nodate": "New files have landed.",
@@ -44,7 +49,8 @@ TEXT = {
         "planned_interview": "The {device} files belong to the planned interview{place}: {tracks} {are} there",
         "dn": {"content": {"speech": "voice track", "ambience": "ambience"}, "other": "recording",
                "source": {"studio": "studio", "field_recorder": "field recorder", "voice_memo": "voice memo",
-                          "messenger": "messenger", "remote": "remote"}, "mic": "mic {n}"},
+                          "messenger": "messenger", "remote": "remote", "camera": "camera"}, "mic": "mic {n}",
+               "addition": {"retake": "retake", "part": "part"}},
         "track_of": "{name}'s track ({track})", "are": ["is", "are"], "at": " at {place}",
         "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
@@ -77,12 +83,15 @@ TEXT = {
             "double_ender": "the local recording {file} lines up with it: place it {offset_s} s in, clocks drift {drift_ms_per_h} ms per hour",
             "voice_bleed": "{source}'s voice is clearly on {tracks} too ({seconds} s): check gating in the edit",
             "second_voice": "a second voice on {source} ({seconds} s): two people on one mic?",
+            "camera_reference": "camera audio: kept as reference and backup for syncing, not as the main track",
+            "plan_ambiguous": "the file name fits several planned recordings ({options}): which one is it?",
+            "plan_unknown_day": "the file name says {day}, but the plan has no recording that day: was it moved?",
         },
     },
     "de": {
         "kind": {"studio": "eine Studioaufnahme", "field_recorder": "eine Feldaufnahme", "voice_memo": "ein Sprachmemo",
                  "messenger": "eine Messenger-Sprachnachricht", "remote": "eine Remote-Aufnahme",
-                 "unknown": "eine Aufnahme unbekannter Herkunft"},
+                 "camera": "Kameraton", "unknown": "eine Aufnahme unbekannter Herkunft"},
         "app": {"whatsapp": "eine WhatsApp-Sprachnachricht", "telegram": "eine Telegram-Sprachnachricht",
                 "signal": "eine Signal-Sprachnachricht", "imessage": "eine iMessage-Audionachricht",
                 "iphone_memo": "ein iPhone-Sprachmemo", "android_recorder": "eine Android-Aufnahme",
@@ -103,8 +112,13 @@ TEXT = {
         "script": "Passt zum Skript „{name}“", "literal": " und folgt ihm fast wörtlich",
         "partly": " und folgt ihm zu {pct}", "name_only": " (nur über den Dateinamen zugeordnet).",
         "no_script": "Kein Skript zugeordnet", "no_match": "kein Skriptname passt",
+        "story_people": "Hier sprechen {n} Leute", "story_one": "Hier spricht eine Person",
+        "story_voices": " (der Stimmlage nach {items})", "story_reg": {"high": ("eine Frau", "{k} Frauen"), "low": ("ein Mann", "{k} Männer")},
+        "story_and": " und ", "story_first": ", erst {a}", "story_then": ", dann {b}", "story_alone": ", {a}",
+        "where": {"small_room": "drinnen in einem kleinen Raum", "hall": "in einer Halle", "public_space": "in einem öffentlichen Innenraum",
+                  "outdoors_urban": "draußen auf der Straße", "outdoors_nature": "draußen im Grünen"},
         "tie": "Gleichstand zwischen {names}", "new": "Neue Aufnahme „{file}“", "tip": "Heads-up: ",
-        "folder": "Ich habe dir den Ordner angelegt: {path}", "folder_error": "Ordner fehlt: {error}",
+        "folder": "Ich habe dir den Ordner angelegt: {path}", "folder_added": "Liegt im bestehenden Folgenordner: {path}", "folder_error": "Ordner fehlt: {error}",
         "weekdays": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
         "update": "Update zur Aufnahme vom {day}: Neue Files sind gelandet.",
         "update_nodate": "Neue Files sind gelandet.",
@@ -112,7 +126,8 @@ TEXT = {
         "planned_interview": "Die {device}-Dateien gehören zum geplanten Interview{place}: {tracks} {are} da",
         "dn": {"content": {"speech": "Sprecherspur", "ambience": "Atmo"}, "other": "Aufnahme",
                "source": {"studio": "Studio", "field_recorder": "Feldrekorder", "voice_memo": "Sprachmemo",
-                          "messenger": "Messenger", "remote": "Remote"}, "mic": "Mic {n}"},
+                          "messenger": "Messenger", "remote": "Remote", "camera": "Kamera"}, "mic": "Mic {n}",
+               "addition": {"retake": "Retake", "part": "Teil"}},
         "track_of": "die Spur von {name} ({track})", "are": ["ist", "sind"], "at": " in {place}",
         "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
@@ -146,6 +161,9 @@ TEXT = {
             "double_ender": "die lokale Aufnahme {file} passt dazu: bei {offset_s} s anlegen, die Uhren driften {drift_ms_per_h} ms pro Stunde",
             "voice_bleed": "die Stimme von {source} ist deutlich auch auf {tracks} ({seconds} s): im Schnitt Gate prüfen",
             "second_voice": "eine zweite Stimme auf {source} ({seconds} s): zwei Personen an einem Mikro?",
+            "camera_reference": "Kameraton: dient als Referenz und Backup zum Anlegen, nicht als Hauptspur",
+            "plan_ambiguous": "der Dateiname passt zu mehreren geplanten Aufnahmen ({options}): welche ist es?",
+            "plan_unknown_day": "im Dateinamen steht {day}, laut Plan gab es an dem Tag keine Aufnahme: wurde sie verschoben?",
         },
     },
 }
@@ -161,8 +179,27 @@ def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str
     t = TEXT[lang]["dn"]
     mic = re.fullmatch(r"(?:tr|mic|ch)(\d+)", _track(rep["file"]).lower())
     parts = [(person or {}).get("name"), t["content"].get(rep.get("content"), t["other"]),
-             t["source"].get(rep.get("source_type")), t["mic"].format(n=int(mic.group(1))) if mic else None]
+             t["source"].get(rep.get("source_type")), t["mic"].format(n=int(mic.group(1))) if mic else None,
+             t["addition"].get((rep.get("name_parts") or {}).get("addition"))]
     return ", ".join(p for p in parts if p)
+
+
+def story(rep: dict, t: dict) -> str | None:
+    """Plain words for a recording nobody assigned yet: how many talk, which voices, where it moves.
+    E.g. "Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street." """
+    sp, pl = rep.get("speakers") or [], [p for p in rep.get("places") or [] if p in t["where"]]
+    if not sp and not pl:
+        return None
+    line = (t["story_one"] if len(sp) == 1 else t["story_people"].format(n=len(sp))) if sp else ""
+    regs = [s.get("register") for s in sp]
+    items = [(one if k == 1 else many.format(k=k)) for reg, (one, many) in t["story_reg"].items() if (k := regs.count(reg))]
+    if items and len(sp) > 1:
+        line += t["story_voices"].format(items=t["story_and"].join(items))
+    if pl:
+        w = [t["where"][p] for p in pl]
+        line += (t["story_first"].format(a=w[0]) + "".join(t["story_then"].format(b=b) for b in w[1:])) if len(w) > 1 \
+            else t["story_alone"].format(a=w[0])
+    return (line.lstrip(", ")[:1].upper() + line.lstrip(", ")[1:] + ".") if line else None
 
 
 def subject(files: list[str], lang: str = LANG) -> str:
@@ -265,6 +302,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         reason = rep.get("reason") or {}
         why = t["tie"].format(names=", ".join(reason["names"])) if reason.get("code") == "tie" else t["no_match"]
         out.append(f"{t['no_script']}: {why}.")
+        out.append(story(rep, t))
 
     lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", " ".join(x for x in out if x), ""]
     if rep.get("tips"):
@@ -272,7 +310,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
     if link:
         lines.append(f"Link: {link}")
     lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else
-                 t["folder"].format(path=ws.get("episode_dir")))
+                 t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
 
 
@@ -346,5 +384,5 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     if heads:
         lines += [t["tip"] + "; ".join(heads) + ".", ""]
     lines += [f"Link: {link}" for link in links if link]
-    lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder"].format(path=ws.get("episode_dir")))
+    lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
