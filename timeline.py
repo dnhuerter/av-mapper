@@ -24,17 +24,23 @@ def sessions(archive: dict, new=()) -> list[dict]:
     for original, a in archive.items():
         s = out.setdefault(a.get("session") or original, {
             "id": a.get("session") or original, "at": a.get("recorded_at"), "kind": "other",
-            "outdoors": bool(a.get("outdoors")), "duration_s": 0.0, "score": None, "new": False, "tracks": []})
+            "outdoors": bool(a.get("outdoors")), "duration_s": 0.0, "score": None, "new": False, "unassigned": True, "tracks": []})
         s["duration_s"] = max(s["duration_s"], a.get("duration_s") or 0.0)
         if a.get("score") is not None:
             s["score"] = a["score"] if s["score"] is None else min(s["score"], a["score"])
         if a.get("kind") and s["kind"] in ("other", "ambience"):  # a voice track decides over an ambience track
             s["kind"] = a["kind"]
         s["new"] |= original in new
+        s["unassigned"] &= bool(a.get("unassigned"))  # one assigned track places the whole session
         s["voices"] = s.get("voices", 0) + (a.get("kind") != "ambience")
         s["ambience"] = s.get("ambience", 0) + (a.get("kind") == "ambience")
         s["tracks"].append({"name": a.get("display_name") or original, "kind": a.get("kind"), "original": original, "link": a.get("drive_link"),
-                            "script": a.get("script"), "text": a.get("transcript") or ""})
+                            "script": a.get("script"), "text": a.get("transcript") or "",
+                            "story": a.get("story") if a.get("unassigned") else None,
+                            # for grouping in the list: index only, the files stay where they are
+                            "episode": None if a.get("unassigned") else os.path.basename(a.get("episode_dir") or "").split("_", 1)[-1] or None,
+                            "people": a.get("people") or [], "places": [p for p in a.get("places") or [] if p],
+                            "source": a.get("source"), "device": a.get("device")})
     return sorted(out.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
 
 
@@ -171,7 +177,7 @@ PAGE = r"""<!DOCTYPE html>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1d1c1a);--card:light-dark(#f0eee6,#262522);--ink:light-dark(#141413,#efece4);
 --mute:light-dark(#6b675e,#a29d92);--rule:light-dark(#e3dfd4,#38362f);--grid:light-dark(#14141312,#efece412);
---interview:#d9503f;--studio:#6f9bd6;--ambience:#5f8f5a;--memo:#d89aa8;--field:#3f6b5c;--other:var(--mute)}
+--interview:#d9503f;--studio:#6f9bd6;--ambience:#5f8f5a;--memo:#d89aa8;--field:#3f6b5c;--other:var(--mute);--unassigned:#a35a3c}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Helvetica Neue",sans-serif}
 main{max-width:1240px;margin:0 auto;padding:72px 32px 96px}
 h1{font:400 clamp(32px,4.4vw,56px)/1.12 ui-serif,Georgia,"Times New Roman",serif;margin:0 0 56px;letter-spacing:-.015em;max-width:30ch}
@@ -184,7 +190,9 @@ input{width:100%;font:inherit;padding:10px 18px;border-radius:999px;border:1px s
 .wrap{border-radius:6px;padding:12px 8px;overflow-x:auto;background:repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 16px),
 repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 16px),var(--card)}
 svg text{fill:var(--mute);font:12px ui-monospace,"SF Mono",Menlo,monospace}
-ul{list-style:none;padding:0;margin:40px 0 0}li{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--rule);padding:14px 0}
+ul{list-style:none;padding:0;margin:0 0 28px}.by{margin:40px 0 8px;color:var(--mute)}
+select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--rule);border-radius:999px;padding:4px 12px}
+h3{font:400 24px/1.2 Georgia,serif;margin:28px 0 10px}h3 .mute{font:14px system-ui,sans-serif}li{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--rule);padding:14px 0}
 li b{font-weight:600}a{color:var(--ink);text-decoration-color:var(--rule);text-underline-offset:3px}a:hover{text-decoration-color:var(--ink)}
 mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 </style></head><body><main>
@@ -192,9 +200,12 @@ mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;heigh
 <div class="keys">${KEYS}</div>
 <input id="q" type="search" placeholder="Ask Recall, e.g. voice memo Person A in the car" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
-<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality.</p></div>
+<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality; a dashed rust strand is not assigned to any script or plan yet, a click shows what it sounds like.</p></div>
 <div><h2>Search and open</h2><p>Recall understands everyday words: person, place (car, outdoors), source (memo, messenger, recorder), scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
-<ul id="list"></ul>
+<div class="by">Group by <select id="by" aria-label="Group the list">
+<option value="episode">episode</option><option value="session">session</option><option value="person">person</option>
+<option value="place">place</option><option value="source">source</option><option value="device">device</option></select></div>
+<div id="list"></div>
 </main><script>{
 const S=/*DATA*/[];
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -226,7 +237,7 @@ function draw(w){
   let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+8}" y="26">${d}</text>`).join('');
   g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
   for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=7.5;let p='';
-    s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${t.kind=='ambience'?'ambience':s.kind})"/>`});
+    s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${s.unassigned?'unassigned':t.kind=='ambience'?'ambience':s.kind})"${s.unassigned?' stroke-dasharray="10 7"':''}/>`});
     const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+26),ix=x0+C+4,px=ix+48,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
     const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
       +(s.voices>5?`<text x="${px+52}" y="${cy+4}" style="fill:var(--ink)">+${s.voices-5}</text>`:'')
@@ -236,17 +247,26 @@ function draw(w){
       <g fill="none" stroke-linecap="round" stroke-width="${s.new?7:6}">${p}</g>
       ${TILE(s.kind,ix,cy-20)}
       <g style="fill:var(--ink)">${ppl}</g>
-      <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}</text>
+      <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}${s.unassigned?' · not assigned':''}</text>
       <path d="M${x0} ${sy} H${x1}" stroke="transparent" stroke-width="16"/></a>`}
   svg.setAttribute('width',W);svg.setAttribute('height',Hh);svg.innerHTML=GRID+g;
 }
 function snip(t,w){if(!w.length)return'';const i=t.toLowerCase().indexOf(w[0]);if(i<0)return'';
   return '…'+esc(t.slice(Math.max(0,i-60),i))+'<mark>'+esc(t.substr(i,w[0].length))+'</mark>'+esc(t.slice(i+w[0].length,i+w[0].length+90))+'…'}
-function list(w){$('list').innerHTML=S.filter(s=>!w.length||hit(s,w)).map(s=>`<li id="${esc(s.id)}"><span class="mono">${String(S.indexOf(s)+1).padStart(2,'0')}</span><div><span class="k" style="background:var(--${s.kind})"></span><b>${esc(s.at?s.at.slice(0,16).replace('T',' '):'undated')}</b> <span class="mute">${esc(s.kind)}, ${(s.duration_s/60).toFixed(0)} min${s.new?', new':''}</span>
-  ${s.tracks.map(t=>`<div><a href="${fileUrl(t.original)}">${esc(t.name)}</a>${t.link?` · <a href="${esc(t.link)}">Drive</a>`:''}${t.script?` <span class="mute">· script ${esc(t.script)}</span>`:''}
-  <div class="mute">${snip(t.text,w)}</div></div>`).join('')}</div></li>`).join('')}
+const PLACE={small_room:'Indoors, small room',hall:'Indoors, hall',public_space:'Indoors, public space',outdoors_urban:'Outdoors, street',outdoors_nature:'Outdoors, nature'};
+const BY={episode:t=>[t.episode||'Not assigned yet'],person:t=>t.people.length?t.people:['Unknown voice'],
+  place:t=>t.places.length?t.places.map(p=>PLACE[p]||p):['Place unknown'],source:t=>[(t.source||'unknown').replace('_',' ')],device:t=>[t.device||'Device unknown']};
+const card=(s,ts,w)=>`<li id="${esc(s.id)}"><span class="mono">${String(S.indexOf(s)+1).padStart(2,'0')}</span><div><span class="k" style="background:var(--${s.kind})"></span><b>${esc(s.at?s.at.slice(0,16).replace('T',' '):'undated')}</b> <span class="mute">${esc(s.kind)}, ${(s.duration_s/60).toFixed(0)} min${s.new?', new':''}</span>${s.unassigned?' <span style="color:var(--unassigned)">not assigned yet</span>':''}
+  ${ts.map(t=>`<div><a href="${fileUrl(t.original)}">${esc(t.name)}</a>${t.link?` · <a href="${esc(t.link)}">Drive</a>`:''}${t.script?` <span class="mute">· script ${esc(t.script)}</span>`:''}${t.story?`<div>${esc(t.story)}</div>`:''}
+  <div class="mute">${snip(t.text,w)}</div></div>`).join('')}</div></li>`;
+function list(w){const ss=S.filter(s=>!w.length||hit(s,w)),f=BY[$('by').value];
+  if(!f){$('list').innerHTML='<ul>'+ss.map(s=>card(s,s.tracks,w)).join('')+'</ul>';return}
+  const G=new Map();  // group -> session -> its tracks in that group, so one session can sit under two people
+  for(const s of ss)for(const t of s.tracks)for(const g of f(t)){const m=G.get(g)||G.set(g,new Map()).get(g);m.set(s,[...(m.get(s)||[]),t])}
+  $('list').innerHTML=[...G].sort((a,b)=>(a[0]=='Not assigned yet')-(b[0]=='Not assigned yet')||a[0].localeCompare(b[0])).map(([g,m])=>
+    `<h3>${esc(g)} <span class="mute">${[...m.values()].flat().length} tracks</span></h3><ul>${[...m].map(([s,ts])=>card(s,ts,w)).join('')}</ul>`).join('')}
 const run=()=>{const w=norm($('q').value).split(' ').filter(x=>x&&!STOP.has(x));draw(w);list(w)};
-$('q').addEventListener('input',run);run();
+$('q').addEventListener('input',run);$('by').addEventListener('change',run);run();
 }</script></body></html>
 """
 
