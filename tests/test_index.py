@@ -68,5 +68,23 @@ class EpisodeFolderTest(unittest.TestCase):
         self.assertEqual(display_name(rep, lang="en"), "voice track, studio, retake")
 
 
+class StoryTest(unittest.TestCase):
+    def test_unassigned_recording_in_plain_words(self):
+        from report_mail import mail_text
+        rep = {"file": "x.wav", "reason": {"code": "no_match"}, "places": ["small_room", "outdoors_urban"],
+               "speakers": [{"name": None, "share": 0.5, "register": "high"}, {"name": None, "share": 0.3, "register": "low"},
+                            {"name": None, "share": 0.2, "register": "low"}]}
+        self.assertIn("Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street.",
+                      mail_text(rep, {"episode_dir": "X"}, "", lang="en"))
+        self.assertIn("Hier sprechen 3 Leute (der Stimmlage nach eine Frau und 2 Männer), erst drinnen",
+                      mail_text(rep, {"episode_dir": "X"}, "", lang="de"))
+
+    def test_places_fold_repeats(self):
+        from detection import places
+        scenes = [[0, "Inside, small room", 0.3], [30, "Inside, small room", 0.2], [60, "Outside, urban or manmade", 0.4],
+                  [90, "Outside, rural or natural", 0.01]]
+        self.assertEqual(places(scenes), ["small_room", "outdoors_urban"])
+
+
 if __name__ == "__main__":
     unittest.main()

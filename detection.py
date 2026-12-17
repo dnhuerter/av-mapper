@@ -508,11 +508,34 @@ def speakers(rep: dict, library: dict) -> list[dict]:
     """Voices in one file with their share of speaking time; known people by name."""
     vs = rep.get("_voices") or []
     total = sum(v["seconds"] for v in vs) or 1
-    return [{"name": who(v["vec"], library), "share": round(v["seconds"] / total, 2)} for v in vs]
+    return [{"name": who(v["vec"], library), "share": round(v["seconds"] / total, 2),
+             "register": register({"_voices": [v]})} for v in vs]
+
+
+def places(scenes: list) -> list[str]:
+    """Place codes in time order from the 30 s scene classes, repeats folded: ["small_room", "outdoors_urban"]."""
+    out = []
+    for _, label, score in scenes or []:
+        code = ROOM_LABELS.get(label) if score >= 0.05 else None
+        if code and (not out or out[-1] != code):
+            out.append(code)
+    return out
+
+
+# Median speaking pitch: below LOW mostly lower voices, above HIGH mostly higher ones; in between no call.
+# A hint for pairing tracks with plan people ("Frau X", "Herr Y"), never shown as a label.
+PITCH_LOW, PITCH_HIGH = float(os.environ.get("AVMAPPER_PITCH_LOW", "150")), float(os.environ.get("AVMAPPER_PITCH_HIGH", "180"))
+
+
+def register(rep: dict) -> str | None:
+    """"low" or "high" voice register of a track's main voice, None if unclear or not measured."""
+    hz = (rep.get("_voices") or [{}])[0].get("pitch_hz")
+    return None if not hz else "low" if hz < PITCH_LOW else "high" if hz > PITCH_HIGH else None
 
 
 def name_tracks(voices: list[dict], people: list[dict], library: dict | None = None) -> dict:
     """Plan people → voice tracks. A track whose main voice is a known person gets that person ("voice");
+    then a track whose register is the only one of its kind and fits the only person with that register ("register");
     if exactly one track and one person are left, they belong together ("deduced"); the rest in plan order ("plan")."""
     names, left = {}, list(people)
     for r in voices:
@@ -522,6 +545,13 @@ def name_tracks(voices: list[dict], people: list[dict], library: dict | None = N
         if p and _sim(main, library[p["name"]]["vec"]) >= VOICE_MATCH:
             names[r["file"]] = dict(p, by="voice")
             left.remove(p)
+    rest = [r for r in voices if r["file"] not in names]
+    for r in rest:
+        reg = register(r)
+        fit = [p for p in left if reg and p.get("register") == reg]
+        if len(fit) == 1 and [register(o) for o in rest].count(reg) == 1:
+            names[r["file"]] = dict(fit[0], by="register")
+            left.remove(fit[0])
     rest = [r for r in voices if r["file"] not in names]
     for r, p in zip(rest, left):
         names[r["file"]] = dict(p, by="deduced" if len(rest) == len(left) == 1 else "plan")
@@ -601,6 +631,7 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "content": content_kind(ratio, tags),
         "sounds": [(lb, sc) for lb, sc in tags if sc >= 0.1 and lb not in ROOM_LABELS][:5],
         "room": room,
+        "places": places(ana.get("scenes")),
         "quality": quality(lv, spans, room, ana, kind=kind),
         "cut_off": looks_cut_off(segments, info.get("duration_s")) if segments else None,  # needs a transcript
         "script": (match["script"] or {}).get("name"),

@@ -250,7 +250,7 @@ class VoiceTest(unittest.TestCase):
         self.assertIsNone(detection.who(C, library))
         rep = self.track("ZOOM0001.WAV", A, C)
         rep["speakers"] = detection.speakers(rep, library)
-        self.assertEqual(rep["speakers"], [{"name": "Host A", "share": 0.67}, {"name": None, "share": 0.33}])
+        self.assertEqual(rep["speakers"], [{"name": "Host A", "share": 0.67, "register": None}, {"name": None, "share": 0.33, "register": None}])
         text = mail_text(dict(rep, content="speech"), {"episode_dir": "X"}, "", lang="en")
         self.assertIn("Voices: Host A 67%, voice 2 33%.", text)
 
@@ -344,3 +344,19 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(conf({"script": "s", "script_fidelity": 0.7}, planned=True), ("A", ["name", "content", "plan"]))
         self.assertEqual(conf({"script": None, "reason": {"code": "tie"}}, planned=True)[0], "D")
         self.assertEqual(conf({})[0], "D")
+
+
+class PitchTest(unittest.TestCase):
+    def test_pitch(self):
+        try:
+            import numpy as np
+            import analyse_audio as aa
+            import librosa  # noqa: F401  (only to skip without it)
+        except ImportError:
+            self.skipTest("librosa not installed (lives in .venv-analysis)")
+        t = np.arange(0, 5, 1 / 16000)
+        for hz in (110, 210):
+            tone = (0.5 * np.sin(2 * np.pi * hz * t) + 0.2 * np.sin(4 * np.pi * hz * t)).astype("float32")
+            self.assertAlmostEqual(aa.pitch(tone, 16000, [[0, 5]]), hz, delta=3)
+        self.assertEqual([detection.register({"_voices": [{"pitch_hz": h}]}) for h in (110, 165, 210, None)],
+                         ["low", None, "high", None])

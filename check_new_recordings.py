@@ -907,8 +907,8 @@ def main() -> None:
         ask = None if entry else plan_question(reps, plan)
         if ask:  # ambiguous: ask in the update mail instead of guessing
             reps[0].setdefault("tips", []).append(ask)
-        for r in reps:  # a plan entry found through the file name is still the name signal, not a second one
-            r["stage"], r["signals"] = confidence(r, planned=bool(entry) and entry["matched_by"] == "recorded_at")
+        for r in reps:  # found through the file name it stays the name signal; date or sound make it a second one
+            r["stage"], r["signals"] = confidence(r, planned=bool(entry) and entry["matched_by"] in ("recorded_at", "place"))
         for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
             n = (check.get("names") or {}).get(p["report"]["file"])
             if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):

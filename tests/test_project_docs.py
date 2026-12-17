@@ -77,6 +77,19 @@ class ProjectDocsTest(unittest.TestCase):
         rep = {"file": "Interview Kim.wav", "content": "speech"}
         self.assertEqual(plan_check([rep], e)["missing"], [])  # two voices on one mic is fine without a plan
 
+    def test_voice_register_and_place(self):
+        plan = parse_plan("Datum;Ort;Moderation;Gäste\n02.02.2026;Garten;Noa;Frau Kim\n02.02.2026;Studio;Noa;Herr Lio\n")
+        self.assertEqual(plan[0]["people"][1], {"name": "Kim", "role": "guest", "register": "high"})
+        low = {"file": "Interview 2.2.26.wav", "content": "speech", "_voices": [{"vec": [1.0], "pitch_hz": 110.0}]}
+        self.assertEqual(match_plan([low], plan)["people"][1]["name"], "Lio")  # two interviews that day: the voice decides
+        tracks = [dict(low, file="Tr1.wav"), {"file": "Tr2.wav", "content": "speech", "_voices": [{"vec": [0.0, 1.0], "pitch_hz": 210.0}]}]
+        names = plan_check(tracks, dict(plan[0], people=[{"name": "Noa", "role": "host"}, plan[0]["people"][1]]))["names"]
+        self.assertEqual((names["Tr2.wav"]["name"], names["Tr2.wav"]["by"]), ("Kim", "register"))
+        atmo = {"file": "ZOOM0009_TrLR.WAV", "content": "ambience", "sounds": [("Bird vocalization, bird call, bird song", 0.4)]}
+        e = match_plan([atmo], plan)
+        self.assertEqual((e["location"], e["matched_by"]), ("Garten", "place"))
+        self.assertEqual(match_plan([dict(atmo, recorded_at="2026-02-02")], plan)["location"], "Garten")  # same day: place decides
+
     def test_missed_recording(self):
         plan = parse_freetext("Aufnahme 14.01.2027 10 Uhr\nInterview 14.01.2027 15:30\nInterview 20.01.2027 11:00")
         today = date(2027, 1, 16)

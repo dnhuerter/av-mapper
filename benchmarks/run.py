@@ -168,6 +168,13 @@ def main() -> None:
     rows.append(("Plan from file name", "Interview Noa.wav (host of both) → asked in the mail, no guess",
                  pd.match_plan([{"file": "Interview Noa.wav"}], named) is None
                  and (pd.plan_question([{"file": "Interview Noa.wav"}], named) or {}).get("code") == "plan_ambiguous"))
+    two = pd.parse_plan("Datum;Ort;Moderation;Gäste\n02.02.2026;Garten;Noa;Frau Kim\n02.02.2026;Studio;Noa;Herr Lio\n")
+    low = {"file": "Interview 2.2.26.wav", "content": "speech", "_voices": [{"vec": [1.0], "pitch_hz": 110.0}]}
+    rows.append(("Voice and place", "two interviews that day, lower voice → the one with Herr Lio",
+                 (pd.match_plan([low], two) or {}).get("people", [{}, {}])[1].get("name") == "Lio"))
+    atmo = {"file": "ZOOM0009_TrLR.WAV", "content": "ambience", "sounds": [("Bird vocalization, bird call, bird song", 0.4)]}
+    rows.append(("Voice and place", "atmo with birds, no name → plan entry in the garden",
+                 (pd.match_plan([atmo], two) or {}).get("location") == "Garten"))
 
     can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:
