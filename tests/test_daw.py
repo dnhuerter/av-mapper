@@ -69,6 +69,38 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(pos, {"ZOOM0001_TrLR.WAV": 0.0, "DR0000_0001.WAV": 0.0, "DR0000_0002.WAV": 1800.0})  # gap stays
 
 
+class MarksTest(unittest.TestCase):
+    rep = {"file": "ZOOM0001_Tr1.WAV", "duration_s": 1200.0, "cut_off": True,
+           "place_changes": [[0.0, "small_room"], [930.0, "outdoors_urban"]],
+           "_voices": [{"spans": [[10, 20], [21.5, 40], [50, 51]]}, {"spans": [[100, 130]]}],
+           "speakers": [{"name": None}, {"name": "Person B"}], "tips": [{"code": "reverb"}]}
+
+    def test_track_marks(self):
+        from report_mail import marks
+        m = marks(self.rep, "Person A", lang="en")
+        self.assertEqual([(x["kind"], x["start"], x.get("end"), x["text"]) for x in m[:4]], [
+            ("place", 0.0, 930.0, "Indoors in a small room"), ("place", 930.0, 1200.0, "Outside in the street"),
+            ("speaker", 10, 40, "Person A"), ("speaker", 100, 130, "Person B")])  # 1 s turn left out, 1.5 s pause bridged
+        self.assertEqual([x["kind"] for x in m[4:]], ["note", "note"])
+        self.assertEqual(m[-1]["start"], 1199.0)  # ends mid-sentence: at the end
+
+    def test_session_marks_count_once(self):
+        a = {"name": "Mic 1", "position": 0.0, "duration": 1200.0, "marks": [
+            {"kind": "place", "code": "small_room", "start": 0.0, "end": 930.0, "text": "Inside"},
+            {"kind": "speaker", "start": 10.0, "end": 40.0, "text": "Person A"}]}
+        b = {"name": "Mic 2", "position": 5.0, "duration": 600.0, "marks": [
+            {"kind": "place", "code": "small_room", "start": 0.0, "end": 600.0, "text": "Inside"},
+            {"kind": "speaker", "start": 30.0, "end": 60.0, "text": "Person A"},  # bleed: same person, overlapping
+            {"kind": "note", "start": 0.0, "text": "reverb"}]}
+        ms = daw.session_marks([b, a])
+        self.assertEqual([(m["kind"], m["start"], m.get("end"), m["text"]) for m in ms], [
+            ("place", 0.0, 930.0, "Inside"), ("speaker", 10.0, 65.0, "Person A"), ("note", 5.0, None, "Mic 2: reverb")])
+        text = daw.rpp([dict(a, path="/a.wav", drift_ms_per_h=0, channels=1)])
+        self.assertIn('MARKER 1 0.000 "Inside" 1', text)
+        self.assertIn('NAME "Speakers"', text)
+        self.assertIn('NAME "Person A"', text)
+
+
 class WriteTest(unittest.TestCase):
     tracks = [{"name": "Person A, mic 1", "path": "/rec/a 1.wav", "position": 0.0, "duration": 2.0, "drift_ms_per_h": 0, "channels": 1},
               {"name": "Person A, mic 1", "path": "/rec/a 2.wav", "position": 4.0, "duration": 1.0, "drift_ms_per_h": 0, "channels": 1},
