@@ -951,7 +951,10 @@ def main() -> None:
                                   "source": rep.get("source_type"), "source_app": rep.get("source_app"),
                                   "sounds": [lb for lb, _ in rep.get("sounds") or []],
                                   "places": rep.get("places") or [(rep.get("room") or {}).get("place")],
-                                  "people": [v["name"] for v in rep.get("speakers") or [] if v.get("name")]}
+                                  "people": [v["name"] for v in rep.get("speakers") or [] if v.get("name")],
+                                  # no script and no plan person: a dashed strand on the timeline
+                                  "unassigned": not rep.get("script") and not ((p.get("plan") or {}).get("names") or {}).get(rep["file"]),
+                                  "story": rep.get("story")}
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
