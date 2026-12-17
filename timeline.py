@@ -74,7 +74,10 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     from matplotlib.path import Path as MPath
     from matplotlib.patches import PathPatch
 
-    ss = [s for s in sessions(archive, set(new)) if s["at"]]
+    today = datetime.now().strftime("%Y-%m-%d")  # a new session without a date just arrived: show it today, not nowhere
+    ss = [dict(s, at=s["at"] or today) for s in sessions(archive, set(new)) if s["at"] or s["new"]]
+    if not ss:
+        raise SystemExit("no dated session to draw")  # no picture beats an empty one
     day_list = sorted({s["at"][:10] for s in ss})[-days:]
     ss = [s for s in ss if s["at"][:10] in day_list]
     h0, h1, curve, lane_h = 5.0, 22.5, 0.12, 1.0
