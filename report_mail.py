@@ -76,7 +76,7 @@ TEXT = {
                       "field": "a new field recording", "memo": "a new voice memo", "ambience": "a new ambience recording",
                       "other": "a new recording"},
         "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
-        "open_timeline": "The whole archive as a timeline is attached (timeline.html): open it in your browser.",
+        "open_timeline": "Open the whole archive as a timeline", "attached": "On the phone: the same page is attached (timeline.html).",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
         "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
@@ -176,7 +176,7 @@ TEXT = {
                       "studio": "eine neue Studioaufnahme", "field": "eine neue Feldaufnahme", "memo": "ein neues Sprachmemo",
                       "ambience": "eine neue Atmo", "other": "eine neue Aufnahme"},
         "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
-        "open_timeline": "Das ganze Archiv als Zeitleiste hängt an (timeline.html): im Browser öffnen.",
+        "open_timeline": "Das ganze Archiv als Zeitleiste öffnen", "attached": "Am Handy: dieselbe Seite hängt an (timeline.html).",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
         "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
@@ -341,7 +341,7 @@ def crumbs(escaped: str) -> str:
     return re.sub(r"/(?:Users|Volumes|home)/[^\n<]+", trail, escaped)  # shortcut: a path runs to the end of its line
 
 
-def mail_html(title: str, body: str, figures: dict, attached: bool, picture: bool, lang: str = LANG, extra: str = "") -> str:
+def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG, extra: str = "") -> str:
     """The update mail in the look of the timeline page: warm paper, serif headline, the picture, calm text, three figures.
     Inline styles and tables only, so mail clients keep the layout."""
     t, e = TEXT[lang], html.escape
@@ -355,8 +355,11 @@ def mail_html(title: str, body: str, figures: dict, attached: bool, picture: boo
                     for n, lab in zip(nums, t["figures"]))
     pic = (f'<img src="cid:timeline" width="600" alt="" style="display:block;width:100%;'
            'max-width:600px;border-radius:6px;margin:8px 0 28px;border:0">') if picture else ""
-    # Gmail drops file:// links, so the timeline page travels as an attachment instead of a link
-    link = (f'<p style="margin:28px 0 0;font-size:14px;color:#6b675e">📎 {e(t["open_timeline"])}</p>' if attached else "")
+    if pic and timeline_url:  # click opens the big timeline (served on this Mac, so not for shared projects)
+        pic = f'<a href="{e(timeline_url)}">{pic}</a>'
+    link = (f'<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="display:inline-block;background:#141413;color:#faf9f5;'
+            f'text-decoration:none;border-radius:6px;padding:10px 16px;font-size:15px">{e(t["open_timeline"])} →</a></p>'
+            f'<p style="margin:8px 0 0;font-size:13px;color:#6b675e">📎 {e(t["attached"])}</p>' if timeline_url else "")
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;

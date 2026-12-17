@@ -57,11 +57,10 @@ class TimelineTest(unittest.TestCase):
                          "Project: 1 scripts, next planned recording Thursday, 2026-11-12.")
 
     def test_mail_html(self):
-        page = mail_html("New recording: <A>", "First.\n\n――――\n\nSecond.", timeline.status(ARCHIVE), True, True, lang="en")
+        page = mail_html("New recording: <A>", "First.\n\n――――\n\nSecond.", timeline.status(ARCHIVE), "http://localhost:8765/timeline.html", True, lang="en")
         self.assertIn("&lt;A&gt;", page)
         self.assertIn('src="cid:timeline"', page)
-        self.assertNotIn("file://", page)  # Gmail drops file links: the timeline page is attached instead
-        self.assertIn("timeline.html", page)
+        self.assertIn('<a href="http://localhost:8765/timeline.html"><img', page)  # Gmail keeps http links, not file://
         self.assertIn("<hr", page)
         self.assertIn(">3</div><div style=\"font-size:13px;color:#6b675e\">sessions", page)
 
