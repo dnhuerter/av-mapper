@@ -571,14 +571,19 @@ def speakers(rep: dict, library: dict) -> list[dict]:
              "register": register({"_voices": [v]})} for v in vs]
 
 
-def places(scenes: list) -> list[str]:
-    """Place codes in time order from the 30 s scene classes, repeats folded: ["small_room", "outdoors_urban"]."""
-    out = []
-    for _, label, score in scenes or []:
+def place_changes(scenes: list) -> list[list]:
+    """Where the place changes, from the 30 s scene classes: [[0.0, "small_room"], [930.0, "outdoors_urban"]]."""
+    out: list[list] = []
+    for start, label, score in scenes or []:
         code = ROOM_LABELS.get(label) if score >= 0.05 else None
-        if code and (not out or out[-1] != code):
-            out.append(code)
+        if code and (not out or out[-1][1] != code):
+            out.append([float(start), code])
     return out
+
+
+def places(scenes: list) -> list[str]:
+    """Place codes in time order, repeats folded: ["small_room", "outdoors_urban"]."""
+    return [code for _, code in place_changes(scenes)]
 
 
 # Median speaking pitch: below LOW mostly lower voices, above HIGH mostly higher ones; in between no call.
@@ -802,6 +807,7 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "sounds": [(lb, sc) for lb, sc in tags if sc >= 0.1 and lb not in ROOM_LABELS][:5],
         "room": room,
         "places": places(ana.get("scenes")),
+        "place_changes": place_changes(ana.get("scenes")),  # for the place regions in the rough cut
         "quality": quality(lv, spans, room, ana, kind=kind),
         "cut_off": looks_cut_off(segments, info.get("duration_s")) if segments else None,  # needs a transcript
         "script": (match["script"] or {}).get("name"),
