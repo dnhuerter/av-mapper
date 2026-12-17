@@ -48,11 +48,11 @@ To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same m
 
 ![The archive timeline with sample data](docs/timeline.png)
 
-Every recording session is a strand that branches off the time axis on the day it was recorded: above the line indoors, below it outdoors. Each track is a fibre in that strand, so a four-track interview with ambience reads differently from a solo studio take or a voice memo. A small illustration names the situation (studio, interview, field, atmo, memo), the figures count the voices and the waves count the ambience tracks. One search box goes through every display name, script and transcript, and a click opens the untouched original. The page runs locally in the browser and is rebuilt after every run.
+Every recording session is a strand that branches off the time axis on the day it was recorded: above the line indoors, below it outdoors. Each track is a fibre in that strand, so a four-track interview with ambience reads differently from a solo studio take or a voice memo. A small illustration names the situation (studio, interview, field, atmo, memo), the figures count the voices and the waves count the ambience tracks. A recording nobody could assign to a script or plan person yet shows as a dashed rust strand; a click shows a short description of what it sounds like. One search box goes through every display name, script and transcript, and a click opens the untouched original. The page runs locally in the browser and is rebuilt after every run.
 
 <img src="docs/update-mail.png" alt="An update mail with sample data" width="420" align="right">
 
-When new material lands, the morning mail looks like the page: a picture of the last recording days with the new session highlighted, a short personal update per session with heads-ups, the project status and the size of the archive. Both images use sample data and placeholder names.
+When new material lands, the morning mail looks like the page: a picture of the last recording days with the new session highlighted (a click on it opens the big timeline in the browser), a short personal update per session with heads-ups, the project status and the size of the archive. Both images use sample data and placeholder names.
 
 <br clear="right">
 

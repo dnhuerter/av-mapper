@@ -241,8 +241,8 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
     cells = "".join(f'<td style="padding:16px 24px 0 0;vertical-align:top"><div style="font:400 30px/1.1 Georgia,serif;'
                     f'color:#141413">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
                     for n, lab in zip(nums, t["figures"]))
-    pic = ('<img src="cid:timeline" width="600" alt="" style="display:block;width:100%;max-width:600px;border-radius:6px;'
-           'margin:8px 0 28px">') if picture else ""
+    pic = (f'<a href="{e(timeline_url)}"><img src="cid:timeline" width="600" alt="" style="display:block;width:100%;'
+           'max-width:600px;border-radius:6px;margin:8px 0 28px;border:0"></a>') if picture else ""  # click opens the big timeline
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 48px;
