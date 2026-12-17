@@ -116,6 +116,10 @@ PROJECT_NAME = os.environ.get("AVMAPPER_PROJECT_NAME", "")
 if SHARED_FOLDER_ID:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
     PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
+# Test drive (testrun.py): local folders only, no Drive and no shared projects
+LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
+if LOCAL_ONLY:
+    RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = ""
 
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".aiff", ".flac"}
@@ -263,8 +267,9 @@ def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_p
     if not template_path.exists():
         # Fallback: template in the editing folder, e.g. "01 My Template.logicx"
         found = sorted(SCHNITT_DIR.glob("*Template*.logicx"))
-        if not found:
-            return {"error": f"Template not found: {LOGIC_TEMPLATE_PATH} (and no *Template*.logicx in {SCHNITT_DIR})"}
+        if not found:  # no template: the session folder and the FCPXML rough cut still come
+            print(f"Note: no Logic template ({LOGIC_TEMPLATE_PATH}, no *Template*.logicx in {SCHNITT_DIR})")
+            return create_episode_logic_workspace(episode_dir, audio_path, script_path, with_template=False)
         template_path = found[0]
 
     target_logic_name, _ = build_episode_names(audio_path, script_path)
@@ -701,7 +706,8 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
         by_session.setdefault(key, []).append(p)
     parts = [session_text([p.get("report") or {"file": p["file"].get("name")} for p in group],
-                          {} if SHARED_FOLDER_ID else group[0].get("workspace") or {},  # no local paths for customers [p["file"].get("webViewLink", "") for p in group],
+                          {} if SHARED_FOLDER_ID else group[0].get("workspace") or {},  # no local paths for customers
+                          [p["file"].get("webViewLink", "") for p in group],
                           plan=group[0].get("plan"))
              for group in by_session.values()]
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
@@ -854,7 +860,7 @@ def save_seen_state(state: dict) -> None:
 
 
 def main() -> None:
-    service = get_drive_service()
+    service = None if LOCAL_ONLY else get_drive_service()
     recordings = list_files(service, RECORDINGS_FOLDER_ID)
     scripts = list_files(service, SCRIPTS_FOLDER_ID)
     if SHARED_FOLDER_ID:  # recordings and scripts anywhere in the shared folder
@@ -884,6 +890,9 @@ def main() -> None:
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     plan = project.get("plan") or []
+    if PROJECT_DIR:  # scripts in a local project folder (e.g. on an external drive) count like the Drive ones
+        scripts += [{"name": Path(d["name"]).name, "path": Path(PROJECT_DIR) / d["name"]}
+                    for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     # Heads-up once per planned appointment that has no recording (also on days without new files)
     alerted = set(state.get("missed_alerted", []))
@@ -936,6 +945,9 @@ def main() -> None:
                 local_script = download_file(service, matched_script["id"], target_script)
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
+        elif matched_script and matched_script.get("path"):
+            local_script = matched_script["path"]
+            script_text = read_text(local_script) or None
 
         report["script_fidelity"] = script_fidelity(segments, script_text)
         seen_ids.add(file_id)
@@ -1105,5 +1117,5 @@ def main() -> None:
 if __name__ == "__main__":
     main()
     import shares
-    if not SHARED_FOLDER_ID and shares.TOKEN_FILE.exists():  # then every folder teams shared with avmapper
+    if not (SHARED_FOLDER_ID or LOCAL_ONLY) and shares.TOKEN_FILE.exists():  # then every folder teams shared with avmapper
         shares.main()

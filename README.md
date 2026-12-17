@@ -67,6 +67,8 @@ Three weeks later the editor needs one clip: *"where is the voice memo of Person
 
 Recall combines what avmapper already knows about each track: the person (voice library and production plan), the place (room estimate, outdoors, car and road sounds), the source (voice memo, messenger, field recorder, studio, camera), the script and every word of the transcript. Filler words like "where", "the", "wo", "ich" are ignored, English and German both work, and tracks that match person, place and source rank above a passing mention in a transcript. It runs on your machine; the question and the archive never leave it except as the reply mail to you.
 
+Recall also knows where material lives when nobody on the team does anymore: *"the harbour atmo for episode 4 is on the external drive "B2", not connected right now."* The editor no longer plugs in drive after drive to look.
+
 To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same mail app password), copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.recall.plist`. It checks the inbox every 5 minutes over IMAP and answers only replies from your own receiver address.
 
 ## The archive at a glance
@@ -174,6 +176,42 @@ Sound first. Video files are already read for their sound; the picture comes lat
 - **Video picture** (shots, faces, slates), once the sound side is solid.
 
 The principles behind the matching: [architecture & roadmap](architecture_roadmap.md).
+
+## Test drive: try it on real material in minutes
+
+Everything that needs real data is tested in one go on an external drive. Set the drive up once, double-click, read the report.
+
+**How to set up the drive.** One folder per project at the top level of the drive; avmapper treats each one as its own project with its own index, voices and mail. Inside, any structure works, the way a team really keeps it:
+
+```
+TEST DRIVE/
+  Talk podcast/          two hosts, one guest now and then
+    Recordings/          one session as it came off the recorder (e.g. ZOOM0001_Tr1.WAV, _Tr2, _TrLR)
+    Docs/                production plan or to-do list, one script or outline per episode
+  Knowledge podcast/     solo host with guests
+    ...                  host takes, a remote call with its local double-ender, scripts, a copy per person
+  Documentary/           lots of reportage
+    ...                  field recorder, lavaliers, camera clips, phone memos, atmos, a plan with places
+```
+
+**What is worth putting in, per project:**
+
+- at least one file from every device you use (recorder, lavalier, phone, camera, messenger), untouched, with its factory name
+- one multitrack session (all tracks of one take), and if you have one, a take where the recorder was stopped and restarted
+- a production plan, a to-do list or call notes with dates, people and places (any format: Doc, Sheet, PDF, Word, text)
+- the scripts, and if each person gets their own copy, those copies too
+- a few things nobody labelled: a voice memo, an atmo, a file called "Neue Aufnahme 12"
+
+**Run it.** Plug in the drive and double-click `Set up test drive.command` in the avmapper folder. It updates avmapper, checks the setup (ffmpeg, transcription, analysis models, which it downloads now if missing, AAF, mail, the daily job, which it repairs if it points to an old folder), finds the drive (it asks once if several are plugged in and remembers the answer), runs every project fresh and on its own, and opens `Desktop/avmapper test run/Report.txt`: green, yellow or red for assignment, voices, plan, multitrack, rough cut per DAW, AAF, Recall (including "on drive Y, not connected right now"), check list, mail and timeline. The rough cuts land in `Desktop/avmapper test run/<project>/`. Your Drive projects, your daily index and other teams are not touched; test mails go only to you (`AVMAPPER_TEST_RECEIVER`, else your own receiver address). The drive is only read.
+
+**What only you can do (once):**
+
+- allow access when macOS asks whether Terminal or Python may read the removable drive
+- the mail app password for the avmapper sender (README Setup step 6, it lives in the launchd plist)
+- the Google sign-in for shared projects: `python3 shares.py --login` (Setup step 7)
+- the Recall job that answers replies (see Recall above)
+
+A big documentary drive can take a night: the window shows the progress, and the report opens when it is done.
 
 ## Setup (macOS)
 
