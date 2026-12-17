@@ -11,7 +11,7 @@ import workspace  # noqa: E402
 FILES = ["Edit/SHOW_S5E1/SHOW S5E1_Title_V1.logicx/Alternatives/000/ProjectData", "Edit/SHOW_S5E1/SHOW_S05_E01_fix_01.wav",
          "Edit/SHOW_S5E2/SHOW S5E2_Title_V1.logicx/x", "Edit/SHOW_S5E2/host_ready.wav", "Edit/SHOW_S5E3/host_take.wav",
          "Edit/2 Edit/SHOW_S5E9 rough.logicx/x", "Edit/00 Archive/SHOW_S5E7.logicx/x",
-         "Master/SHOW S5E1 Title Master.wav", "Master/SHOW_E505_Title_Master.mp3", "Master/Ad-Break IN.wav",
+         "Master/SHOW S5E1 Title Master.wav", "Master/SHOW_E505_Title_Master.mp3", "Master/Ad-Break IN.wav", "Master/Master Files.logicx/x",
          "Music & SFX/Library/drone S5E1.mp3", "Music & SFX/cue.wav", "SHOW Ad/whoosh.wav", "Archive/setup.pdf",
          "Edit/SHOW_S5E1/notes.pdf"]
 
@@ -53,6 +53,19 @@ class WorkspaceTest(unittest.TestCase):
         self.assertIn("S5E1: mastered", search.status("ist S5E1 gemastert?", cache))
         self.assertIn("S5E4: nothing", search.status("is s05e04 done", cache))
         self.assertEqual(search.status("memo in the car", cache), "")
+
+    def test_without_codes(self):
+        """A show without episode codes: script titles and session folders find the episode, any folder names."""
+        for f in ["Cut/Chapter Harbour/harbour v3.rpp", "Cut/Chapter Harbour/harbour mix.wav", "Cut/Chapter Storm/storm v1.rpp", "Cut/Template.logicx/x",
+                  "Cut/loose.wav", "Finals/The Dike Final Master.wav", "Finals/Harbour.wav"]:
+            (self.root / "doc" / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / "doc" / f).write_text("")
+        e = workspace.scan(self.root / "doc", scripts=["Copy of The Dike at Night.txt", "Copy of Harbour.docx"])["episodes"]
+        self.assertEqual(e["Copy of The Dike at Night"]["status"], "mastered")  # "Master" in the file name, title word "dike"
+        self.assertEqual((e["Copy of Harbour"]["status"], len(e["Copy of Harbour"]["audio"])), ("in edit", 2))  # by title, any folder name
+        self.assertEqual(e["Chapter Storm"]["status"], "in edit")  # no code, no script: the session folder is the unit
+        self.assertNotIn("Cut", e)  # a template is no episode session
+        self.assertIn("Copy of Harbour: in edit", workspace.answer({"episodes": e}, "is harbour done?"))
 
 
 if __name__ == "__main__":
