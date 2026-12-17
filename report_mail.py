@@ -2,13 +2,26 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 from datetime import date, datetime
 
 from detection import _track_base, advice, light
 
-LANG = os.environ.get("AVMAPPER_MAIL_LANG", "en")
+def _lang() -> str:
+    """Mail language from the environment, else from avmapper.local.json, so every launchd job writes the same language."""
+    if os.environ.get("AVMAPPER_MAIL_LANG"):
+        return os.environ["AVMAPPER_MAIL_LANG"]
+    config = os.environ.get("AVMAPPER_CONFIG_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "avmapper.local.json")
+    try:
+        with open(config, encoding="utf-8") as f:
+            return json.load(f).get("AVMAPPER_MAIL_LANG") or "en"
+    except (OSError, ValueError, AttributeError):
+        return "en"
+
+
+LANG = _lang()
 
 TEXT = {
     "en": {
