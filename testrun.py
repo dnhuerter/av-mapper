@@ -38,7 +38,7 @@ def row(name: str, ok: str, text: str) -> tuple[str, str, str]:
 def daily_job(plist: Path) -> tuple[str, str]:
     """The 06:00 job must point to this folder; after the folder moved it pointed nowhere. Fixed in place."""
     if not plist.exists():
-        return "yellow", "not installed (README, Setup step 6)"
+        return "yellow", "not installed (docs/setup.md, step 6)"
     data = plistlib.loads(plist.read_bytes())
     script = Path(data["ProgramArguments"][-1])
     if script.exists():
@@ -64,7 +64,7 @@ def checks() -> list[tuple[str, str, str]]:
     rows.append(row("ffmpeg", "green" if shutil.which(FFMPEG) or Path(FFMPEG).exists() else "red",
                     FFMPEG if shutil.which(FFMPEG) or Path(FFMPEG).exists() else "not found: brew install ffmpeg"))
     rows.append(row("Transcription", "green" if c.WHISPER_VENV_PYTHON.exists() else "red",
-                    "Whisper ready" if c.WHISPER_VENV_PYTHON.exists() else ".venv-whisper missing (README, Setup step 1)"))
+                    "Whisper ready" if c.WHISPER_VENV_PYTHON.exists() else ".venv-whisper missing (docs/setup.md, step 1)"))
     if ANALYSIS_PYTHON.exists():  # loads the models now, so the run does not stall on downloads
         got = subprocess.run([str(ANALYSIS_PYTHON), "-c", "import sys; sys.path.insert(0, sys.argv[1]); import analyse_audio as a; "
                               "[a.model(n) for n in a.MODELS]; import panns_inference, onnxruntime, brouhaha", str(BASE)],
@@ -73,7 +73,7 @@ def checks() -> list[tuple[str, str, str]]:
                         "PANNs, Brouhaha, DNSMOS, WeSpeaker ready" if got.returncode == 0
                         else (got.stderr.strip().splitlines() or ["failed"])[-1][:160]))
     else:
-        rows.append(row("Analysis models", "red", ".venv-analysis missing (README, Setup step 3)"))
+        rows.append(row("Analysis models", "red", ".venv-analysis missing (docs/setup.md, step 3)"))
     import daw
     found = daw.detect([c.SCHNITT_DIR, Path.home() / "Music", Path.home() / "Documents"])
     rows.append(row("DAW", "green" if found else "yellow", found or "none found, rough cuts as FCPXML"))
@@ -84,9 +84,9 @@ def checks() -> list[tuple[str, str, str]]:
                     f"test mails only to {receiver(c)}" if mail else "sender, app password or receiver missing"))
     rows.append(row("Daily job", *daily_job(AGENTS / "com.avmapper.checkrecordings.plist")))
     rows.append(row("Recall by mail", "green" if (AGENTS / "com.avmapper.recall.plist").exists() else "yellow",
-                    "answers replies" if (AGENTS / "com.avmapper.recall.plist").exists() else "your step: README, Recall"))
+                    "answers replies" if (AGENTS / "com.avmapper.recall.plist").exists() else "your step: docs/setup.md, Recall"))
     rows.append(row("Shared projects", "green" if (BASE / "Credentials" / "oauth_token.json").exists() else "yellow",
-                    "signed in" if (BASE / "Credentials" / "oauth_token.json").exists() else "your step: README, Setup step 7"))
+                    "signed in" if (BASE / "Credentials" / "oauth_token.json").exists() else "your step: docs/setup.md, step 7"))
     return rows
 
 
