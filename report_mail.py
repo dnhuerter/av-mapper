@@ -61,6 +61,9 @@ TEXT = {
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
         "missed_any": "the planned recording", "missed_time": " at {time}",
+        "drives_subject": "[avmapper] External drive not connected",
+        "drive_away": "Heads-up: the drive “{name}” has not been connected since {day}. It holds {n} recording(s) from the "
+                      "archive; they stay in the index and searchable, plug the drive in to open them.",
         "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
         "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
@@ -138,6 +141,9 @@ TEXT = {
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
         "missed_any": "die geplante Aufnahme", "missed_time": " um {time} Uhr",
+        "drives_subject": "[avmapper] Externe Platte nicht angeschlossen",
+        "drive_away": "Heads-up: Die Platte „{name}“ war seit {day} nicht mehr angeschlossen. Darauf liegen {n} Aufnahme(n) "
+                      "aus dem Archiv; sie bleiben im Index und auffindbar, zum Öffnen die Platte anschließen.",
         "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
         "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
@@ -216,6 +222,13 @@ def missed_text(entries: list[dict], lang: str = LANG) -> tuple[str, str]:
                                 time=t["missed_time"].format(time=e["time"]) if e.get("time") else "")
              for e in entries]
     return t["missed_subject"], "\n\n".join(lines) + "\n"
+
+
+def drives_text(drives: list[dict], lang: str = LANG) -> tuple[str, str]:
+    """Subject and body for known external drives that have been unplugged a while (sources.update_memory)."""
+    t = TEXT[lang]
+    lines = [t["drive_away"].format(name=d["name"], day=_day(d["last_seen"], t, lang), n=d["recordings"]) for d in drives]
+    return t["drives_subject"], "\n\n".join(lines) + "\n"
 
 
 def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG, archive: bool = True) -> str:
