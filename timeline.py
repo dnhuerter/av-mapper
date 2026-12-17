@@ -199,7 +199,7 @@ h3{font:400 24px/1.2 Georgia,serif;margin:28px 0 10px}h3 .mute{font:14px system-
 li b{font-weight:600}a{color:var(--ink);text-decoration-color:var(--rule);text-underline-offset:3px}a:hover{text-decoration-color:var(--ink)}
 mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 </style></head><body><main>
-<p class="mono">avmapper · archive · /*STAMP*/</p><h1 id="head"></h1>
+<p class="mono">avmapper · archive · /*STAMP*/ · <a href="map.html">project map</a></p><h1 id="head"></h1>
 <div class="keys">${KEYS}</div>
 <input id="q" type="search" placeholder="Ask Recall, e.g. voice memo Person A in the car" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
