@@ -23,7 +23,7 @@ from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describ
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
                           production_memory, read_text, setup_check)
-from report_mail import LANG, TEXT, display_name, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
+from report_mail import LANG, TEXT, display_name, marks, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -1059,6 +1059,9 @@ def main() -> None:
         if not folder.exists():
             continue
         title = folder.name.split("_", 1)[-1] + (f" {ws['added']}" if ws.get("added") else "")  # a retake never overwrites
+        for p in members:  # places, speakers and heads-ups as markers on the timeline
+            person = (((p.get("plan") or {}).get("names") or {}).get(p["report"]["file"]) or {}).get("name")
+            p["report"]["_marks"] = marks(p["report"], person)
         try:
             ws["daw"], ws["rough_cut"] = daw_name, [str(x) for x in daw.write(
                 daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG)]

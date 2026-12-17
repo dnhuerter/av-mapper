@@ -217,6 +217,31 @@ def _fmt(template: str, item: dict) -> str:
     return template.format(**{k: ", ".join(v) if isinstance(v, list) else v for k, v in item.items() if k != "code"})
 
 
+def marks(rep: dict, person: str | None = None, lang: str = LANG) -> list[dict]:
+    """What the rough cut shows on a track, in file time: where it was recorded (a region per place),
+    who speaks when (turns of 3 s or more, pauses under 3 s bridged) and the heads-ups at the spot."""
+    t, dur, out = TEXT[lang], rep.get("duration_s") or 0, []
+    changes = rep.get("place_changes") or []
+    for i, (start, code) in enumerate(changes):
+        end = changes[i + 1][0] if i + 1 < len(changes) else dur
+        out.append({"kind": "place", "code": code, "start": start, "end": end, "text": t["where"][code][:1].upper() + t["where"][code][1:]})
+    for i, v in enumerate(rep.get("_voices") or []):
+        sp = (rep.get("speakers") or [])[i] if i < len(rep.get("speakers") or []) else {}
+        label = sp.get("name") or (person if i == 0 else None) or t["voice_n"].format(n=i + 1)
+        turns: list[list[float]] = []
+        for a, b in v.get("spans") or []:
+            if turns and a - turns[-1][1] < 3:
+                turns[-1][1] = b
+            else:
+                turns.append([a, b])
+        out += [{"kind": "speaker", "start": a, "end": b, "text": label} for a, b in turns if b - a >= 3]
+    out += [{"kind": "note", "start": 0.0, "text": _fmt(t["tips"][x["code"]], x)} for x in rep.get("tips") or []
+            if x.get("code") in t["tips"]]
+    if rep.get("cut_off"):
+        out.append({"kind": "note", "start": max(0.0, dur - 1), "text": t["cut_off"].rstrip(".")})
+    return out
+
+
 def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str:
     """Readable track name for index, mail and folders, e.g. "Person A, voice track, studio, mic 1".
     The original file keeps its name and place; this name only points to it."""
