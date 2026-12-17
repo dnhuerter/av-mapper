@@ -7,7 +7,7 @@ sys.path.insert(0, str(ROOT))
 from datetime import date  # noqa: E402
 
 from project_docs import (build_index, classify, match_plan, missed_recordings, parse_freetext, parse_plan,  # noqa: E402
-                          plan_check, plan_question, read_text, script_setup, setup_check)
+                          homes, plan_check, plan_question, read_text, script_setup, setup_check)
 from report_mail import display_name  # noqa: E402
 
 SOLO = ("SHOW (case, 2017)\nS01E05: Title\nCall-To-Action:\n"
@@ -64,6 +64,15 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(match_plan([{"file": "Interview Lio.wav"}], plan)["date"], "2026-02-09")
         self.assertIsNone(match_plan([{"file": "Interview Noa.wav"}], plan))  # host of both: ambiguous
         self.assertIsNone(match_plan([{"file": "Interview 3.3.26.wav"}], plan))  # date not in the plan
+        # no year in the name: the plan's year, the time stamp picks among years; "Take 1.2" is a version, no date
+        self.assertEqual(match_plan([{"file": "Aufnahme 2.2..wav"}], plan)["date"], "2026-02-02")
+        self.assertEqual(match_plan([{"file": "Aufnahme 9.2. Lio.wav"}], plan)["date"], "2026-02-09")
+        two_years = plan + parse_plan("Datum;Moderation;Gäste\n02.02.2027;Noa;Mo\n")
+        self.assertIsNone(match_plan([{"file": "Aufnahme 2.2..wav"}], two_years))
+        self.assertEqual(match_plan([{"file": "Aufnahme 2.2..wav", "recorded_at": "2027-02-02"}], two_years)["date"], "2027-02-02")
+        self.assertEqual(plan_question([{"file": "Aufnahme 4.4..wav", "recorded_at": "2026-04-04"}], plan),
+                         {"code": "plan_unknown_day", "day": "2026-04-04"})
+        self.assertIsNone(match_plan([{"file": "Interview Take 1.2.wav"}], plan))
         # the metadata date is an export date with nothing planned: the name still decides
         self.assertEqual(match_plan([{"file": "Aufnahme 2.2.26.wav", "recorded_at": "2026-05-01"}], plan)["date"], "2026-02-02")
         self.assertEqual(plan_question([{"file": "Interview Noa.wav"}], plan),
@@ -76,6 +85,14 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(({p["name"] for p in e["people"]}, e["matched_by"]), ({"Noa", "Kim"}, "script"))
         rep = {"file": "Interview Kim.wav", "content": "speech"}
         self.assertEqual(plan_check([rep], e)["missing"], [])  # two voices on one mic is fine without a plan
+
+    def test_homes_from_script(self):
+        text = ("Noa: Kim, 34, aus Leipzig, kennt den Hof seit Jahren.\nNoa: Lio lebt in Halle-Neustadt.\n"
+                "Viele Grüße aus Berlin.\nKim aus dem Team sagt Hallo.\nMo lives in Leeds.\n")
+        self.assertEqual({k: v for k, v in homes(text).items() if k in ("Kim", "Lio", "Mo")},
+                         {"Kim": "Leipzig", "Lio": "Halle-Neustadt", "Mo": "Leeds"})
+        idx = build_index([("Skript Folge 3.txt", "Noa: Heute mit Kim aus Leipzig.\nKim: Hallo!\n")])
+        self.assertEqual(idx["homes"]["Kim"], "Leipzig")
 
     def test_voice_register_and_place(self):
         plan = parse_plan("Datum;Ort;Moderation;Gäste\n02.02.2026;Garten;Noa;Frau Kim\n02.02.2026;Studio;Noa;Herr Lio\n")

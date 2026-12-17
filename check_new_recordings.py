@@ -117,6 +117,8 @@ if SHARED_FOLDER_ID:
 
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".aiff", ".flac"}
+# Video: only the sound is analysed (ffmpeg reads the audio stream), the original stays where it is
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"}
 SCRIPT_EXTENSIONS = {".txt", ".md", ".rtf", ".docx", ".pdf", ".gdoc"}
 
 SMTP_SERVER = _env_first("AVMAPPER_SMTP_SERVER", "PODCAST_HELPER_SMTP_SERVER", default="smtp.gmail.com")
@@ -861,7 +863,7 @@ def main() -> None:
         name = f.get("name", "")
         ext = Path(name).suffix.lower()
         mime = (f.get("mimeType") or "").lower()
-        if ext in AUDIO_EXTENSIONS or mime.startswith("audio/"):
+        if ext in AUDIO_EXTENSIONS | VIDEO_EXTENSIONS or mime.startswith(("audio/", "video/")):
             owner_email = ""
             owners = f.get("owners") or []
             if owners:
@@ -869,7 +871,7 @@ def main() -> None:
             if ALLOWED_UPLOADER_EMAIL and owner_email and owner_email != ALLOWED_UPLOADER_EMAIL.lower():
                 continue
             audio_items.append(f)
-    local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS)
+    local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS)
     audio_items += local_items
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
@@ -900,6 +902,10 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         mirrored = Path(RECORDINGS_DIR) / name if RECORDINGS_DIR else None
+        is_video = Path(name).suffix.lower() in VIDEO_EXTENSIONS or (item.get("mimeType") or "").startswith("video/")
+        if is_video and not item.get("path") and not (mirrored and mirrored.is_file()):
+            print(f"Skipping video {name}: read only from a local source or the Drive mirror, never downloaded")
+            continue  # stays unseen: picked up once the mirror has it
         local_audio = item.get("path") or (mirrored if mirrored and mirrored.is_file() else None) or download_file(service, file_id, DOWNLOAD_DIR / name)
         segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
@@ -935,6 +941,7 @@ def main() -> None:
     # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
     # Real names: private, local only, gitignored
     voices_file = CACHE_DIR / "voices.json"
+    home = project.get("homes") or {}  # where people live, read from the scripts
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
     for p in processed:
         p["report"]["speakers"] = speakers(p["report"], library)
@@ -946,7 +953,8 @@ def main() -> None:
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         # one folder and one Logic project per session: all its tracks (other mics, recorders, camera) link in there
-        lead = next((p for p in members if p["script"]), None) or max(members, key=lambda p: p["report"].get("duration_s") or 0)
+        lead = next((p for p in members if p["script"]), None) or max(  # a sound track leads, the camera follows
+            members, key=lambda p: (p["report"].get("source_type") != "camera", p["report"].get("duration_s") or 0))
         lead_audio, local_script = lead["original"], lead["local_script"]
         _, episode_slug = build_episode_names(lead_audio, local_script)
         parts = lead["report"]["name_parts"]
@@ -981,11 +989,11 @@ def main() -> None:
             if n and n.get("by") in ("voice", "deduced"):
                 if rep.get("_voices"):
                     learn(library, n["name"], rep["_voices"][0]["vec"])
-                remember(library, n, rep, ((check.get("entry") or {}).get("location")))
+                remember(library, n, rep, (check.get("entry") or {}).get("location") or home.get(n["name"]))
             elif not n and rep.get("content") == "speech":
                 main = (rep.get("speakers") or [{}])[0]
                 if main.get("name") and main.get("share", 0) >= 0.8:  # recognised by voice alone: certain too
-                    remember(library, {"name": main["name"]}, rep)
+                    remember(library, {"name": main["name"]}, rep, home.get(main["name"]))
                 elif not main.get("name") and (hint := guess_person(rep, library, p["transcript"])):
                     t = TEXT[LANG]  # a hint with confidence: the update mail asks instead of assigning
                     rep.setdefault("tips", []).append(dict(hint, role=t["roles"].get(hint["role"], ""),
