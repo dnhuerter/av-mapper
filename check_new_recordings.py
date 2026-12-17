@@ -18,8 +18,8 @@ from googleapiclient.http import MediaIoBaseDownload
 import search
 import sources
 import timeline
-from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, learn, link_double_enders, multitrack_check,
-                       parse_name, script_fidelity, speakers, tokenize_name)
+from detection import (ANALYSIS_PYTHON, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
+                       multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import build_index, match_plan, missed_recordings, plan_check, plan_question, read_text, setup_check
 from report_mail import LANG, TEXT, display_name, drives_text, mail_html, missed_text, session_text, status_text, story, subject
 
@@ -906,7 +906,8 @@ def main() -> None:
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
 
-    # Known voices (name → fingerprint): private, local only, gitignored
+    # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
+    # Real names: private, local only, gitignored
     voices_file = BASE_DIR / ".cache" / "voices.json"
     library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
     for p in processed:
@@ -924,10 +925,21 @@ def main() -> None:
             reps[0].setdefault("tips", []).append(ask)
         for r in reps:  # found through the file name it stays the name signal; date or sound make it a second one
             r["stage"], r["signals"] = confidence(r, planned=bool(entry) and entry["matched_by"] in ("recorded_at", "place"))
-        for p in members:  # only voice-confirmed or unambiguous names teach the library, never plan order
-            n = (check.get("names") or {}).get(p["report"]["file"])
-            if n and n.get("by") in ("voice", "deduced") and p["report"].get("_voices"):
-                learn(library, n["name"], p["report"]["_voices"][0]["vec"])
+        for p in members:  # only voice-confirmed or unambiguous names teach the memory, never plan order
+            rep = p["report"]
+            n = (check.get("names") or {}).get(rep["file"])
+            if n and n.get("by") in ("voice", "deduced"):
+                if rep.get("_voices"):
+                    learn(library, n["name"], rep["_voices"][0]["vec"])
+                remember(library, n, rep, ((check.get("entry") or {}).get("location")))
+            elif not n and rep.get("content") == "speech":
+                main = (rep.get("speakers") or [{}])[0]
+                if main.get("name") and main.get("share", 0) >= 0.8:  # recognised by voice alone: certain too
+                    remember(library, {"name": main["name"]}, rep)
+                elif not main.get("name") and (g := guess_person(rep, library, p["transcript"])):
+                    t = TEXT[LANG]  # a hint with confidence: the update mail asks instead of assigning
+                    rep.setdefault("tips", []).append(dict(g, role=t["roles"].get(g["role"], ""),
+                                                           why=[t["why"].get(w, w) for w in g["why"]]))
         mt = multitrack_check([p["report"] for p in members])
         g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
