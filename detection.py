@@ -412,7 +412,8 @@ def tips(rep: dict) -> list[dict]:
         out.append({"code": "reverb"})
     noise = [lb for lb, _ in rep.get("sounds") or [] if lb in DISTURBANCES]
     if noise and speech:
-        out.append({"code": "disturbance", "sounds": noise})
+        at = next((m[0] for m in rep.get("_moments") or [] if m[1] in noise), None)
+        out.append({"code": "disturbance", "sounds": noise, **({"at": at} if at is not None else {})})
     if q.get("level_spread_db") and q["level_spread_db"] > 6:
         out.append({"code": "level_spread"})
     if rep.get("source_type") in ("messenger", "voice_memo") and (rep.get("duration_s") or 0) > MOBILE_MAX_S:
@@ -421,6 +422,10 @@ def tips(rep: dict) -> list[dict]:
         out.append({"code": "remote"})
     if rep.get("source_type") == "camera":
         out.append({"code": "camera_reference"})
+    worst = rep.get("_worst") or {}
+    for x in out:  # the rough cut marker goes where it is worst, not to the start of the track
+        if x["code"] in ("snr", "reverb") and worst.get(x["code"]) is not None:
+            x["at"] = worst[x["code"]]
     return out
 
 
@@ -463,6 +468,36 @@ def multitrack_check(reports: list[dict], sync: dict | None = None) -> dict:
             elif not owner:
                 bleed.append({"code": "second_voice", "source": ra["file"], "tracks": [], "seconds": v["seconds"]})
     return {"lead_share": share, "bleed": bleed}
+
+
+WORST_FIRST = ("very_reverberant", "snr", "reverberant", "noise_floor", "bleed", "dnsmos", "level_spread")
+
+
+def light(rep: dict, bleed: list[dict] | None = None) -> dict | None:
+    """Quality as a traffic light for one track, with the one reason that matters most.
+    From the 1-5 score (Brouhaha SNR and C50, DNSMOS, levels); another mic bleeding in costs one step."""
+    q = rep.get("quality")
+    if not q:
+        return None
+    why = [d["code"] for d in q["deductions"]] + ["bleed"] * any(rep["file"] in x["tracks"] for x in bleed or [])
+    score = q["score"] - ("bleed" in why)
+    return {"light": "green" if score >= 4 else "yellow" if score == 3 else "red", "score": score,
+            "why": min(why, key=WORST_FIRST.index) if why else None}
+
+
+def advice(reps: list[dict], bleed: list[dict] | None = None) -> list[dict]:
+    """Several mics on the same voice (lav and boom, a backup recorder): which one to take and why not the other."""
+    tracks = [(r, lt) for r in reps if r.get("content") == "speech" and (lt := light(r, bleed))]
+    out, used = [], set()
+    for r, lt in sorted(tracks, key=lambda x: -x[1]["score"]):
+        vec = (r.get("_voices") or [{}])[0].get("vec")
+        if r["file"] in used or not vec:
+            continue
+        same = [(o, ol) for o, ol in tracks if o is not r and o["file"] not in used and (o.get("_voices") or [{}])[0].get("vec")
+                and _sim(vec, o["_voices"][0]["vec"]) >= VOICE_MATCH]
+        used |= {r["file"]} | {o["file"] for o, _ in same}
+        out += [{"take": r["file"], "over": o["file"], "why": ol["why"]} for o, ol in same if ol["score"] < lt["score"] and ol["why"]]
+    return out
 
 
 def align(remote: str, local: str) -> dict:
@@ -510,7 +545,7 @@ def _sim(a: list[float], b: list[float]) -> float:
 
 def who(vec: list[float], library: dict) -> str | None:
     """Known person with the most similar voice, if similar enough. library = {name: {"vec", "n"}}, kept locally."""
-    voiced = [k for k in library if library[k].get("vec")]  # profiles without a voice sample yet are skipped
+    voiced = [k for k in library if library[k].get("vec") and not ruled_out(library[k], vec)]  # no sample yet, or a "no"
     best = max(voiced, key=lambda k: _sim(vec, library[k]["vec"]), default=None)
     return best if best and _sim(vec, library[best]["vec"]) >= VOICE_MATCH else None
 
@@ -520,6 +555,16 @@ def learn(library: dict, name: str, vec: list[float]) -> None:
     old = library.get(name) or {}
     n, mean = old.get("n", 0), old.get("vec") or [0.0] * len(vec)
     library[name] = dict(old, vec=[round((x * n + y) / (n + 1), 4) for x, y in zip(mean, vec)], n=n + 1)
+
+
+def exclude(library: dict, name: str, vec: list[float]) -> None:
+    """Remember a "no": this voice is not this person (at most 20 samples per person)."""
+    p = library.setdefault(name, {})
+    p["not"] = ((p.get("not") or []) + [vec])[-20:]
+
+
+def ruled_out(p: dict, vec: list[float] | None) -> bool:
+    return bool(vec) and any(_sim(vec, x) >= VOICE_MATCH for x in p.get("not") or [])
 
 
 def setting(rep: dict) -> str | None:
@@ -543,11 +588,11 @@ def remember(library: dict, person: dict, rep: dict, location: str | None = None
 def guess_person(rep: dict, library: dict, transcript: str = "") -> dict | None:
     """Cross-reference for a track nobody could name: the one person whose profile fits its usual device,
     setting and voice register, or whose plan location is mentioned. A hint with a confidence, never an assignment."""
-    found = []
+    found, vec = [], (rep.get("_voices") or [{}])[0].get("vec")
     for name, p in library.items():
         n = sum((p.get("devices") or {}).values())
-        if not n or (register(rep) and p.get("register") and register(rep) != p["register"]):
-            continue  # nothing learned yet, or the voice register rules them out
+        if not n or (register(rep) and p.get("register") and register(rep) != p["register"]) or ruled_out(p, vec):
+            continue  # nothing learned yet, the voice register rules them out, or a reply said no
         why = [v for k, v in (("devices", rep.get("device_group") or rep.get("source_type")), ("settings", setting(rep)))
                if v and (p.get(k) or {}).get(v, 0) / n >= 0.5]
         why += [register(rep)] if why and register(rep) and p.get("register") else []
@@ -808,6 +853,8 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "room": room,
         "places": places(ana.get("scenes")),
         "place_changes": place_changes(ana.get("scenes")),  # for the place regions in the rough cut
+        "_moments": ana.get("moments") or [],  # [start_s, label, score] every 30 s, for heads-ups at the right spot
+        "_worst": {"snr": bh.get("snr_worst_s"), "reverb": bh.get("c50_worst_s")},
         "quality": quality(lv, spans, room, ana, kind=kind),
         "cut_off": looks_cut_off(segments, info.get("duration_s")) if segments else None,  # needs a transcript
         "script": (match["script"] or {}).get("name"),
