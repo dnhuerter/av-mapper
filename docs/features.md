@@ -3,7 +3,7 @@
 The short version is in the [README](../README.md). This page lists every capability as it works today.
 
 
-- Scans your recordings source once a day at 06:00 local time (launchd, configurable) and only mails you when something new arrived. Sources: a Google Drive folder plus any local folders you list, which covers Dropbox, OneDrive and external drives (see below).
+- Scans your recordings source once a day at 06:00 local time (launchd, configurable) and only mails you when something new arrived. Sources: a Google Drive folder (with every subfolder, e.g. a "done" folder) plus any local folders you list, which covers Dropbox, OneDrive and external drives (see below).
 - **Transcribes every new recording first** (Whisper). Without a transcript, Brouhaha's voice activity detection stands in.
 - **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
 - **Reads video files for their sound** (`.mp4`, `.mov`, `.mxf`, `.mts` and the like): ffmpeg pulls only the audio stream for analysis, the clip counts as camera sound (reference and backup, never the lead track of a session), and the original is never copied or downloaded. Clips are read from local sources and the Drive mirror only, because pulling gigabytes of video through the Drive API would be a copy.

@@ -73,6 +73,21 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(shares.cache_dir("../x"), shares.cache_dir("x"))  # no way out of .cache/projects
 
 
+class WalkTest(unittest.TestCase):
+    def test_recordings_in_subfolders_keep_their_folder(self):
+        try:
+            import check_new_recordings as c
+        except ImportError:
+            self.skipTest("Google API libraries not installed")
+        tree = {"R": [{"id": "d", "name": "done", "mimeType": "application/vnd.google-apps.folder"},
+                      {"id": "1", "name": "a.wav"}], "d": [{"id": "2", "name": "b.wav"}]}
+        with mock.patch.object(c, "list_files", lambda _s, fid: tree.get(fid, [])):
+            files = {f["name"]: f for f in c.walk(None, "R")}
+        self.assertEqual(files["b.wav"]["folder"], "done/")
+        self.assertNotIn("path", files["b.wav"])  # "path" means a local file to main()
+        self.assertEqual(c.walk(None, ""), [])  # no recordings folder set
+
+
 class RecallRoutingTest(unittest.TestCase):
     def test_reply_goes_to_its_own_project_only(self):
         r = reply("Host <host@example.com>", "Re: [avmapper · One] New recording: voice track")
@@ -85,6 +100,11 @@ class RecallRoutingTest(unittest.TestCase):
         r = reply("me@example.com", "Re: [avmapper] 3 new recordings")
         self.assertTrue(search.mine(r, "me@example.com", None))
         self.assertFalse(search.mine(r, "me@example.com", "One"))
+
+    def test_local_archive_with_own_tag(self):
+        r = reply("me@example.com", "Re: [avmapper · Show] 3 new recordings")
+        self.assertTrue(search.mine(r, "me@example.com", None, "Show"))
+        self.assertFalse(search.mine(r, "me@example.com", None, "Other"))  # another project's tag stays out
 
     def test_shared_answer_has_no_local_paths(self):
         hits = [{"name": "memo, car", "original": "/Users/x/secret/memo.m4a", "drive_link": "https://drive/1",
