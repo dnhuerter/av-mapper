@@ -51,6 +51,12 @@ class SearchTest(unittest.TestCase):
             self.assertIn("is Person C", search.learned(arc, "Q7 that's Person C", "", Path(d)))
             self.assertEqual(json.loads(Path(d, "archive_index.json").read_text())["/rec/w.wav"]["people"], ["Person C"])
             self.assertIn("Person C", json.loads(Path(d, "voices.json").read_text()))
+            Path(d, "project_index.json").write_text(json.dumps({"plan": [], "documents": []}))
+            questions.save(Path(d), {"next": 8, "open": {"Q8": {"code": "who", "original": "/rec/w.wav",
+                                                                 "files": ["/rec/w.wav"], "rep": {}}}})
+            search.learned(arc, "Q8 that's Person D", "", Path(d))
+            memory = json.loads(Path(d, "project_index.json").read_text())["memory"]  # the plan is corrected too
+            self.assertIn("Person D", memory["people"])
             self.assertIsNone(search.learned(arc, "where is the car memo", "", Path(d)))  # a Recall search
 
     def test_timeline_page_has_tags(self):

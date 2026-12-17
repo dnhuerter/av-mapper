@@ -15,7 +15,7 @@ Every rough cut also shows what avmapper heard, at the spot:
 
 - **Places** as regions: where the recording happens and where it changes (every 30 s, e.g. indoors in the flat, then out in the street), coloured warm indoors, green in nature, grey-blue in the street. A place that several mics heard counts once.
 - **Speakers** by name (plan, voice library, else "voice 2"): turns of 3 s or more, short pauses bridged; the same person heard on two mics is one turn.
-- **Heads-ups** (reverb, noise floor, outside noise, level swings, remote mic, double-ender, a take that ends mid-sentence) as red markers on the track they belong to.
+- **Heads-ups** (reverb, noise floor, outside noise, level swings, remote mic, double-ender, a take that ends mid-sentence) as red markers on the track they belong to, at the spot where it is worst (noisiest or most reverberant 10 s, first outside noise); file-wide ones such as the noise floor at the track start.
 
 | Format | Places | Speakers | Heads-ups |
 |---|---|---|---|
