@@ -82,7 +82,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     ss = [s for s in ss if s["at"][:10] in day_list]
     h0, h1, curve, lane_h = 5.0, 22.5, 0.12, 1.0
     x = lambda s, h: day_list.index(s["at"][:10]) + (min(max(h, h0), h1) - h0) / (h1 - h0)  # noqa: E731
-    fig, ax = plt.subplots(figsize=(6, 2.6), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.4, 2.6), dpi=200)
     lanes = {False: [], True: []}
     top, tag = 0, None
     for s in ss:
@@ -100,8 +100,14 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
             p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o)],
                       [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
             amb = s["tracks"][i].get("kind") == "ambience"
-            ax.add_patch(PathPatch(p, fill=False, lw=3.8 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
-                                   ec=("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b", alpha=1 if s["new"] else .5))
+            ec = ("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b"
+            # felt-tip look: a wobbly stroke over a wider, faint bleed of the same ink, drawn by hand rather than plotted
+            strokes = [(7, .2, (3, 70, 3)), (3.8, .95, (1.8, 40, 2))] if s["new"] else [(2.6, .5, (.5, 80, 2))]
+            for lw, alpha, sketch in strokes:
+                patch = PathPatch(p, fill=False, lw=lw, capstyle="round", joinstyle="round", ec=ec, alpha=alpha,
+                                  zorder=3 if s["new"] else 1)
+                patch.set_sketch_params(*sketch)
+                ax.add_patch(patch)
         if s["new"]:
             ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
@@ -120,14 +126,15 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     ax.set_xlim(-.05, len(day_list) + .3)
     ax.set_ylim(-lim, lim)
     ax.axis("off")
-    fig.set_size_inches(6, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
+    fig.set_size_inches(6.4, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
     fig.patch.set_facecolor("#f0eee6")
     if tag:  # illustrated tile + tag next to the new strand, placed after the figure has its final size
         tx, ty, kind, text = tag
         fx, fy = fig.transFigure.inverted().transform(ax.transData.transform((tx, ty)))
         w, h = .3 / fig.get_figwidth(), .3 / fig.get_figheight()
-        right = fx + w + len(text) * .09 / 6 > .97  # keep the tag inside the picture
-        fx = min(fx, .97 - w - len(text) * .09 / 6) if right else fx
+        tag_w = w + len(text) * .07 / 6.4
+        if fx + tag_w > .97:  # no room on the right: the tag goes left of the strand, not over other days
+            fx = max(.01, fx - tag_w)
         _tile(fig.add_axes([fx, fy - h / 2, w, h]), kind)
         fig.text(fx + w + .01, fy, f" {text} ", va="center", fontsize=7, family="monospace", color="#141413",
                  bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})

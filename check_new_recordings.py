@@ -84,6 +84,7 @@ CACHE_DIR = Path(_env_first("AVMAPPER_CACHE_DIR", default=str(BASE_DIR / ".cache
 DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only
 TIMELINE = CACHE_DIR / "timeline.html"  # open in a browser: all sessions, searchable
+os.environ.setdefault("AVMAPPER_MAIL_LANG", LANG)  # the timeline picture runs as its own process
 TIMELINE_PORT = int(_env_first("AVMAPPER_TIMELINE_PORT", default="8765"))
 # Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
 PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")

@@ -85,19 +85,25 @@ def scan(root: Path, skip: set[str] = frozenset(), scripts: list[str] = ()) -> d
     return {"root": str(root), "episodes": dict(sorted(episodes.items())), "library": library}
 
 
-def answer(ws: dict, question: str) -> str:
-    """Status lines for every episode code in a Recall question, "" if it names none."""
-    lines = []
-    asked = [code(w) for w in re.findall(r"[\w.-]+", question)]
-    asked += [k for k in ws.get("episodes") or {} if not code(k) and _words(k) & _words(question)]  # "is Harbour done?"
-    for c in dict.fromkeys(asked):
-        e = (ws.get("episodes") or {}).get(c) if c else None
-        if c and not e:
-            lines.append(f"{c}: nothing in the editing folder yet.")
-        elif e:
-            lines.append(f"{c}: {e['status']}. {len(e['sessions'])} DAW session(s), {len(e['audio'])} audio file(s) "
-                         f"in the edit, {len(e['masters'])} master(s)"
-                         + (f", e.g. {Path(e['masters'][0]).name}." if e["masters"] else "."))
+STATE = re.compile(r"\b(stand|status|offen|fertig|gemastert|master|geschnitten|unbearbeitet|bearbeitet|schnitt|"
+                   r"einzig|done|open|edit|mastered|finished|left)", re.I)
+WORDS = {"en": {"mastered": "mastered", "in edit": "in the edit", "recorded": "recorded only", "none": "nothing in the editing folder yet",
+                "line": "{c}: {status}. {s} DAW session(s), {a} audio file(s) in the edit, {m} master(s)."},
+         "de": {"mastered": "gemastert", "in edit": "im Schnitt", "recorded": "nur aufgenommen", "none": "noch nichts im Schnittordner",
+                "line": "{c}: {status}. {s} DAW-Session(s), {a} Audiodatei(en) im Schnitt, {m} Master."}}
+
+
+def answer(ws: dict, question: str, lang: str = "en") -> str:
+    """Status lines for every episode code in a Recall question; without a code, but asking where the work stands,
+    one overview line per state ("mastered: S5E1, S5E2"). "" if the question is about neither."""
+    w, eps = WORDS.get(lang, WORDS["en"]), ws.get("episodes") or {}
+    codes = [c for c in dict.fromkeys(code(x) for x in re.findall(r"[\w.-]+", question)) if c]
+    codes += [k for k in eps if not code(k) and _words(k) & _words(question)]  # "is Harbour done?"
+    if not codes and STATE.search(question) and eps:
+        groups = {st: [c for c, e in eps.items() if e["status"] == st] for st in ("recorded", "in edit", "mastered")}
+        return "\n".join(f"{w[st][0].upper() + w[st][1:]}: {', '.join(cs)}" for st, cs in groups.items() if cs) + "\n\n"
+    lines = [w["line"].format(c=c, status=w[eps[c]["status"]], s=len(eps[c]["sessions"]), a=len(eps[c]["audio"]),
+                              m=len(eps[c]["masters"])) if c in eps else f"{c}: {w['none']}." for c in codes]
     return "\n".join(lines) + "\n\n" if lines else ""
 
 
