@@ -156,6 +156,19 @@ def main() -> None:
     rows.append(("Plan check", "recording on an unplanned day → no plan match",
                  pd.match_plan([dict(one, recorded_at="2026-12-01")], idx["plan"]) is None))
 
+    # File names read against the plan and scripts (made-up names)
+    named = pd.parse_plan("Datum;Moderation;Gäste\n02.02.2026;Noa;Kim\n09.02.2026;Noa;Lio\n")
+    rows.append(("Plan from file name", "Interview 2.2.26.wav → planned interview Noa & Kim",
+                 [x["name"] for x in (pd.match_plan([{"file": "Interview 2.2.26.wav"}], named) or {}).get("people", [])] == ["Noa", "Kim"]))
+    rows.append(("Plan from file name", "Interview Lio.wav → interview on 2026-02-09",
+                 (pd.match_plan([{"file": "Interview Lio.wav"}], named) or {}).get("date") == "2026-02-09"))
+    docs = [{"setup": pd.script_setup("s.txt", "Noa: Hello and welcome.\nKim: Thanks, glad to be here.\n")}]
+    rows.append(("Plan from file name", "Interview Kim.wav, no plan → script says Noa and Kim talk",
+                 {x["name"] for x in (pd.match_plan([{"file": "Interview Kim.wav"}], [], docs) or {}).get("people", [])} == {"Noa", "Kim"}))
+    rows.append(("Plan from file name", "Interview Noa.wav (host of both) → asked in the mail, no guess",
+                 pd.match_plan([{"file": "Interview Noa.wav"}], named) is None
+                 and (pd.plan_question([{"file": "Interview Noa.wav"}], named) or {}).get("code") == "plan_ambiguous"))
+
     can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:
         with tempfile.TemporaryDirectory() as d:

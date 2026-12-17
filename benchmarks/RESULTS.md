@@ -45,6 +45,10 @@
 | Project documents | plan parsed → 4 entries, interview with 2 people and 2 tracks | pass |
 | Plan check | 1 of 2 planned interview tracks → heads-up 'missing tracks' | pass |
 | Plan check | recording on an unplanned day → no plan match | pass |
+| Plan from file name | Interview 2.2.26.wav → planned interview Noa & Kim | pass |
+| Plan from file name | Interview Lio.wav → interview on 2026-02-09 | pass |
+| Plan from file name | Interview Kim.wav, no plan → script says Noa and Kim talk | pass |
+| Plan from file name | Interview Noa.wav (host of both) → asked in the mail, no guess | pass |
 | Audio | skipped (ffmpeg, speech synthesizer or .venv-analysis missing) | skip |
 
-**43 / 43 passed**
+**47 / 47 passed**

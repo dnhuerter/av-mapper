@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from detection import name_tracks
+from detection import GENERIC_TOKENS, name_tracks, tokenize_name
 
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
@@ -253,17 +253,70 @@ def build_index(docs: list[tuple[str, str]]) -> dict:
     return index
 
 
-def match_plan(session_reports: list[dict], plan: list[dict]) -> dict | None:
-    """Plan entry for a session: same day, and same device if the plan names one."""
+# Words in file names that describe the take, not a person
+NOT_PEOPLE = GENERIC_TOKENS | {"interview", "gespräch", "gespraech", "host", "guest", "gast", "moderation", "sprecher",
+                               "atmo", "take", "intro", "outro", "teaser", "trailer", "folge", "episode"}
+
+
+def _named(person: str, words: set[str]) -> bool:
+    return any(t in words for t in tokenize_name(person) if len(t) >= 3 and t not in NOT_PEOPLE)
+
+
+def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list[dict], set[str]]:
+    """Plan entries the file names point to: a date in the name ("Aufnahme 2.2.26") or a person in it
+    ("Interview Kim"). Returns (entries, dates found in the names)."""
+    names = " ".join(r.get("file", "") for r in session_reports)
+    words = tokenize_name(names)
+    days = {d for m in re.finditer(DATE_RX, names) if (d := _date(m.group()))}
+    hits = [e for e in plan if (not days or e["date"] in days)
+            and (days or any(_named(p["name"], words) for p in e.get("people") or []))]
+    return hits, days
+
+
+def match_by_name(session_reports: list[dict], plan: list[dict], documents: list[dict] | None = None) -> dict | None:
+    """Read the file names like an editor. A single plan entry the name points to wins; failing that, a script
+    whose voices include the named person tells who talks ("Interview Kim" = Noa and Kim). No guessing:
+    several candidates or a date the plan does not know give None (plan_question() asks in the mail)."""
+    hits, days = name_candidates(session_reports, plan)
+    if len(hits) == 1:
+        return dict(hits[0], matched_by="file_name")
+    if hits or days:
+        return None
+    words = tokenize_name(" ".join(r.get("file", "") for r in session_reports))
+    voices = lambda d: [v for v in (d.get("setup") or {}).get("voices") or [] if v["share"] >= 0.05]  # noqa: E731
+    scripts = [voices(d) for d in documents or [] if len(voices(d)) >= 2 and any(_named(v["name"], words) for v in voices(d))]
+    if len(scripts) != 1:
+        return None
+    people = [{"name": v["name"], "role": v["role"]} for v in scripts[0]]
+    return {"date": None, "time": None, "location": None, "people": people, "planned_tracks": None, "device": None,
+            "kind": "interview", "matched_by": "script"}
+
+
+def plan_question(session_reports: list[dict], plan: list[dict]) -> dict | None:
+    """A heads-up that asks, when the file name points to several plan entries or to a day without one."""
+    hits, days = name_candidates(session_reports, plan)
+    if len(hits) > 1:
+        return {"code": "plan_ambiguous", "options": [
+            " ".join(x for x in (e["date"], e.get("time"), " & ".join(p["name"] for p in e.get("people") or [])) if x)
+            for e in hits]}
+    if days and not hits and plan:
+        return {"code": "plan_unknown_day", "day": ", ".join(sorted(days))}
+    return None
+
+
+def match_plan(session_reports: list[dict], plan: list[dict], documents: list[dict] | None = None) -> dict | None:
+    """Plan entry for a session: same day, and same device if the plan names one.
+    Without a recording date, or nothing planned that day, the file names decide (match_by_name)."""
     when = next((r.get("recorded_at") for r in session_reports if r.get("recorded_at")), None)
     if not when:
-        return None
+        return match_by_name(session_reports, plan, documents)
     device = next((r.get("device") for r in session_reports if r.get("device")), "") or ""
     same_day = [e for e in plan if e["date"] == when[:10]]
     fits = [e for e in same_day if not e.get("device") or e["device"].lower() in device.lower()
             or device.lower() in e["device"].lower()] or same_day
-    # several appointments that day: the one whose planned start is closest to the recording start
-    return min(fits, key=lambda e: _gap(e, when)) if fits else None
+    if fits:  # several appointments that day: the one whose planned start is closest to the recording start
+        return dict(min(fits, key=lambda e: _gap(e, when)), matched_by="recorded_at")
+    return match_by_name(session_reports, plan, documents)  # e.g. the file date is an export date
 
 
 def _minutes(hhmm: str | None) -> int | None:
@@ -303,7 +356,9 @@ def plan_check(session_reports: list[dict], entry: dict | None, library: dict | 
     people = entry.get("people") or []
     names = name_tracks(voices, people, library)
     missing = []
-    planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview" else None)
+    # people known only from a script: one mic for two voices is fine, no track count to check
+    planned = entry.get("planned_tracks") or (len(people) if entry.get("kind") == "interview"
+                                              and entry.get("matched_by") != "script" else None)
     if planned and len(voices) < planned:
         missing.append({"code": "missing_tracks", "planned": planned, "found": len(voices)})
     return {"entry": entry, "names": names, "missing": missing, "kind": entry.get("kind"),
