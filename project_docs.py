@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from detection import GENERIC_TOKENS, name_tracks, tokenize_name
+from detection import GENERIC_TOKENS, name_tracks, register, tokenize_name
 
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
@@ -148,6 +148,18 @@ def parse_freetext(text: str) -> list[dict]:
     return entries
 
 
+# "Frau Kim", "Moderatorin Noa", "Mr Lio": the plan's own words say which voice register to expect
+TITLE_RX = re.compile(r"^(frau|ms\.?|mrs\.?|herr|mr\.?|(?:moderator|sprecher|interviewer|reporter|autor|journalist|"
+                      r"expert|gastgeber|gäst)in)\s+(.+)$", re.I)
+
+
+def _person(text: str, role: str) -> dict:
+    m = TITLE_RX.match(text.strip())
+    if not m:
+        return {"name": text.strip(), "role": role}
+    return {"name": m.group(2).strip(), "role": role, "register": "low" if m.group(1).lower().startswith(("herr", "mr")) else "high"}
+
+
 def parse_plan(text: str) -> list[dict]:
     """Plan entries from a table: date, time, location, people with roles, planned tracks, device, kind."""
     rows = _rows(text)
@@ -163,8 +175,8 @@ def parse_plan(text: str) -> list[dict]:
         day = _date(get(r, "date"))
         if not day:
             continue
-        people = [{"name": n, "role": "host"} for n in split(get(r, "host"))]
-        people += [{"name": n, "role": "guest"} for n in split(get(r, "guests"))]
+        people = [_person(n, "host") for n in split(get(r, "host"))]
+        people += [_person(n, "guest") for n in split(get(r, "guests"))]
         tracks = re.search(r"\d+", get(r, "tracks"))
         kind = get(r, "kind").lower()
         entries.append({
@@ -262,6 +274,30 @@ def _named(person: str, words: set[str]) -> bool:
     return any(t in words for t in tokenize_name(person) if len(t) >= 3 and t not in NOT_PEOPLE)
 
 
+# Where a recording sounds like it was made (PANNs place and sounds) → words a plan uses for that place
+PLACE_WORDS = {
+    "outdoors_nature": r"garten|park|wald|see|wiese|feld|strand|ufer|deich|berg|draußen|garden|forest|lake|beach|field|outdoors?",
+    "outdoors_urban": r"straße|strasse|stadt|markt|bahnhof|platz|hafen|street|city|market|station|square|harbou?r",
+    "hall": r"kirche|halle|saal|church|hall",
+    "public_space": r"café|cafe|restaurant|bar|kneipe|laden|shop|museum",
+}
+SOUND_PLACES = [(r"bird|chirp|wind|stream|rain|water|insect|cricket|rustl", "outdoors_nature"),
+                (r"traffic|vehicle|car|bus|siren|train|crowd", "outdoors_urban")]
+
+
+def heard_place(session_reports: list[dict]) -> str | None:
+    """Place the session sounds like: PANNs environment class first, else typical sounds (birds = outdoors)."""
+    for r in session_reports:
+        if (place := (r.get("room") or {}).get("place")) in PLACE_WORDS:
+            return place
+    labels = " ".join(lb.lower() for r in session_reports for lb, _ in r.get("sounds") or [])
+    return next((place for rx, place in SOUND_PLACES if re.search(rx, labels)), None)
+
+
+def _place_fits(entry: dict, place: str | None) -> bool:
+    return bool(place and entry.get("location") and re.search(PLACE_WORDS[place], entry["location"].lower()))
+
+
 def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list[dict], set[str]]:
     """Plan entries the file names point to: a date in the name ("Aufnahme 2.2.26") or a person in it
     ("Interview Kim"). Returns (entries, dates found in the names)."""
@@ -270,16 +306,23 @@ def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list
     days = {d for m in re.finditer(DATE_RX, names) if (d := _date(m.group()))}
     hits = [e for e in plan if (not days or e["date"] in days)
             and (days or any(_named(p["name"], words) for p in e.get("people") or []))]
+    if not hits and not days:  # nothing in the name, e.g. an atmo: the place it sounds like ("birds" = park/garden)
+        hits = [dict(e, matched_by="place") for e in plan if _place_fits(e, heard_place(session_reports))]
+    if len(hits) > 1:  # still several: keep the entries whose people fit the voice registers heard
+        heard = [g for r in session_reports if (g := register(r))]
+        fit = [e for e in hits if heard and all(g in [p.get("register") for p in e.get("people") or []] for g in heard)]
+        hits = fit if len(fit) == 1 else hits
     return hits, days
 
 
 def match_by_name(session_reports: list[dict], plan: list[dict], documents: list[dict] | None = None) -> dict | None:
-    """Read the file names like an editor. A single plan entry the name points to wins; failing that, a script
+    """Read the file names like an editor. A single plan entry the name points to wins (with nothing in the name:
+    the only entry whose place fits how it sounds, matched_by "place"); failing that, a script
     whose voices include the named person tells who talks ("Interview Kim" = Noa and Kim). No guessing:
     several candidates or a date the plan does not know give None (plan_question() asks in the mail)."""
     hits, days = name_candidates(session_reports, plan)
     if len(hits) == 1:
-        return dict(hits[0], matched_by="file_name")
+        return dict(hits[0], matched_by=hits[0].get("matched_by") or "file_name")
     if hits or days:
         return None
     words = tokenize_name(" ".join(r.get("file", "") for r in session_reports))
@@ -314,8 +357,9 @@ def match_plan(session_reports: list[dict], plan: list[dict], documents: list[di
     same_day = [e for e in plan if e["date"] == when[:10]]
     fits = [e for e in same_day if not e.get("device") or e["device"].lower() in device.lower()
             or device.lower() in e["device"].lower()] or same_day
-    if fits:  # several appointments that day: the one whose planned start is closest to the recording start
-        return dict(min(fits, key=lambda e: _gap(e, when)), matched_by="recorded_at")
+    if fits:  # several appointments that day: closest planned start, then the place it sounds like
+        place = heard_place(session_reports)
+        return dict(min(fits, key=lambda e: (_gap(e, when), not _place_fits(e, place))), matched_by="recorded_at")
     return match_by_name(session_reports, plan, documents)  # e.g. the file date is an export date
 
 

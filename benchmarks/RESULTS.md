@@ -49,6 +49,8 @@
 | Plan from file name | Interview Lio.wav → interview on 2026-02-09 | pass |
 | Plan from file name | Interview Kim.wav, no plan → script says Noa and Kim talk | pass |
 | Plan from file name | Interview Noa.wav (host of both) → asked in the mail, no guess | pass |
+| Voice and place | two interviews that day, lower voice → the one with Herr Lio | pass |
+| Voice and place | atmo with birds, no name → plan entry in the garden | pass |
 | Audio | skipped (ffmpeg, speech synthesizer or .venv-analysis missing) | skip |
 
-**47 / 47 passed**
+**49 / 49 passed**

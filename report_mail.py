@@ -35,6 +35,11 @@ TEXT = {
         "script": "Matches the script “{name}”", "literal": " and follows it almost word for word",
         "partly": " and follows it to {pct}", "name_only": " (matched by file name only).",
         "no_script": "No script assigned", "no_match": "no script name matches",
+        "story_people": "Here {n} people talk", "story_one": "One person talks",
+        "story_voices": " (by pitch {items})", "story_reg": {"high": ("one woman", "{k} women"), "low": ("one man", "{k} men")},
+        "story_and": " and ", "story_first": ", first {a}", "story_then": ", then {b}", "story_alone": ", {a}",
+        "where": {"small_room": "indoors in a small room", "hall": "in a hall", "public_space": "in a public indoor space",
+                  "outdoors_urban": "outside in the street", "outdoors_nature": "outdoors in nature"},
         "tie": "tie between {names}", "new": "New recording “{file}”", "tip": "Heads-up: ",
         "folder": "I created the folder for you: {path}", "folder_added": "Added to the existing episode folder: {path}", "folder_error": "Folder missing: {error}",
         "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
@@ -107,6 +112,11 @@ TEXT = {
         "script": "Passt zum Skript „{name}“", "literal": " und folgt ihm fast wörtlich",
         "partly": " und folgt ihm zu {pct}", "name_only": " (nur über den Dateinamen zugeordnet).",
         "no_script": "Kein Skript zugeordnet", "no_match": "kein Skriptname passt",
+        "story_people": "Hier sprechen {n} Leute", "story_one": "Hier spricht eine Person",
+        "story_voices": " (der Stimmlage nach {items})", "story_reg": {"high": ("eine Frau", "{k} Frauen"), "low": ("ein Mann", "{k} Männer")},
+        "story_and": " und ", "story_first": ", erst {a}", "story_then": ", dann {b}", "story_alone": ", {a}",
+        "where": {"small_room": "drinnen in einem kleinen Raum", "hall": "in einer Halle", "public_space": "in einem öffentlichen Innenraum",
+                  "outdoors_urban": "draußen auf der Straße", "outdoors_nature": "draußen im Grünen"},
         "tie": "Gleichstand zwischen {names}", "new": "Neue Aufnahme „{file}“", "tip": "Heads-up: ",
         "folder": "Ich habe dir den Ordner angelegt: {path}", "folder_added": "Liegt im bestehenden Folgenordner: {path}", "folder_error": "Ordner fehlt: {error}",
         "weekdays": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
@@ -172,6 +182,24 @@ def display_name(rep: dict, person: dict | None = None, lang: str = LANG) -> str
              t["source"].get(rep.get("source_type")), t["mic"].format(n=int(mic.group(1))) if mic else None,
              t["addition"].get((rep.get("name_parts") or {}).get("addition"))]
     return ", ".join(p for p in parts if p)
+
+
+def story(rep: dict, t: dict) -> str | None:
+    """Plain words for a recording nobody assigned yet: how many talk, which voices, where it moves.
+    E.g. "Here 3 people talk (by pitch one woman and 2 men), first indoors in a small room, then outside in the street." """
+    sp, pl = rep.get("speakers") or [], [p for p in rep.get("places") or [] if p in t["where"]]
+    if not sp and not pl:
+        return None
+    line = (t["story_one"] if len(sp) == 1 else t["story_people"].format(n=len(sp))) if sp else ""
+    regs = [s.get("register") for s in sp]
+    items = [(one if k == 1 else many.format(k=k)) for reg, (one, many) in t["story_reg"].items() if (k := regs.count(reg))]
+    if items and len(sp) > 1:
+        line += t["story_voices"].format(items=t["story_and"].join(items))
+    if pl:
+        w = [t["where"][p] for p in pl]
+        line += (t["story_first"].format(a=w[0]) + "".join(t["story_then"].format(b=b) for b in w[1:])) if len(w) > 1 \
+            else t["story_alone"].format(a=w[0])
+    return (line.lstrip(", ")[:1].upper() + line.lstrip(", ")[1:] + ".") if line else None
 
 
 def subject(files: list[str], lang: str = LANG) -> str:
@@ -274,6 +302,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         reason = rep.get("reason") or {}
         why = t["tie"].format(names=", ".join(reason["names"])) if reason.get("code") == "tie" else t["no_match"]
         out.append(f"{t['no_script']}: {why}.")
+        out.append(story(rep, t))
 
     lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", " ".join(x for x in out if x), ""]
     if rep.get("tips"):
