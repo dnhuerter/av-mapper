@@ -26,7 +26,7 @@ import questions
 import search
 import sources
 import timeline
-import workspace
+import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
@@ -108,8 +108,12 @@ SCHNITT_DIR = Path(
 )
 # The project folder gets a fixed structure: links by display name in "1 Recordings", the DAW session in "2 Edit"
 RECORDINGS_LINKS_DIR, EDIT_DIR = SCHNITT_DIR / "1 Recordings", SCHNITT_DIR / "2 Edit"
-# The editor's own project folder (edit sessions, masters, music): read only as context, never as new recordings
-WORKSPACE_DIR = _env_first("AVMAPPER_WORKSPACE_DIR")
+# The editor's own show folder (edit sessions, masters, music): read only as context, never as new recordings.
+# Found on its own: the folder around the editing folder (or the project folder on a test drive); set it only to override.
+_explicit_edit = _env_first("AVMAPPER_SCHNITT_DIR", "PODCAST_HELPER_SCHNITT_DIR")
+WORKSPACE_DIR = _env_first("AVMAPPER_WORKSPACE_DIR") or (
+    "" if os.environ.get("AVMAPPER_SHARED_FOLDER_ID") else _env_first("AVMAPPER_PROJECT_DIR") if os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
+    else str(SCHNITT_DIR.parent) if _explicit_edit and SCHNITT_DIR.parent not in (Path.home(), Path(SCHNITT_DIR.anchor)) else "")
 DAW = _env_first("AVMAPPER_DAW")  # logic, reaper, protools, ableton ...; empty: detected from the Mac
 SHARE_AAF = _env_first("AVMAPPER_SHARE_AAF", default="1") != "0"  # AAF with embedded audio for collaborators
 LOGIC_TEMPLATE_PATH = Path(
@@ -941,8 +945,9 @@ def main() -> None:
     audio_items += local_items
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
-    if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir() and not (SHARED_FOLDER_ID or LOCAL_ONLY):
-        project["workspace"] = workspace.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name})
+    if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir():
+        project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name},
+                                                   [d["name"] for d in project.get("documents") or [] if d.get("kind") == "script"])
         (CACHE_DIR / "project_index.json").parent.mkdir(parents=True, exist_ok=True)
         (CACHE_DIR / "project_index.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
     plan = project.get("plan") or []
