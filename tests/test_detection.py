@@ -92,7 +92,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(reps[0]["tips"][-1], {"code": "remote_local", "files": ["ZOOM0001.WAV"]})
         text = mail_text(dict(reps[0], source_app="riverside", content="speech"), {"episode_dir": "X"}, "", lang="en")
         self.assertIn("Probably a Riverside remote recording from 2026-11-03.", text)
-        self.assertIn("Heads-up: remote interview: check the guest's mic; local recording of the same length found", text)
+        self.assertIn("Heads-up:\nRemote interview: check the guest's mic.\nLocal recording of the same length found", text)
 
 
 class BleedTest(unittest.TestCase):
@@ -218,15 +218,15 @@ class MailTest(unittest.TestCase):
 
     def test_reads_as_text(self):
         text = mail_text(self.REP, {"episode_dir": "Edit/Episode 12"}, "https://example.org/x", lang="en")
-        self.assertIn("Probably a studio recording from 2026-11-03. Quality 🟢 good. Complete. "
+        self.assertIn("Probably a studio recording from 2026-11-03.\nQuality 🟢 good.\nComplete.\n"
                       "Matches the script “Episode 12.gdoc” and follows it almost word for word.", text)
         self.assertIn("I created the folder for you: Edit/Episode 12", text)
 
     def test_german(self):
         rep = dict(self.REP, tips=[{"code": "reverb"}])
         text = mail_text(rep, {"episode_dir": "X"}, "", lang="de")
-        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität 🟢 gut. Vollständig.", text)
-        self.assertIn("Heads-up: Raum ist deutlich hörbar", text)
+        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026.\nQualität 🟢 gut.\nVollständig.", text)
+        self.assertIn("Heads-up:\nRaum ist deutlich hörbar", text)
 
     def test_interview_session_update(self):
         g = {"kind": "multitrack_interview", "id": "s1"}
@@ -240,8 +240,8 @@ class MailTest(unittest.TestCase):
         self.assertIn("Update on the recording from Saturday, 2026-11-07: new files have landed.", text)
         self.assertIn("The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), "
                       "and the ambience runs alongside and is complete (TrLR).", text)
-        self.assertIn("Sound: Tr1 🟢, Tr2 🟢. Complete.", text)
-        self.assertIn("Heads-up: Tr2: voice level varies a lot", text)
+        self.assertIn("Sound: Tr1 🟢, Tr2 🟢.\nComplete.", text)
+        self.assertIn("Heads-up:\nTr2: voice level varies a lot", text)
         self.assertNotIn("script", text.lower())  # interviews need no script check
         de = session_text([dict(reps[0], duration_s=600.0), reps[1], dict(reps[2], duration_s=300.0)], {}, [], lang="de")
         self.assertIn("Update zur Aufnahme vom Samstag, 07.11.2026", de)
@@ -266,7 +266,7 @@ class MailTest(unittest.TestCase):
         self.assertEqual(detection.advice([other, dry]), [])  # two people, two mics: nothing to choose
         g = {"kind": "multitrack_interview", "id": "s"}
         de = session_text([dict(dry, session=g), dict(wet, session=g)], {}, [], lang="de")
-        self.assertIn("Ton: Mic1.wav 🟢, Mic2.wav 🟡 hallt. Mic1.wav nehmen, Mic2.wav hallt.", de)
+        self.assertIn("Ton: Mic1.wav 🟢, Mic2.wav 🟡 hallt.\nMic1.wav nehmen, Mic2.wav hallt.", de)
 
     def test_script_fidelity(self):
         segs = [{"text": "Hallo und willkommen zur Folge"}]
