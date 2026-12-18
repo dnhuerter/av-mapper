@@ -114,7 +114,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
             voices = many.format(n=s["voices"]) if s["voices"] != 1 else one
             text = f"{word} · {kinds.get(s['kind'], kinds['other'])}, {voices}, {round(s['duration_s'] / 60)} min"
-            tag = (x0 + curve, y + (n / 2 * .28 + .6) * (1 if y > 0 else -1), s["kind"], text)
+            tag = (x1 + .06, y, s["kind"], text)  # tile sits right at the strand's end, they belong together
     lim = (top + 1) * lane_h
     for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
         ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
@@ -124,7 +124,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
         ax.axvline(i, color="#9c978b", lw=.6, alpha=.6, zorder=0)
         ax.text(i + .05, lim, f"{int(d[8:10]):02d}.{int(d[5:7]):02d}", fontsize=6.5, family="monospace", color="#6b675e", va="top")
     ax.axhline(0, color="#141413", lw=.8)
-    ax.set_xlim(-.05, len(day_list) + .3)
+    ax.set_xlim(-.05, max(len(day_list) + .3, (tag[0] + .3) if tag else 0))
     ax.set_ylim(-lim, lim)
     ax.axis("off")
     fig.set_size_inches(6.4, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
@@ -133,12 +133,14 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
         tx, ty, kind, text = tag
         fx, fy = fig.transFigure.inverted().transform(ax.transData.transform((tx, ty)))
         w, h = .3 / fig.get_figwidth(), .3 / fig.get_figheight()
-        tag_w = w + len(text) * .07 / 6.4
-        if fx + tag_w > .97:  # no room on the right: the tag goes left of the strand, not over other days
-            fx = max(.01, fx - tag_w)
+        tag_w = len(text) * .07 / 6.4
         _tile(fig.add_axes([fx, fy - h / 2, w, h]), kind)
-        fig.text(fx + w + .01, fy, f" {text} ", va="center", fontsize=7, family="monospace", color="#141413",
-                 bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
+        if fx + w + tag_w <= .97:  # label right of the tile
+            at = dict(x=fx + w + .01, y=fy, va="center", ha="left")
+        else:  # no room: under (or over) the tile, away from the axis, so it never covers the strand
+            up = 1 if ty > 0 else -1
+            at = dict(x=fx + w, y=fy + up * (h / 2 + .03), va="bottom" if up > 0 else "top", ha="right")
+        fig.text(s=f" {text} ", **at, fontsize=7, family="monospace", color="#141413", bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
     fig.savefig(out, bbox_inches="tight", pad_inches=.1, facecolor=fig.get_facecolor())
     plt.close(fig)
 
