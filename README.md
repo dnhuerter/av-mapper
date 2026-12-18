@@ -60,4 +60,4 @@ Principles behind the matching: [architecture & roadmap](architecture_roadmap.md
 
 ## Setup
 
-macOS, Python 3.11, ffmpeg, optional local models. Step by step: [docs/setup.md](docs/setup.md). Run once by hand with `python3 check_new_recordings.py`, test with `python3 -m unittest discover tests`.
+macOS, Python 3.11 (`pip install -r requirements.txt`), ffmpeg, optional local models. Step by step: [docs/setup.md](docs/setup.md). All settings live in one place, `config.py`: environment first, then your local `avmapper.local.json`, which never enters the repo. Run once by hand with `python3 check_new_recordings.py`. The tests run on every pull request; locally, `python3 -m pytest`.
