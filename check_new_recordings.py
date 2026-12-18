@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import smtplib
-import socket
 import sys
 import urllib.error
 import urllib.request
@@ -908,18 +907,14 @@ def save_seen_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def main() -> None:
-    service = None if LOCAL_ONLY else get_drive_service()
+def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
+    """Step 1: recordings (Drive, local folders, external drives) and scripts. Returns (audio_items, scripts, mounted)."""
     recordings = walk(service, RECORDINGS_FOLDER_ID)  # subfolders too (e.g. "done")
     scripts = list_files(service, SCRIPTS_FOLDER_ID)
     if SHARED_FOLDER_ID:  # recordings and scripts anywhere in the shared folder
         recordings = walk(service, SHARED_FOLDER_ID)
         scripts = [f for f in recordings if Path(f.get("name", "")).suffix.lower() in SCRIPT_EXTENSIONS
                    or f.get("mimeType") == "application/vnd.google-apps.document"]
-
-    state = load_seen_state()
-    seen_ids = set(state.get("seen_ids", []))
-    is_initial_run = len(seen_ids) == 0
 
     audio_items = []
     for f in recordings:
@@ -937,6 +932,11 @@ def main() -> None:
     local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS)
     audio_items += local_items
 
+    return audio_items, scripts, mounted
+
+
+def load_context(service, scripts: list[dict], audio_items: list[dict]) -> tuple[dict, list[dict], list[dict], dict]:
+    """Step 2: project documents, plan, release rhythm and archive; adds local scripts. Returns (project, plan, planned, archive)."""
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir():
         project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name},
@@ -953,6 +953,11 @@ def main() -> None:
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
         ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
         TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")
+    return project, plan, planned, archive
+
+
+def send_heads_ups(state: dict, plan: list[dict], archive: dict, audio_items: list[dict], mounted: dict) -> list[dict]:
+    """Heads-ups that need no new recording: missed appointments and unplugged drives. Returns the missed ones."""
     # Heads-up once per planned appointment that has no recording (also on days without new files)
     alerted = set(state.get("missed_alerted", []))
     missed = [e for e in missed_recordings(plan, [a["recorded_at"] for a in archive.values() if a.get("recorded_at")],
@@ -967,12 +972,11 @@ def main() -> None:
     if not away or send_email(*drives_text(away)):  # unsent: stays unreported, retried next run
         DRIVES_FILE.parent.mkdir(parents=True, exist_ok=True)
         DRIVES_FILE.write_text(json.dumps(drives, ensure_ascii=False, indent=2), encoding="utf-8")
+    return missed
 
-    new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
-    if not new_items:
-        print("No new audio recordings found.")
-        return
 
+def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: set) -> list[dict]:
+    """Step 3: transcript, description and script per new recording; marks each as seen."""
     processed: list[dict] = []
     for item in new_items:
         file_id = item["id"]
@@ -1016,9 +1020,12 @@ def main() -> None:
                           "report": report, "original": local_audio,
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
-    state["seen_ids"] = sorted(seen_ids)
-    save_seen_state(state)
+    return processed
 
+
+def assign_sessions(service, processed: list[dict], project: dict, plan: list[dict], archive: dict,
+                    is_initial_run: bool) -> tuple[list[dict], dict, str | None]:
+    """Step 4: sessions, episode folders, plan and voice matching. Returns (sessions, library, daw_name)."""
     # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
     # Real names: private, local only, gitignored
     voices_file = CACHE_DIR / "voices.json"
@@ -1101,6 +1108,11 @@ def main() -> None:
         voices_file.parent.mkdir(parents=True, exist_ok=True)
         voices_file.write_text(json.dumps(library), encoding="utf-8")
 
+    return sessions, library, daw_name
+
+
+def write_index(processed: list[dict], sessions: list[dict], archive: dict, planned: list[dict], daw_name: str | None) -> None:
+    """Step 5: display names, links to the originals, reports, archive index, rough cuts and timeline page."""
     # Index, not copies: every track gets a display name that points to the untouched original
     for p in processed:
         rep, ws, original = p["report"], p["workspace"], p["original"]
@@ -1117,7 +1129,7 @@ def main() -> None:
             (p["episode_dir"] / report_name).write_text(
                 json.dumps({k: v for k, v in rep.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
                 encoding="utf-8")
-        planned = ((p.get("plan") or {}).get("names") or {}).get(rep["file"])
+        named = ((p.get("plan") or {}).get("names") or {}).get(rep["file"])
         archive[str(original)] = {"display_name": rep["display_name"], "drive_link": rep["drive_link"],
                                   "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
                                   "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
@@ -1134,9 +1146,9 @@ def main() -> None:
                                   "places": rep.get("places") or [(rep.get("room") or {}).get("place")],
                                   "device": rep.get("device"),
                                   "people": sorted({v["name"] for v in rep.get("speakers") or [] if v.get("name")}
-                                                   | ({planned["name"]} if (planned or {}).get("name") else set())),
+                                                   | ({named["name"]} if (named or {}).get("name") else set())),
                                   # no script and no plan person: a dashed strand on the timeline
-                                  "unassigned": not rep.get("script") and not planned,
+                                  "unassigned": not rep.get("script") and not named,
                                   "story": story(rep, TEXT[LANG])}
     # rough cut: every track of a session in place, in the editor's DAW, plus an AAF to share
     for g in sessions:
@@ -1157,6 +1169,9 @@ def main() -> None:
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
     TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")  # local page with full-text search, never in the repo
 
+
+def report(state: dict, processed: list[dict], project: dict, library: dict, archive: dict, missed: list[dict]) -> None:
+    """Step 6: check list, avmapper's own production plan, project map, notification and update mail."""
     # questions out of the heads-ups into the check list: the three that settle the most get asked
     store = questions.load(CACHE_DIR)
     checks = questions.pick(store, questions.collect(processed), archive)
@@ -1182,6 +1197,27 @@ def main() -> None:
         notify_macos("avmapper: episode created", names[:180])
         notify_new_recordings(processed, archive, project, checks, len(missed))
 
+
+def main() -> None:
+    service = None if LOCAL_ONLY else get_drive_service()
+    audio_items, scripts, mounted = gather_sources(service)
+    state = load_seen_state()
+    seen_ids = set(state.get("seen_ids", []))
+    is_initial_run = len(seen_ids) == 0
+    project, plan, planned, archive = load_context(service, scripts, audio_items)
+    missed = send_heads_ups(state, plan, archive, audio_items, mounted)
+
+    new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
+    if not new_items:
+        print("No new audio recordings found.")
+        return
+    processed = process_new(service, new_items, scripts, seen_ids)
+    state["seen_ids"] = sorted(seen_ids)
+    save_seen_state(state)
+
+    sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
+    write_index(processed, sessions, archive, planned, daw_name)
+    report(state, processed, project, library, archive, missed)
 
 if __name__ == "__main__":
     main()
