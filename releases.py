@@ -7,7 +7,7 @@ answer(p, question, lang) -> a short reply for Recall ("wann muss der nächste S
 
 Local config only (avmapper.local.json or environment), never in the repo:
   AVMAPPER_FEED_URL   RSS feed of the show, or its Apple Podcasts page (the feed is looked up)
-  AVMAPPER_LEAD_DAYS  days before release for recording, script, final cut; default "21,14,7"
+  AVMAPPER_LEAD_DAYS  days before release for script, recording, final cut; default "21,14,7"
 python3 releases.py   prints the plan
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
-STEPS = ("recording", "script", "cut")
+STEPS = ("script", "recording", "cut")  # the script comes before its recording
 
 
 def _config(name: str, default: str = "") -> str:
@@ -51,20 +51,38 @@ def feed_url(url: str) -> str:
         return json.load(r)["results"][0]["feedUrl"]
 
 
+TITLE = re.compile(r"\bS(?:taffel|eason)?\s*0*(\d+)\s*[,/·-]?\s*(?:E|Folge|Episode|Ep\.?)\s*0*(\d+)|\b(?:Staffel|Season)\s*0*(\d+)", re.I)
+
+
 def releases(xml: str) -> list[dict]:
-    """Episodes of the latest season, oldest first: {date, season, episode}. Earlier seasons may run another rhythm."""
+    """Episodes of the latest season, oldest first: {date, season, episode}, episode counted within the season.
+    Many feeds number all episodes in a row (itunes:episode 45), so that number is never the episode of the season.
+    Season from itunes:season, else the title ("S5E4", "Staffel 5"); without either, a pause longer than the
+    rhythm starts a new season and its number stays unknown."""
     out = []
     for item in ET.fromstring(xml).iter("item"):
         try:
             day = parsedate_to_datetime(item.findtext("pubDate") or "").date()
         except (TypeError, ValueError):
             continue
-        num = lambda tag: int(t) if (t := (item.findtext(ITUNES + tag) or "").strip()).isdigit() else None  # noqa: E731
+        tag = (item.findtext(ITUNES + "season") or "").strip()
+        m = TITLE.search(item.findtext("title") or "")
+        season = int(tag) if tag.isdigit() else int(m[1] or m[3]) if m else None
         if (item.findtext(ITUNES + "episodeType") or "full") == "full":  # trailers and bonus episodes don't set the rhythm
-            out.append({"date": day.isoformat(), "season": num("season"), "episode": num("episode")})
+            out.append({"date": day.isoformat(), "season": season, "in_title": int(m[2]) if m and m[2] else None})
     out.sort(key=lambda r: r["date"])
-    last = out[-1]["season"] if out else None
-    return [r for r in out if r["season"] == last] if last is not None else out
+    if out and out[-1]["season"] is not None:
+        out = [r for r in out if r["season"] == out[-1]["season"]]
+    else:  # no season anywhere: the latest run of releases without a long pause
+        ds = [date.fromisoformat(r["date"]) for r in out]
+        gap = (ds[-1] - ds[-2]).days if len(ds) > 1 else 0
+        k = len(out) - 1
+        while k > 0 and (ds[k] - ds[k - 1]).days <= gap * 1.5:
+            k -= 1
+        out = out[k:]
+    for i, r in enumerate(out, 1):
+        r["episode"] = r.pop("in_title") or i
+    return out
 
 
 def rhythm(days: list[str]) -> int | None:
@@ -79,7 +97,7 @@ def make_plan(released: list[dict], today: date, lead: dict, count: int = 3) -> 
     if not every:
         return None
     last = released[-1]
-    nxt, day, n = [], date.fromisoformat(last["date"]), last["episode"] or len(released)
+    nxt, day, n = [], date.fromisoformat(last["date"]), last["episode"]
     while len(nxt) < count:
         day, n = day + timedelta(days=every), n + 1
         if day > today:
@@ -124,7 +142,7 @@ WORDS = {"de": {"day": "Mo Di Mi Do Fr Sa So".split(), "recording": "Die Aufnahm
                 "rhythm": "Laut Feed erscheint alle {w} Tage eine Folge, zuletzt {ep} am {last}",
                 "weekly": "Laut Feed erscheint {n} {day} eine Folge, zuletzt {ep} am {last}",
                 "due": "{step} für {ep} (Release {rel}) muss spätestens {when} stehen.",
-                "line": "{ep}: Release {rel} · Aufnahme bis {recording} · Skript bis {script} · Schnitt bis {cut}",
+                "line": "{ep}: Release {rel} · Skript bis {script} · Aufnahme bis {recording} · Schnitt bis {cut}",
                 "every": {7: "jede Woche", 14: "alle 2 Wochen", 21: "alle 3 Wochen", 28: "alle 4 Wochen"},
                 "days": "montags dienstags mittwochs donnerstags freitags samstags sonntags".split()},
          "en": {"day": "Mon Tue Wed Thu Fri Sat Sun".split(), "recording": "recording", "script": "script", "cut": "final cut",
@@ -132,7 +150,7 @@ WORDS = {"de": {"day": "Mo Di Mi Do Fr Sa So".split(), "recording": "Die Aufnahm
                 "rhythm": "The feed shows an episode every {w} days, last {ep} on {last}",
                 "weekly": "The feed shows an episode {n} {day}, last {ep} on {last}",
                 "due": "The {step} for {ep} (release {rel}) is due {when}.",
-                "line": "{ep}: release {rel} · recording {recording} · script {script} · final cut {cut}",
+                "line": "{ep}: release {rel} · script {script} · recording {recording} · final cut {cut}",
                 "every": {7: "every week on", 14: "every 2 weeks on", 21: "every 3 weeks on", 28: "every 4 weeks on"},
                 "days": "Mondays Tuesdays Wednesdays Thursdays Fridays Saturdays Sundays".split()}}
 
