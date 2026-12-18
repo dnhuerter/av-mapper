@@ -423,15 +423,20 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         out.append(f"{t['no_script']}: {why}.")
         out.append(story(rep, t))
 
-    lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", " ".join(x for x in out if x), ""]
-    if rep.get("tips"):
-        lines += [t["tip"] + "; ".join(_fmt(t["tips"][x["code"]], x) for x in rep["tips"]) + ".", ""]
+    lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", "\n".join(x for x in out if x), ""]
+    if rep.get("tips"):  # one sentence per line, no bullets (Denis): skimmable, not a paragraph
+        lines += [_heads(t, [_fmt(t["tips"][x["code"]], x) for x in rep["tips"]]), ""]
     if link:
         lines.append(f"Link: {link}")
     if ws:  # empty for shared projects: no paths on this Mac in a customer's mail
         lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else
                      t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
+
+
+def _heads(t: dict, items: list[str]) -> str:
+    """Heads-up line, then each point as its own short sentence."""
+    return t["tip"].rstrip() + "\n" + "\n".join(i[:1].upper() + i[1:].rstrip(".") + "." for i in items)
 
 
 def _day(when: str, t: dict, lang: str) -> str:
@@ -498,7 +503,7 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     cut = [lab(r["file"]) for r in voices if r.get("cut_off")]
     if voices and all(r.get("cut_off") is False for r in voices):
         out.append(t["complete"])
-    lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
+    lines = [" ".join(out[:1]), "", "\n".join(out[1:]), ""]
     heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
     heads += [_fmt(t["tips"][x["code"]], dict(x, source=lab(x["source"]), tracks=[lab(f) for f in x["tracks"]]))
               for x in g.get("bleed") or []]
@@ -506,7 +511,7 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     if cut:
         heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())
     if heads:
-        lines += [t["tip"] + "; ".join(heads) + ".", ""]
+        lines += [_heads(t, heads), ""]
     lines += [f"Link: {link}" for link in links if link]
     if ws:  # empty for shared projects: no paths on this Mac in a customer's mail
         lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder_added" if ws.get("added") else "folder"].format(path=ws.get("episode_dir")))

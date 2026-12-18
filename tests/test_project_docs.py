@@ -44,7 +44,7 @@ class ProjectDocsTest(unittest.TestCase):
         self.assertEqual(check["missing"], [{"code": "missing_tracks", "planned": 2, "found": 1}])
         text = session_text([rep], {"episode_dir": "X"}, [""], lang="en", plan=check)
         self.assertIn("The ZOOM F6 files belong to the planned interview at Studio B: Host A's track (Tr1) is there", text)
-        self.assertIn("Heads-up: the interview was planned with 2 tracks, only 1 arrived", text)
+        self.assertIn("Heads-up:\nThe interview was planned with 2 tracks, only 1 arrived", text)
         self.assertIsNone(match_plan([dict(rep, recorded_at="2026-12-01")], index()["plan"]))
 
     def test_freetext_plan_several_per_day(self):
