@@ -88,7 +88,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     for s in ss:
         start = int(s["at"][11:13] or 0) + int(s["at"][14:16] or 0) / 60 if len(s["at"]) > 15 else 12.0
         x0 = x(s, start)
-        x1 = max(x(s, start + s["duration_s"] / 3600), x0 + curve + 0.2)
+        x1 = x0 + curve + 0.2  # ends at the tile: the length is in the tag, not in the strand
         lane = lanes[s["outdoors"]]
         k = next((i for i, e in enumerate(lane) if e + 0.05 < x0), len(lane))
         lane[k:k + 1] = [x1]
@@ -97,16 +97,18 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
         n = len(s["tracks"])
         for i in range(n):
             o = (i - (n - 1) / 2) * 0.28
-            p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o)],
+            lift = .05 if s["new"] else 0  # a hand drifts up a little towards the end of a stroke
+            p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o + lift)],
                       [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
             amb = s["tracks"][i].get("kind") == "ambience"
             ec = ("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b"
-            ax.add_patch(PathPatch(p, fill=False, lw=3.8 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
-                                   ec=ec, alpha=.88 if s["new"] else .5))
-            if s["new"]:  # felt-tip: same straight course, a darker streak where the ink lies thicker, an ink dot at the end
-                streak = MPath(p.vertices + [0, .05], p.codes)
-                ax.add_patch(PathPatch(streak, fill=False, lw=1.3, capstyle="round", zorder=3, ec="#b8382a", alpha=.35))
-                ax.plot([x1], [y + o], "o", ms=5.2, color=ec, alpha=.95, mew=0, zorder=3)
+            ax.add_patch(PathPatch(p, fill=False, lw=4.2 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
+                                   ec=ec, alpha=.8 if s["new"] else .5))
+            if s["new"]:  # felt-tip: uneven ink, a darker and a lighter streak along the stroke, an ink dot at the end
+                for dy, lw, col, a in ((.06, 1.2, "#a8301f", .4), (-.05, .8, "#f6c9bf", .35), (.01, .6, "#a8301f", .25)):
+                    ax.add_patch(PathPatch(MPath(p.vertices + [0, dy], p.codes), fill=False, lw=lw, capstyle="round",
+                                           zorder=3, ec=col, alpha=a))
+                ax.plot([x1], [y + o + lift], "o", ms=6, color=ec, alpha=.92, mew=0, zorder=3)
         if s["new"]:
             ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
             word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
@@ -232,28 +234,34 @@ const ART={studio:'<circle cx="29" cy="11" r="8" fill="#d89aa8"/><rect x="15" y=
  memo:'<rect x="12" y="5" width="16" height="30" rx="3" fill="#141413"/><path d="M16 17v6M19 13v14M22 15v10M25 18v4" stroke="#faf9f5" stroke-width="1.8" stroke-linecap="round"/>',
  other:'<circle cx="20" cy="20" r="9" fill="#faf9f5"/>'};
 const TILE=(k,x,y)=>`<g transform="translate(${x} ${y})"><rect width="40" height="40" rx="3" style="fill:var(--${k})"/>${ART[k]||ART.other}<rect width="40" height="40" rx="3" fill="url(#gp)"/></g>`;
-const GRID='<defs><pattern id="gp" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#141413" stroke-opacity=".18" stroke-width=".6"/></pattern></defs>';
+const GRID='<defs><filter id="ink" x="-5%" y="-50%" width="110%" height="200%"><feTurbulence type="fractalNoise" baseFrequency=".9 .25" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="1.6"/></filter><pattern id="gp" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#141413" stroke-opacity=".18" stroke-width=".6"/></pattern></defs>';
 const PERSON='<circle cx="4" cy="3" r="2.1"/><path d="M0.5 11c.3-3 1.6-4.6 3.5-4.6s3.2 1.6 3.5 4.6z"/>';
 const WAVE='<path d="M0 6c1.5-2 3-2 4.5 0s3 2 4.5 0" fill="none" stroke-width="1.4"/>';
 const KIND={interview:'Interview',studio:'Studio',field:'Field',ambience:'Atmo',memo:'Memo',other:'Recording'};
 const dur=s=>s.duration_s>=3600?(s.duration_s/3600).toFixed(1)+' h':Math.max(1,Math.round(s.duration_s/60))+' min';
 function draw(w){
-  const svg=$('map'),pl=78,dw=270,W=pl+dw*DAYS.length+20,H0=5,H1=22.5,C=30,LG=70,CHIP=210,L={false:[],true:[]};
+  const svg=$('map'),pl=78,dw=270,H0=5,H1=22.5,C=30,LG=70,CHIP=210,L={false:[],true:[]};
   const x=(d,h)=>pl+DAYS.indexOf(d)*dw+(Math.min(Math.max(h,H0),H1)-H0)/(H1-H0)*dw;
   const vis=S.filter(s=>s.at).map(s=>{const h=+s.at.slice(11,13)+(+s.at.slice(14,16)||0)/60||12,x0=x(s.at.slice(0,10),h);
-    const x1=Math.max(x(s.at.slice(0,10),h+s.duration_s/3600),x0+C+CHIP),l=L[s.outdoors];let k=l.findIndex(e=>e+12<x0);if(k<0){k=l.length;l.push(0)}l[k]=x1;return{s,x0,x1,k}});
+    // the strand ends at its tile (length is in the label); the label still needs its room in the lane
+    const x1=x0+C+40,l=L[s.outdoors];let k=l.findIndex(e=>e+12<x0);if(k<0){k=l.length;l.push(0)}l[k]=x0+C+CHIP;return{s,x0,x1,k}});
+  const W=Math.max(pl+dw*DAYS.length+20,...vis.map(v=>v.x0+C+CHIP+40));  // scrolls to the very last label
   const sy=44+Math.max(L.false.length,1)*LG+14,Hh=sy+Math.max(L.true.length,1)*LG+6;
   let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+8}" y="26">${d}</text>`).join('');
   g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
   for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=7.5;let p='';
-    s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2;p+=`<path d="M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} H${x1}" style="stroke:var(--${s.unassigned?'unassigned':t.kind=='ambience'?'ambience':s.kind})"${s.unassigned?' stroke-dasharray="10 7"':''}/>`});
+    s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2,c=`var(--${s.unassigned?'unassigned':t.kind=='ambience'?'ambience':s.kind})`,
+      d=`M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} L${x1} ${ly+o-1.5}`;  // ends a touch higher, like a hand
+      p+=`<path d="${d}" style="stroke:${c}" stroke-opacity=".82"${s.unassigned?' stroke-dasharray="10 7"':''}/>`
+        +`<path d="${d}" style="stroke:${c}" stroke-width="2" stroke-opacity=".5" transform="translate(0 -1.2)"/>`
+        +`<circle cx="${x1}" cy="${ly+o-1.5}" r="${s.new?4.6:4}" style="fill:${c}" stroke="none"/>`});
     const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+26),ix=x0+C+4,px=ix+48,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
     const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
       +(s.voices>5?`<text x="${px+52}" y="${cy+4}" style="fill:var(--ink)">+${s.voices-5}</text>`:'')
       +Array.from({length:s.ambience},(_,i)=>`<g transform="translate(${wx+i*12} ${cy-3})" style="stroke:var(--ambience)">${WAVE}</g>`).join('');
     const lab=`${KIND[s.kind]}${n>1?' · '+n+' tracks':''} · ${dur(s)}`;
     g+=`<a href="#${encodeURIComponent(s.id)}" opacity="${op}"><title>${esc(s.tracks.map(t=>t.name).join('\n'))}</title>
-      <g fill="none" stroke-linecap="round" stroke-width="${s.new?7:6}">${p}</g>
+      <g fill="none" stroke-linecap="round" stroke-width="${s.new?7:6}" filter="url(#ink)">${p}</g>
       ${TILE(s.kind,ix,cy-20)}
       <g style="fill:var(--ink)">${ppl}</g>
       <text x="${tx}" y="${cy+4}" style="fill:var(--ink);font-family:system-ui,sans-serif;font-size:12.5px">${esc(lab)}${s.new?' · new':''}${s.unassigned?' · not assigned':''}</text>
