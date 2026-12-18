@@ -31,13 +31,13 @@ RECALL = {
            "found": "Recall: here is what I found for „{q}“.", "close": " Nothing matches every word, these come closest.",
            "undated": "no date", "offline": "on the external drive „{drive}“, not connected right now",
            "request": "That is a job I can't do by mail yet. I can find recordings and tell you where each "
-                      "episode stands, e.g. „which episodes are mastered?“"},
+                      "episode stands or when the next cut is due, e.g. „which episodes are mastered?“"},
     "de": {"footer": "Recall: Du suchst eine Aufnahme oder hast eine Frage? Antworte einfach auf diese Mail.",
            "none": "Recall: Zu „{q}“ habe ich im Archiv noch nichts gefunden.",
            "found": "Recall: Das habe ich zu „{q}“ gefunden.", "close": " Nichts passt zu allen Wörtern, das hier kommt am nächsten.",
            "undated": "ohne Datum", "offline": "auf der externen Platte „{drive}“, gerade nicht angeschlossen",
            "request": "Diesen Auftrag kann ich per Mail noch nicht erledigen. Ich kann dir Aufnahmen suchen und "
-                      "sagen, wo jede Folge steht, z. B. „Welche Folgen sind gemastert?“"},
+                      "sagen, wo jede Folge steht und wann der nächste Schnitt fällig ist, z. B. „Welche Folgen sind gemastert?“"},
 }
 FOOTER = RECALL.get(LANG, RECALL["en"])["footer"]
 # a job ("make me a plan") or a question about the state of the work, not a search for recordings
@@ -126,6 +126,9 @@ def answer_text(question: str, hits: list[dict], paths: bool = True, lang: str =
 
 def reply_text(archive: dict, question: str, cache: Path, paths: bool = True) -> str:
     """Where the work stands, or an honest "can't do that yet" for a job; recordings only when they are searched."""
+    import releases  # deadlines from the release rhythm; the feed is the local show's, so never for shared projects
+    if paths and releases.ASK.search(question) and (plan := releases.answer(releases.plan(cache), question, LANG)):
+        return f"{ANSWER_HEAD}: " + plan
     state, job = status(question, cache, archive), REQUEST.search(question)
     if FIND.search(question) or not (state or job):
         return state + answer_text(question, search(archive, question), paths=paths)
@@ -206,6 +209,7 @@ def mine(msg, receiver: str, project: str | None, own: str = "") -> bool:
 def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
     """A reply that answers check list questions (Q12 yes): apply it, save index, memory and timeline, return the reply."""
     import questions
+    import releases
     import timeline
     from report_mail import LANG
     store, voices = questions.load(cache), cache / "voices.json"
@@ -215,7 +219,7 @@ def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
         questions.save(cache, store)
         voices.write_text(json.dumps(library), encoding="utf-8")
         (cache / "archive_index.json").write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-        (cache / "timeline.html").write_text(timeline.html(archive), encoding="utf-8")
+        (cache / "timeline.html").write_text(timeline.html(archive, releases.events(releases.plan(cache, fetch=False))), encoding="utf-8")
         if (index := cache / "project_index.json").exists():  # the answer also corrects avmapper's own production plan
             from project_docs import production_memory
             project = json.loads(index.read_text(encoding="utf-8"))

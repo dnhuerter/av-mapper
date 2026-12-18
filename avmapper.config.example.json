@@ -17,6 +17,8 @@
   "AVMAPPER_KEY_FILE": "",
   "AVMAPPER_MAIL_LANG": "en",
   "AVMAPPER_PROJECT_NAME": "",
+  "AVMAPPER_FEED_URL": "https://example.com/show/feed.xml",
+  "AVMAPPER_LEAD_DAYS": "21,14,7",
   "AVMAPPER_TEST_RECEIVER": "",
   "AVMAPPER_TEST_DRIVE": ""
 }
