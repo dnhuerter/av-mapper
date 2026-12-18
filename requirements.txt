@@ -1,0 +1,5 @@
+# Main run (Python 3.11). Analysis models live in .venv-analysis, transcription in .venv-whisper (see docs/setup.md).
+google-api-python-client
+google-auth
+google-auth-oauthlib
+pyaaf2

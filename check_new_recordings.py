@@ -20,6 +20,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+import config
 import daw
 import projectmap
 import questions
@@ -36,35 +37,8 @@ from report_mail import LANG, TEXT, feedback_digest, feedback_mail, plain_html, 
 
 BASE_DIR = Path(__file__).resolve().parent
 
-# Local configuration (excluded via .gitignore). Template: avmapper.config.example.json
-# Order: environment variable > local config file > default
-CONFIG_FILE = Path(os.environ.get("AVMAPPER_CONFIG_FILE") or (BASE_DIR / "avmapper.local.json"))
-
-
-def _load_local_config() -> dict:
-    if not CONFIG_FILE.exists():
-        return {}
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        return {str(k): str(v) for k, v in data.items() if v not in (None, "")} if isinstance(data, dict) else {}
-    except Exception as e:
-        print(f"Note: config file {CONFIG_FILE} not readable: {e!r}")
-        return {}
-
-
-LOCAL_CONFIG = _load_local_config()
-
-
-def _env_first(*names: str, default: str = "") -> str:
-    for name in names:
-        val = os.environ.get(name)
-        if val is not None and val != "":
-            return val
-    for name in names:
-        val = LOCAL_CONFIG.get(name)
-        if val:
-            return val
-    return default
+CONFIG_FILE = config.file()
+_env_first = config.get
 
 
 def _default_key_file() -> str:

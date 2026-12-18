@@ -15,7 +15,7 @@ from pathlib import Path
 from detection import VOICE_MATCH, _sim, exclude, learn, remember, who
 
 ASKED = ("memory_guess", "plan_ambiguous")  # heads-up codes that are questions, they move into the check list
-LIMIT = 3  # more is more work than use (Denis)
+LIMIT = 3  # more is more work than use
 
 TEXT = {
     "en": {"head": "Check list", "intro": "Three answers that help avmapper the most. Reply e.g. “{id} yes” or “{id} that's Person X”.",

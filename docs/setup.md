@@ -1,7 +1,7 @@
 # Setup (macOS)
 
 
-1. Python 3.11 with `google-api-python-client`, `google-auth` and `pyaaf2` (for the AAF to share), optionally `py-ptsl` for Pro Tools sessions. For transcription, a venv `.venv-whisper` with `mlx-whisper`.
+1. Python 3.11 with `pip install -r requirements.txt` (Google Drive client and `pyaaf2` for the AAF to share), optionally `py-ptsl` for Pro Tools sessions. For transcription, a venv `.venv-whisper` with `mlx-whisper`.
 2. ffmpeg for metadata, levels and quality: `brew install ffmpeg`. Without it everything still runs, just without those fields.
 3. Analysis models (optional, each one works on its own): create `.venv-analysis` with Python 3.11 and install
    `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
