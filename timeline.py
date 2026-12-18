@@ -54,7 +54,8 @@ def status(archive: dict) -> dict:
     return {"sessions": len(ss), "hours": sum(s["duration_s"] for s in ss) / 3600, "tracks": len(archive)}
 
 
-def html(archive: dict) -> str:
+def html(archive: dict, plan=()) -> str:
+    """plan: planned dates from releases.events(), drawn dashed ahead of the recorded sessions."""
     from search import STOP, tags  # imported here: the png path runs isolated (-I) without the repo on sys.path
     ss = sessions(archive)
     for s in ss:
@@ -62,7 +63,8 @@ def html(archive: dict) -> str:
             t["tags"] = tags(archive[t["original"]])  # place, source, people: found by everyday words
     data = json.dumps(ss, ensure_ascii=False).replace("</", "<\\/")
     keys = "".join(f'<span><i class="k" style="background:var(--{k})"></i>{k}</span>' for k in KINDS)
-    return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*STOP*/[]", json.dumps(sorted(STOP), ensure_ascii=False)).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    keys += '<span><i class="k" style="background:none;border-top:2px dashed var(--mute)"></i>planned</span>' if plan else ""
+    return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*PLAN*/[]", json.dumps(list(plan))).replace("/*STOP*/[]", json.dumps(sorted(STOP), ensure_ascii=False)).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
 MAIL_WORDS = {"en": ("new", {"interview": "interview", "studio": "studio", "field": "field", "ambience": "ambience",
@@ -215,19 +217,19 @@ mark{background:#d89aa866;color:inherit}.k{display:inline-block;width:14px;heigh
 <div class="keys">${KEYS}</div>
 <input id="q" type="search" placeholder="Ask Recall, e.g. voice memo Person A in the car" aria-label="Search the archive">
 <div class="wrap"><svg id="map" role="img" aria-label="Timeline of all recording sessions"></svg></div>
-<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality; a dashed rust strand is not assigned to any script or plan yet, a click shows what it sounds like.</p></div>
+<div class="cols"><div><h2>How to read it</h2><p>Each strand is one session on its recording day, each fibre one track; an ambience fibre is always green. The symbol shows the situation (studio, interview, field, atmo, memo), the figures how many people speak and the waves how many ambience tracks run along. Above the line indoors, below outdoors. Faint strands scored low on quality; a dashed rust strand is not assigned to any script or plan yet, a click shows what it sounds like. Dashed lines ahead are planned: recording, script and final cut deadlines worked out from the release rhythm.</p></div>
 <div><h2>Search and open</h2><p>Recall understands everyday words: person, place (car, outdoors), source (memo, messenger, recorder), scripts and every transcript. Names are display names only; a click opens the untouched original.</p></div></div>
 <div class="by">Group by <select id="by" aria-label="Group the list">
 <option value="episode">episode</option><option value="session">session</option><option value="person">person</option>
 <option value="place">place</option><option value="source">source</option><option value="device">device</option></select></div>
 <div id="list"></div>
 </main><script>{
-const S=/*DATA*/[];
+const S=/*DATA*/[],P=/*PLAN*/[];
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fileUrl=p=>'file://'+encodeURI(p).replace(/#/g,'%23').replace(/\?/g,'%3F');
 const hours=S.reduce((a,s)=>a+s.duration_s,0)/3600;
 $('head').innerHTML=`<b>The archive</b> holds ${S.length} sessions with ${S.reduce((a,s)=>a+s.tracks.length,0)} tracks, ${hours.toFixed(1)} hours of material in one line through time.`;
-const DAYS=[...new Set(S.filter(s=>s.at).map(s=>s.at.slice(0,10)))];
+const DAYS=[...new Set([...S.filter(s=>s.at).map(s=>s.at.slice(0,10)),...P.map(e=>e.at)])].sort();
 const STOP=new Set(/*STOP*/[]),norm=t=>(' '+t).toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,' ');
 const hit=(s,w)=>w.every(x=>s.tracks.some(t=>norm(t.name+' '+(t.tags||'')+' '+(t.script||'')+' '+t.text).includes(' '+x)));
 // flat collage illustrations on graph paper, 40x40, paper=#faf9f5 ink=#141413
@@ -253,6 +255,11 @@ function draw(w){
   const W=Math.max(pl+dw*DAYS.length+20,...vis.map(v=>v.x0+C+v.chip+40));  // scrolls to the very last label
   const sy=44+Math.max(L.false.length,1)*LG+14,Hh=sy+Math.max(L.true.length,1)*LG+6;
   let g=DAYS.map((d,i)=>`<line x1="${pl+i*dw}" x2="${pl+i*dw}" y1="8" y2="${Hh-8}" style="stroke:var(--mute)" stroke-opacity=".35"/><text x="${pl+i*dw+8}" y="26">${d}</text>`).join('');
+  const STEP={recording:'recording planned',script:'script due',cut:'final cut due',release:'release'},per={};
+  for(const e of P){const i=per[e.at]=(per[e.at]||0)+1,px=x(e.at,12),ly=sy-LG+18;  // planned: dashed and faint, never a recorded strand
+    g+=`<g opacity=".6"><line x1="${px}" x2="${px}" y1="34" y2="${Hh-8}" style="stroke:var(--mute)" stroke-dasharray="6 6"/>`
+      +(e.step=='recording'?`<path d="M${px} ${sy} C${px+15} ${sy} ${px+15} ${ly} ${px+30} ${ly} L${px+70} ${ly}" fill="none" style="stroke:var(--studio)" stroke-width="5" stroke-linecap="round" stroke-dasharray="10 7"/><circle cx="${px+70}" cy="${ly}" r="5" style="fill:var(--card);stroke:var(--studio)" stroke-width="2"/>`:'')
+      +`<text x="${px+6}" y="${30+i*16}" style="fill:var(--ink)">${esc(STEP[e.step]+' · E'+e.episode)}</text></g>`}
   g+=`<line x1="${pl}" x2="${W-20}" y1="${sy}" y2="${sy}" style="stroke:var(--ink)" stroke-width="1.5"/><text x="8" y="${sy-8}">indoors</text><text x="8" y="${sy+18}">outdoors</text>`;
   for(const{s,x0,x1,k}of vis){const dir=s.outdoors?1:-1,ly=sy+dir*((k+1)*LG-18),n=s.tracks.length,on=!w.length||hit(s,w),G=7.5;let p='';
     s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2,c=`var(--${s.unassigned?'unassigned':t.kind=='ambience'?'ambience':s.kind})`,
@@ -297,7 +304,9 @@ if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
 elif __name__ == "__main__":  # rebuild the page from the local archive index
     cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
     with open(os.path.join(cache, "archive_index.json"), encoding="utf-8") as f:
-        page = html(json.load(f))
+        import releases
+        from pathlib import Path
+        page = html(json.load(f), releases.events(releases.plan(Path(cache), fetch=False)))
     with open(os.path.join(cache, "timeline.html"), "w", encoding="utf-8") as f:
         f.write(page)
     print(os.path.join(cache, "timeline.html"))

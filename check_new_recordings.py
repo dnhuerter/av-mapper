@@ -23,6 +23,7 @@ from googleapiclient.http import MediaIoBaseDownload
 import daw
 import projectmap
 import questions
+import releases
 import search
 import sources
 import timeline
@@ -972,10 +973,12 @@ def main() -> None:
     if PROJECT_DIR:  # scripts in a local project folder (e.g. on an external drive) count like the Drive ones
         scripts += [{"name": Path(d["name"]).name, "path": Path(PROJECT_DIR) / d["name"]}
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
+    # release rhythm from the show's public feed: planned recordings and deadlines on the timeline page
+    planned = [] if SHARED_FOLDER_ID else releases.events(releases.plan(CACHE_DIR))
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
         ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-        TIMELINE.write_text(timeline.html(archive), encoding="utf-8")
+        TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")
     # Heads-up once per planned appointment that has no recording (also on days without new files)
     alerted = set(state.get("missed_alerted", []))
     missed = [e for e in missed_recordings(plan, [a["recorded_at"] for a in archive.values() if a.get("recorded_at")],
@@ -1178,7 +1181,7 @@ def main() -> None:
             print(f"Rough cut error for {folder.name}: {exc}")
     ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-    TIMELINE.write_text(timeline.html(archive), encoding="utf-8")  # local page with full-text search, never in the repo
+    TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")  # local page with full-text search, never in the repo
 
     # questions out of the heads-ups into the check list: the three that settle the most get asked
     store = questions.load(CACHE_DIR)
