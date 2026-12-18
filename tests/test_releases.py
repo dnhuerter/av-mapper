@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 from pathlib import Path
 
@@ -54,9 +55,10 @@ class ReleasesTest(unittest.TestCase):
             (cache / "feed.xml").write_text(FEED, encoding="utf-8")
             os.environ["AVMAPPER_FEED_URL"] = "https://example.com/feed.xml"
             try:
-                self.assertEqual(releases.plan(cache, TODAY, fetch=False)["next"][0]["release"], "2026-12-25")
-                self.assertTrue(search.reply_text({}, "Produktionsplan", cache).startswith("Recall: "))
-                self.assertNotIn("S5E5", search.reply_text({}, "Produktionsplan", cache, paths=False))  # shared project
+                with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):  # no network in tests
+                    self.assertEqual(releases.plan(cache, TODAY, fetch=False)["next"][0]["release"], "2026-12-25")
+                    self.assertTrue(search.reply_text({}, "Produktionsplan", cache).startswith("Recall: "))
+                    self.assertNotIn("S5E5", search.reply_text({}, "Produktionsplan", cache, paths=False))  # shared project
             finally:
                 del os.environ["AVMAPPER_FEED_URL"]
         page = timeline.html({}, releases.events(self.plan(), TODAY))

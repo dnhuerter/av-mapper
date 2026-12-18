@@ -22,7 +22,7 @@ SHORT = re.compile(r"(?<![a-z])e(\d)(\d{2})(?!\d)", re.I)  # "E505" = season 5, 
 
 
 def code(text: str) -> str | None:
-    """Episode code in a name, normalised: "SNE_S05_E01", "S5E1", "E501" -> "S5E1"."""
+    """Episode code in a name, normalised: "SHOW_S05_E01", "S5E1", "E501" -> "S5E1"."""
     m = CODE.search(text) or SHORT.search(text)
     return f"S{int(m[1])}E{int(m[2])}" if m else None
 

@@ -13,7 +13,6 @@ python3 releases.py   prints the plan
 from __future__ import annotations
 
 import json
-import os
 import re
 import statistics
 import urllib.request
@@ -22,23 +21,14 @@ from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+import config
+
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
 STEPS = ("recording", "script", "cut")
 
 
-def _config(name: str, default: str = "") -> str:
-    """Environment first, else avmapper.local.json (like the mail language), so every launchd job sees the same feed."""
-    if os.environ.get(name):
-        return os.environ[name]
-    config = os.environ.get("AVMAPPER_CONFIG_FILE") or Path(__file__).resolve().parent / "avmapper.local.json"
-    try:
-        return json.loads(Path(config).read_text(encoding="utf-8")).get(name) or default
-    except (OSError, ValueError, AttributeError):
-        return default
-
-
 def lead_days() -> dict:
-    days = [int(d) for d in re.findall(r"\d+", _config("AVMAPPER_LEAD_DAYS", "21,14,7"))]
+    days = [int(d) for d in re.findall(r"\d+", config.get("AVMAPPER_LEAD_DAYS", "21,14,7"))]
     return dict(zip(STEPS, days + [21, 14, 7][len(days):]))
 
 
@@ -90,7 +80,7 @@ def make_plan(released: list[dict], today: date, lead: dict, count: int = 3) -> 
 
 def plan(cache: Path, today: date | None = None, fetch: bool = True) -> dict | None:
     """Plan from the feed; offline (or fetch=False), from the last feed saved in the cache."""
-    url, saved = _config("AVMAPPER_FEED_URL"), cache / "feed.xml"
+    url, saved = config.get("AVMAPPER_FEED_URL"), cache / "feed.xml"
     if not url:
         return None
     try:
@@ -161,5 +151,5 @@ def answer(p: dict | None, question: str, lang: str = "en", today: date | None =
 
 if __name__ == "__main__":
     import sys
-    p = plan(Path(_config("AVMAPPER_CACHE_DIR") or Path(__file__).resolve().parent / ".cache"))
-    print(answer(p, " ".join(sys.argv[1:]) or "Produktionsplan", _config("AVMAPPER_MAIL_LANG", "en")) or "No feed (AVMAPPER_FEED_URL) set.")
+    p = plan(Path(config.get("AVMAPPER_CACHE_DIR") or Path(__file__).resolve().parent / ".cache"))
+    print(answer(p, " ".join(sys.argv[1:]) or "Produktionsplan", config.get("AVMAPPER_MAIL_LANG", "en")) or "No feed (AVMAPPER_FEED_URL) set.")

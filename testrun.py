@@ -20,8 +20,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import config
+
 BASE = Path(__file__).resolve().parent
-CONFIG = BASE / "avmapper.local.json"
+CONFIG = config.file()
 CACHE = BASE / ".cache" / "testrun"
 OUT = Path.home() / "Desktop" / "avmapper test run"
 AGENTS = Path.home() / "Library" / "LaunchAgents"
