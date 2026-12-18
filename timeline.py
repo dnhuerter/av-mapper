@@ -260,7 +260,9 @@ function draw(w){
     s.tracks.forEach((t,i)=>{const o=(i-(n-1)/2)*G,a=x0+C/2,c=`var(--${s.unassigned?'unassigned':t.kind=='ambience'?'ambience':s.kind})`,
       d=`M${x0} ${sy+o*.3} C${a} ${sy+o*.3} ${a} ${ly+o} ${x0+C} ${ly+o} L${x1} ${ly+o-1.5}`;  // ends a touch higher, like a hand
       p+=`<path d="${d}" style="stroke:${c}" stroke-opacity=".82"${s.unassigned?' stroke-dasharray="10 7"':''}/>`
-        +`<path d="${d}" style="stroke:${c}" stroke-width="2" stroke-opacity=".5" transform="translate(0 -1.2)"/>`
+        // felt-tip on every strand: a darker and a lighter streak along the stroke, like uneven ink
+        +`<path d="${d}" style="stroke:color-mix(in srgb,${c} 65%,#000)" stroke-width="2.4" stroke-opacity=".5" transform="translate(0 1.6)"/>`
+        +`<path d="${d}" style="stroke:color-mix(in srgb,${c} 35%,#fff)" stroke-width="1.8" stroke-opacity=".75" transform="translate(0 -1.4)"/>`
         +`<circle cx="${x1}" cy="${ly+o-1.5}" r="${s.new?4.6:4}" style="fill:${c}" stroke="none"/>`});
     const op=on?(s.score?.45+.11*s.score:.9):.12,cy=ly-(n*G/2+26),ix=x0+C+4,px=ix+48,nv=Math.min(s.voices,5),wx=px+nv*10+(s.voices>5?18:0)+2,tx=wx+s.ambience*12+4;
     const ppl=Array.from({length:Math.min(s.voices,5)},(_,i)=>`<g transform="translate(${px+i*10} ${cy-6})">${PERSON}</g>`).join('')
