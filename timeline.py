@@ -85,7 +85,12 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     ss = [dict(s, at=s["at"] or today) for s in sessions(archive, set(new)) if s["at"] or s["new"]]
     if not ss:
         raise SystemExit("no dated session to draw")  # no picture beats an empty one
-    day_list = sorted({s["at"][:10] for s in ss})[-days:]
+    fresh = [datetime.fromisoformat(s["at"][:16]) for s in ss if s["new"]]
+    # a copy of the new recording under another path sits right under the red strand: hide it
+    ss = [s for s in ss if s["new"] or not any(abs((datetime.fromisoformat(s["at"][:16]) - f).total_seconds()) < 3600 for f in fresh)]
+    day_list = sorted({s["at"][:10] for s in ss})
+    mid = day_list.index(fresh[0].strftime("%Y-%m-%d")) if fresh else len(day_list) - 1
+    day_list = day_list[max(0, mid - days // 2):][:days]  # the new day in the middle, earlier days left of it
     ss = [s for s in ss if s["at"][:10] in day_list]
     h0, h1, curve, lane_h = 5.0, 22.5, 0.12, 1.0
     x = lambda s, h: day_list.index(s["at"][:10]) + (min(max(h, h0), h1) - h0) / (h1 - h0)  # noqa: E731
@@ -122,13 +127,15 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
     lim = (top + 1) * lane_h
     for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
         ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
-    for v in range(0, (len(day_list) + 1) * 8):
+    cx = tag[0] if tag else len(day_list) / 2
+    half = max(cx + .05, len(day_list) + .3 - cx)  # the new strand sits in the middle of the picture
+    for v in range(int((cx - half) * 8) - 1, int((cx + half) * 8) + 2):
         ax.axvline(v / 8, color="#14141312", lw=.4, zorder=0)
     for i, d in enumerate(day_list):
         ax.axvline(i, color="#9c978b", lw=.6, alpha=.6, zorder=0)
         ax.text(i + .05, lim, f"{int(d[8:10]):02d}.{int(d[5:7]):02d}", fontsize=6.5, family="monospace", color="#6b675e", va="top")
     ax.axhline(0, color="#141413", lw=.8)
-    ax.set_xlim(-.05, max(len(day_list) + .3, (tag[0] + .3) if tag else 0))
+    ax.set_xlim(cx - half, cx + half)
     ax.set_ylim(-lim, lim)
     ax.axis("off")
     fig.set_size_inches(6.4, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
