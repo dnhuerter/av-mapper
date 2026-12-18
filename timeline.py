@@ -41,7 +41,12 @@ def sessions(archive: dict, new=()) -> list[dict]:
                             "episode": None if a.get("unassigned") else os.path.basename(a.get("episode_dir") or "").split("_", 1)[-1] or None,
                             "people": a.get("people") or [], "places": [p for p in a.get("places") or [] if p],
                             "source": a.get("source"), "device": a.get("device")})
-    return sorted(out.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
+    # the same file indexed twice (e.g. under its Drive and its local path) is one session: same start, same length
+    seen: dict = {}
+    for s in sorted(out.values(), key=lambda s: not s["new"]):
+        key = (s["at"], round(s["duration_s"])) if s["at"] else s["id"]
+        seen.setdefault(key, s)
+    return sorted(seen.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
 
 
 def status(archive: dict) -> dict:
@@ -105,7 +110,7 @@ def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
             ax.add_patch(PathPatch(p, fill=False, lw=4.2 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
                                    ec=ec, alpha=.8 if s["new"] else .5))
             if s["new"]:  # felt-tip: uneven ink, a darker and a lighter streak along the stroke, an ink dot at the end
-                for dy, lw, col, a in ((.06, 1.2, "#a8301f", .4), (-.05, .8, "#f6c9bf", .35), (.01, .6, "#a8301f", .25)):
+                for dy, lw, col, a in ((.06, 2.2, "#8f2416", .55), (-.06, 1.6, "#fbe3dc", .7), (.0, 1.0, "#fbe3dc", .45)):
                     ax.add_patch(PathPatch(MPath(p.vertices + [0, dy], p.codes), fill=False, lw=lw, capstyle="round",
                                            zorder=3, ec=col, alpha=a))
                 ax.plot([x1], [y + o + lift], "o", ms=6, color=ec, alpha=.92, mew=0, zorder=3)
