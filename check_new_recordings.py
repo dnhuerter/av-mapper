@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import io
 import json
@@ -7,10 +8,11 @@ import os
 import re
 import shutil
 import smtplib
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
-import subprocess
 from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
@@ -23,16 +25,20 @@ import config
 import daw
 import projectmap
 import questions
+import recall_delivery
 import releases
 import search
 import sources
 import timeline
 import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
-                       multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name)
+                       multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name, track_key)
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
                           production_memory, read_text, setup_check)
-from report_mail import LANG, TEXT, feedback_digest, feedback_mail, plain_html, display_name, marks, drives_text, headline, mail_html, missed_text, session_text, status_text, story, subject
+from report_mail import (LANG, TEXT, display_name, drives_text, feedback_digest, feedback_mail, headline,
+                         mail_html, marks, missed_text, plain_html, session_text, status_text, story, subject,
+                         update_summary)
+from storage import atomic_text
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -104,6 +110,7 @@ SHARED_FOLDER_ID = os.environ.get("AVMAPPER_SHARED_FOLDER_ID", "")
 PROJECT_NAME = _env_first("AVMAPPER_PROJECT_NAME")  # mail subject tag; also from the config file, so Recall sees it
 PROJECT_TITLE = _env_first("AVMAPPER_PROJECT_TITLE")  # full project name: subject "Title (TAG): ..." instead of "[avmapper · TAG] ..."
 if SHARED_FOLDER_ID:
+    WORKSPACE_DIR = PROJECT_TITLE = ""
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
     PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
 # Test drive (testrun.py): local folders only, no Drive and no shared projects
@@ -112,7 +119,7 @@ if LOCAL_ONLY:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = ""
 
 SCOPES = ["https://www.googleapis.com/auth/drive"]
-AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".wav", ".aiff", ".flac"}
+AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
 # Video: only the sound is analysed (ffmpeg reads the audio stream), the original stays where it is
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"}
 SCRIPT_EXTENSIONS = {".txt", ".md", ".rtf", ".docx", ".pdf", ".gdoc"}
@@ -188,7 +195,7 @@ def walk(service, folder_id: str) -> list[dict]:
             if f.get("mimeType") == "application/vnd.google-apps.folder":
                 folders.append((f["id"], f"{path}{f.get('name', '')}/"))
             else:
-                files.append(dict(f, folder=path))  # not "path": that key means a local file
+                files.append(dict(f, folder=path, parent_id=folder_id))  # not "path": that key means a local file
     return files
 
 
@@ -328,7 +335,8 @@ def link_original(folder: Path, original: Path, name: str) -> Path | None:
     """Symlink named after the display name, pointing to the original. Never copies, never overwrites a real file."""
     target, safe = original.resolve(), re.sub(r'[/:]+', "-", name)
     folder.mkdir(parents=True, exist_ok=True)
-    for link in (folder / f"{safe}{original.suffix}", folder / f"{safe} ({original.stem}){original.suffix}"):
+    for link in (folder / f"{safe}{original.suffix}", folder / f"{safe} ({original.stem}){original.suffix}",
+                 folder / f"{safe} ({recording_key(str(target))[:12]}){original.suffix}"):
         if link.is_symlink() and link.resolve() == target:
             return link
         if not link.exists() and not link.is_symlink():
@@ -337,10 +345,17 @@ def link_original(folder: Path, original: Path, name: str) -> Path | None:
     return None
 
 
-def transcribe_with_segments(audio_path: Path) -> list[dict]:
-    cache_dir = CACHE_DIR / "transcripts"
+def recording_key(source_id: str) -> str:
+    """A path-safe, opaque ID for Drive IDs and the file/volume IDs from sources.scan."""
+    return hashlib.sha256(source_id.encode("utf-8")).hexdigest()
+
+
+def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict]:
+    # Old stem-only entries cannot reliably be attributed to an original. Leave them untouched.
+    key = recording_id or recording_key(f"file:{audio_path.resolve()}")
+    cache_dir = CACHE_DIR / "transcripts" / "by-id"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{Path(audio_path).stem}.segments.json"
+    cache_file = cache_dir / f"{key}.segments.json"
     if cache_file.exists():
         try:
             data = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -386,7 +401,7 @@ def transcribe_with_segments(audio_path: Path) -> list[dict]:
         last_line = (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else "[]"
         segments = json.loads(last_line)
         if isinstance(segments, list):
-            cache_file.write_text(json.dumps(segments, ensure_ascii=False, indent=2), encoding="utf-8")
+            atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
             return segments
     except Exception:
         return []
@@ -585,7 +600,7 @@ def write_sorted_feedback_file(txt_path: Path, entries_or_blocks: list) -> None:
     )
     body = "\n\n".join(x["text"] for x in normalized)
     txt_path.parent.mkdir(parents=True, exist_ok=True)
-    txt_path.write_text(header + (body + "\n" if body else ""), encoding="utf-8")
+    atomic_text(txt_path, header + (body + "\n" if body else ""))
 
 
 def load_feedback_state() -> dict:
@@ -603,7 +618,7 @@ def load_feedback_state() -> dict:
 
 def save_feedback_state(state: dict) -> None:
     FEEDBACK_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    FEEDBACK_STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_text(FEEDBACK_STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2))
 
 
 def notify_macos(title: str, message: str) -> None:
@@ -626,31 +641,43 @@ def subject_line(subject: str) -> str:
 
 
 def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
-               to: str | None = None) -> bool:
+               to: str | None = None, *, chart: bytes | None = None,
+               message_id: str | None = None) -> bool:
     to = to or EMAIL_RECEIVER
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and to):
         print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return False
     msg = EmailMessage()
-    # shared project: its name in the subject, so Recall answers a reply from that project's index only
-    msg["Subject"] = subject_line(subject)
+    # The incoming subject of a Recall reply already carries the correct project tag.
+    msg["Subject"] = subject if message_id else subject_line(subject)
+    if message_id:
+        msg["Message-ID"] = message_id
     msg["From"] = EMAIL_SENDER
     msg["To"] = to
     msg.set_content(body)
     html_body = html_body or plain_html(body)  # no mail as a bare text dump
     if html_body:  # same text in the look of the timeline page, with the picture inline
         msg.add_alternative(html_body, subtype="html")
-        if picture:
-            msg.get_payload()[1].add_related(picture, "image", "png", cid="<timeline>")
+        for cid, data in (("timeline", picture), ("distribution", chart)):
+            if data:
+                msg.get_payload()[1].add_related(data, "image", "png", cid=f"<{cid}>")
+    accepted = False
     try:
-        with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
+        with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT, timeout=60) as smtp:
             smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
-            smtp.send_message(msg)
-        print(f"E-Mail gesendet: {subject}")
-        return True
-    except Exception as exc:
-        print(f"FEHLER beim E-Mail-Versand: {exc!r}")
-        return False
+            try:
+                refused = smtp.send_message(msg)
+            except OSError as exc:
+                # A definite SMTP rejection can be retried. A lost connection needs reconciliation.
+                if message_id and (isinstance(exc, smtplib.SMTPServerDisconnected)
+                                   or not isinstance(exc, smtplib.SMTPException)):
+                    raise recall_delivery.DeliveryUnknown from exc
+                raise
+            accepted = not refused
+    except (OSError, ValueError) as exc:
+        # SMTP may fail on QUIT after the server has already accepted the message.
+        print(f"Mail transport error ({type(exc).__name__})")
+    return accepted
 
 
 def load_project_index(service) -> dict:
@@ -680,7 +707,7 @@ def load_project_index(service) -> dict:
         d["id"] = ids.get(d["name"])
     cache = CACHE_DIR / "project_index.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_text(cache, json.dumps(index, ensure_ascii=False, indent=2))
     return index
 
 
@@ -732,16 +759,23 @@ def timeline_link() -> str:
     return ""
 
 
-def timeline_png(archive: dict, new: list[str]) -> bytes | None:
-    """Mail picture of the archive with the new session highlighted; None without matplotlib (.venv-analysis)."""
-    out = CACHE_DIR / "timeline.png"
-    try:
-        subprocess.run([str(ANALYSIS_PYTHON), "-I", str(BASE_DIR / "timeline.py"), "png", str(ARCHIVE_INDEX), str(out), *new],
-                       check=True, capture_output=True, timeout=120)
-        return out.read_bytes()
-    except Exception as exc:
-        print(f"Note: no timeline picture ({exc!r})")
-        return None
+def mail_graphics(archive: dict, new: list[str]) -> tuple[bytes | None, bytes | None]:
+    """Render a project-specific snapshot without transcripts, names or paths."""
+    fields = ("session", "recorded_at", "kind", "duration_s", "device", "source_app", "source", "outdoors")
+    fresh = set(new)
+    snapshot = {str(i): {k: track.get(k) for k in fields} for i, track in enumerate(archive.values())}
+    ids = [str(i) for i, key in enumerate(archive) if key in fresh]
+    with tempfile.TemporaryDirectory() as tmp:
+        index, image, chart = (Path(tmp) / name for name in ("data.json", "timeline.png", "chart.png"))
+        try:
+            index.write_text(json.dumps(snapshot), encoding="utf-8")
+            subprocess.run([str(ANALYSIS_PYTHON), "-I", str(BASE_DIR / "timeline.py"), "png", str(index), str(image), *ids],
+                           env={**os.environ, "AVMAPPER_CHART_OUT": str(chart), "AVMAPPER_MAIL_LANG": LANG},
+                           check=True, capture_output=True, timeout=120)
+            return (image.read_bytes() if image.exists() else None, chart.read_bytes() if chart.exists() else None)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"Note: no update graphics ({exc!r})")
+            return None, None
 
 
 def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None,
@@ -764,26 +798,35 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     for group in by_session.values():  # who recorded what with whom: plan names, else known voices, in track order
         reps = [p["report"] for p in group]
         names = (group[0].get("plan") or {}).get("names") or {}
-        people = list(dict.fromkeys([(names.get(r["file"]) or {}).get("name") for r in reps]
+        people = list(dict.fromkeys([(names.get(track_key(r)) or {}).get("name") for r in reps]
                                     + [v.get("name") for r in reps for v in r.get("speakers") or []]))
         kind = next((timeline_kind(r) for r in reps if timeline_kind(r) != "ambience"), "ambience")
         if kind == "interview" and any(r.get("source_type") == "studio" for r in reps):
             kind = "studio_interview"
+        if all(r.get("source_app") == "whatsapp" for r in reps):
+            kind = "whatsapp"
         new.append((kind, [n for n in people if n], reps[0].get("recorded_at")))
     figures = timeline.status(archive)
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
     url = "" if SHARED_FOLDER_ID else timeline_link()  # the timeline page lives on this Mac only, so never for customers
-    body += f"\n{status_text(figures, project or {}, date.today())}\n{url}\n\n{search.FOOTER}\n"
-    picture = timeline_png(archive, [str(p["original"]) for p in processed])
+    rows = timeline.distribution(archive, LANG)
+    body += f"\n{status_text(figures, project or {}, date.today())}\n"
+    if rows:
+        caption = "Dateilaufzeit" if LANG == "de" else "File duration"
+        body += caption + ": " + ", ".join(f"{r['label']} {timeline.minutes(r['seconds'])} min" for r in rows) + "\n"
+    body += f"{url}\n\n{search.FOOTER}\n"
+    picture, chart = mail_graphics(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
     # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
     checklist = questions.checklist_text(checks or [], counts, archive, LANG)
     body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
-    html_text += "\n\n" + search.FOOTER  # replies are answered by search.py --mail
-    send_email(subject(shown), body, picture, mail_html(title, html_text, figures, url, bool(picture),
-                                                               extra=questions.checklist_html(checks or [], counts, archive, LANG)))
+    html_body = mail_html(title, html_text, figures, url, bool(picture), lang=LANG,
+                          extra=questions.checklist_html(checks or [], counts, archive, LANG),
+                          summary=update_summary([k for k, _, _ in new], len(processed), LANG),
+                          rows=rows, chart=bool(chart))
+    send_email(subject(shown), body, picture, html_body, chart=chart)
 
 
 def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
@@ -802,6 +845,7 @@ def sync_episode_feedback(
     is_initial_run: bool = False,
     script_text: str | None = None,
     versions: list[dict] | None = None,
+    recording_id: str | None = None,
 ) -> dict:
     """versions: the script's copies [{id, owner}] (one per person); each comment is filed under its copy's owner."""
     ep_dir = Path(episode_dir)
@@ -822,7 +866,7 @@ def sync_episode_feedback(
     if not new_raw:
         return {"feedback_file": str(feedback_file) if feedback_file.exists() else None, "new_count": 0}
 
-    segments = transcribe_with_segments(audio_path)
+    segments = transcribe_with_segments(audio_path, recording_id)
 
     resolved_script_text = script_text
     if not resolved_script_text and ep_dir.exists():
@@ -871,11 +915,12 @@ def sync_episode_feedback(
     ep_state["known_comment_ids"] = sorted(known_ids)
     ep_state["script_id"] = script_file_info["id"]
     ep_state["episode_dir"] = str(ep_dir.resolve())
-    save_feedback_state(state)
-
     existing_blocks = parse_existing_feedback_blocks(feedback_file)
-    combined = existing_blocks + newly_formatted
+    # A previous run may have published the marker file just before it stopped.
+    written = {block["text"].strip() for block in existing_blocks}
+    combined = existing_blocks + [b for b in newly_formatted if b["text"].strip() not in written]
     write_sorted_feedback_file(feedback_file, combined)
+    save_feedback_state(state)
 
     if not is_initial_run and new_count > 0:
         notify_feedback_email(ep_dir.name, entries)
@@ -890,21 +935,19 @@ def sync_episode_feedback(
 def load_seen_state() -> dict:
     if not STATE_FILE.exists():
         return {"seen_ids": []}
-    try:
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):  # old format: plain list of IDs
-            return {"seen_ids": data}
-        if isinstance(data, dict):
-            data.setdefault("seen_ids", [])
-            return data
-    except Exception:
-        pass
-    return {"seen_ids": []}
+    # Do not silently replace an unreadable state with an empty archive.
+    data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    if isinstance(data, list):  # old format: plain list of IDs
+        data = {"seen_ids": data}
+    if (not isinstance(data, dict) or not isinstance(data.get("seen_ids", []), list)
+            or not all(isinstance(item, str) for item in data.get("seen_ids", []))):
+        raise ValueError(f"Invalid recording state: {STATE_FILE}")
+    data.setdefault("seen_ids", [])
+    return data
 
 
 def save_seen_state(state: dict) -> None:
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_text(STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2))
 
 
 def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
@@ -932,6 +975,9 @@ def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
     local_items, mounted = sources.scan(SOURCES, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS)
     audio_items += local_items
 
+    # Check the whole listing, including previously seen files, for ambiguous mirror paths.
+    if RECORDINGS_DIR:
+        resolve_mirrors(audio_items)
     return audio_items, scripts, mounted
 
 
@@ -942,7 +988,7 @@ def load_context(service, scripts: list[dict], audio_items: list[dict]) -> tuple
         project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name},
                                                    [d["name"] for d in project.get("documents") or [] if d.get("kind") == "script"])
         (CACHE_DIR / "project_index.json").parent.mkdir(parents=True, exist_ok=True)
-        (CACHE_DIR / "project_index.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_text(CACHE_DIR / "project_index.json", json.dumps(project, ensure_ascii=False, indent=2))
     plan = project.get("plan") or []
     if PROJECT_DIR:  # scripts in a local project folder (e.g. on an external drive) count like the Drive ones
         scripts += [{"name": Path(d["name"]).name, "path": Path(PROJECT_DIR) / d["name"]}
@@ -951,8 +997,8 @@ def load_context(service, scripts: list[dict], audio_items: list[dict]) -> tuple
     planned = [] if SHARED_FOLDER_ID else releases.events(releases.plan(CACHE_DIR))
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
-        ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-        TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")
+        atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
+        atomic_text(TIMELINE, timeline.html(archive, planned))
     return project, plan, planned, archive
 
 
@@ -971,24 +1017,54 @@ def send_heads_ups(state: dict, plan: list[dict], archive: dict, audio_items: li
     away = sources.update_memory(drives, mounted, archive)
     if not away or send_email(*drives_text(away)):  # unsent: stays unreported, retried next run
         DRIVES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        DRIVES_FILE.write_text(json.dumps(drives, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_text(DRIVES_FILE, json.dumps(drives, ensure_ascii=False, indent=2))
     return missed
 
 
+def resolve_mirrors(items: list[dict]) -> None:
+    """Use a Drive mirror only for a unique relative path. Drive permits duplicate names."""
+    root = Path(RECORDINGS_DIR).expanduser().resolve()
+    candidates = {}
+    for item in items:
+        if item.get("path"):
+            continue
+        item["mirror"] = None
+        candidate = (root / item.get("folder", "") / item["name"]).resolve()
+        if candidate.is_relative_to(root) and candidate.is_file():
+            st = candidate.stat()
+            candidates.setdefault((st.st_dev, st.st_ino), []).append((item, candidate))
+    for matches in candidates.values():
+        if len({item["id"] for item, _ in matches}) == 1:
+            for item, path in matches:
+                item["mirror"] = path
+
+
 def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: set) -> list[dict]:
-    """Step 3: transcript, description and script per new recording; marks each as seen."""
+    """Step 3: prepare new recordings. Completion is recorded only after indexing."""
+    seen_ids = set(seen_ids)  # deduplicate this batch without acknowledging it on disk
     processed: list[dict] = []
+    if RECORDINGS_DIR and any("mirror" not in f and not f.get("path") for f in new_items):
+        resolve_mirrors(new_items)
     for item in new_items:
         file_id = item["id"]
+        if file_id in seen_ids:
+            continue
+        key = recording_key(file_id)
         name = item["name"]
-        mirrored = Path(RECORDINGS_DIR) / name if RECORDINGS_DIR else None
+        mirrored = item.get("mirror")
         is_video = Path(name).suffix.lower() in VIDEO_EXTENSIONS or (item.get("mimeType") or "").startswith("video/")
         if is_video and not item.get("path") and not (mirrored and mirrored.is_file()):
             print(f"Skipping video {name}: read only from a local source or the Drive mirror, never downloaded")
             continue  # stays unseen: picked up once the mirror has it
-        local_audio = item.get("path") or (mirrored if mirrored and mirrored.is_file() else None) or download_file(service, file_id, DOWNLOAD_DIR / name)
-        segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
+        local_audio = item.get("path") or mirrored
+        if not local_audio:
+            # One directory per Drive file. Preserve recorder naming patterns for detection.
+            filename = name.replace("/", "_") if name not in ("", ".", "..") else "recording"
+            local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
+        segments = transcribe_with_segments(local_audio, key)
         report = describe(local_audio, scripts, segments)
+        report["recording_id"] = key
+        report["_source_folder"] = str(local_audio.parent) if item.get("path") else item.get("parent_id") or item.get("folder", "")
         if not report.get("recorded_at") and item.get("createdTime"):  # no date in the file or its name: the upload day
             report["recorded_at"], report["time_source"] = local_time(item["createdTime"]), "upload"
         matched_script = report.pop("_script")
@@ -1023,6 +1099,21 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
     return processed
 
 
+def pending_edit(session: dict) -> Path:
+    """Only reuse unfinished work for exactly the same set of recordings."""
+    key = recording_key(json.dumps(sorted(session["files"])))
+    return CACHE_DIR / "pending_edits" / f"{key}.json"
+
+
+def resume_edit(checkpoint: Path) -> dict | None:
+    if checkpoint.is_file():
+        workspace = json.loads(checkpoint.read_text(encoding="utf-8"))
+        folder = Path(workspace["episode_dir"])
+        if folder.is_dir() and not folder.is_symlink() and folder.parent == EDIT_DIR:
+            return workspace
+    return None
+
+
 def assign_sessions(service, processed: list[dict], project: dict, plan: list[dict], archive: dict,
                     is_initial_run: bool) -> tuple[list[dict], dict, str | None]:
     """Step 4: sessions, episode folders, plan and voice matching. Returns (sessions, library, daw_name)."""
@@ -1039,8 +1130,9 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
     # the editor's DAW: the newest project file on this Mac, else the installed app
     daw_name = DAW or daw.detect([SCHNITT_DIR, Path(PROJECT_DIR) if PROJECT_DIR else None,
                                   Path.home() / "Music", Path.home() / "Documents"])
+    by_track = {track_key(p["report"]): p for p in processed}
     for g in sessions:
-        members = [p for p in processed if p["report"]["file"] in g["files"]]
+        members = [by_track[key] for key in g["files"]]
         # one folder and one Logic project per session: all its tracks (other mics, recorders, camera) link in there
         lead = next((p for p in members if p["script"]), None) or max(  # a sound track leads, the camera follows
             members, key=lambda p: (p["report"].get("source_type") != "camera", p["report"].get("duration_s") or 0))
@@ -1049,23 +1141,36 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
         parts = lead["report"]["name_parts"]
         # Retake, pickup, part 2 ...: into the existing episode folder, never a new one
         existing = find_episode_dir(episode_slug, parts["code"]) if parts["addition"] else None
-        if existing:
+        checkpoint = pending_edit(g)
+        workspace = resume_edit(checkpoint)
+        if workspace:
+            episode_dir = Path(workspace["episode_dir"])
+            workspace["_resuming"] = True
+        elif existing:
             episode_dir, logic = existing, next(existing.glob("*.logicx"), None)
             workspace = {"episode_dir": str(existing), "logic_path": str(logic) if logic else None, "added": parts["addition"]}
         else:
             episode_dir = EDIT_DIR / f"{datetime.now().strftime('%Y-%m-%d')}_{episode_slug}"
+            # Importing another take on the same day must never replace a previous edit.
+            base, number = episode_dir, 1
+            while episode_dir.exists() or episode_dir.is_symlink():
+                number += 1
+                episode_dir = base.with_name(f"{base.name} ({number})")
             workspace = create_episode_logic_workspace(episode_dir, lead_audio, local_script,
                                                        with_template=daw_name in (None, "logic"))
         if workspace.get("error"):
             print(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
-        if not existing:  # the markers belong to the first take; a retake must not overwrite them
+        elif not workspace.get("_resuming"):
+            atomic_text(checkpoint, json.dumps(workspace))
+        if not workspace.get("added"):  # the markers belong to the first take
             sid = (lead["script"] or {}).get("id")
             fam = next((f for f in project.get("families") or [] if sid and any(
                 d.get("id") == sid and d["name"] in {c["name"] for c in f["copies"]} for d in project.get("documents") or [])), None)
             ids = {d["name"]: d.get("id") for d in project.get("documents") or []}
             versions = [{"id": ids[c["name"]], "owner": c["owner"]} for c in fam["copies"] if ids.get(c["name"])] if fam else None
             sync_episode_feedback(service, lead["script"], episode_dir, lead_audio,
-                                  is_initial_run=is_initial_run, script_text=lead["script_text"], versions=versions)
+                                  is_initial_run=is_initial_run, script_text=lead["script_text"], versions=versions,
+                                  recording_id=lead["report"].get("recording_id"))
         for p in members:
             p["workspace"], p["episode_dir"] = workspace, episode_dir
         reps = [p["report"] for p in members]
@@ -1081,7 +1186,7 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
             r["stage"], r["signals"] = confidence(r, planned=bool(entry) and entry["matched_by"] in ("recorded_at", "place"))
         for p in members:  # only voice-confirmed or unambiguous names teach the memory, never plan order
             rep = p["report"]
-            n = (check.get("names") or {}).get(rep["file"])
+            n = (check.get("names") or {}).get(track_key(rep))
             if n and n.get("by") in ("voice", "deduced"):
                 if rep.get("_voices"):
                     learn(library, n["name"], rep["_voices"][0]["vec"])
@@ -1104,21 +1209,25 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
             # for speaker diarization: how many voices this production usually has
             p["report"]["expected_speakers"] = (check.get("expected_speakers")
                                                 or (project.get("setup") or {}).get("expected_speakers"))
-    if library:
-        voices_file.parent.mkdir(parents=True, exist_ok=True)
-        voices_file.write_text(json.dumps(library), encoding="utf-8")
-
     return sessions, library, daw_name
 
 
 def write_index(processed: list[dict], sessions: list[dict], archive: dict, planned: list[dict], daw_name: str | None) -> None:
     """Step 5: display names, links to the originals, reports, archive index, rough cuts and timeline page."""
-    # Index, not copies: every track gets a display name that points to the untouched original
+    # Resolve labels before writing any report. Separate simultaneous same-name tracks
+    # in the DAW, while keeping consecutive parts of a stopped recorder on one lane.
+    labels = {}
+    for p in processed:
+        rep = p["report"]
+        label = display_name(rep, ((p.get("plan") or {}).get("names") or {}).get(track_key(rep)))
+        group = rep.get("session") or {}
+        k = (group.get("id"), rep["file"].casefold(), label)
+        labels[k] = labels.get(k, 0) + 1
+        rep["display_name"] = label if labels[k] == 1 else f"{label} ({labels[k]})"
+        group.setdefault("display_names", {})[track_key(rep)] = rep["display_name"]
     for p in processed:
         rep, ws, original = p["report"], p["workspace"], p["original"]
-        rep["display_name"] = display_name(rep, ((p.get("plan") or {}).get("names") or {}).get(rep["file"]))
         rep["original"], rep["drive_link"] = str(original), p["file"].get("webViewLink")
-        (rep.get("session") or {}).setdefault("display_names", {})[rep["file"]] = rep["display_name"]
         if p["episode_dir"].exists():
             link_original(RECORDINGS_LINKS_DIR / p["episode_dir"].name, original, rep["display_name"])
             logic = Path(ws.get("logic_path") or "")
@@ -1126,11 +1235,15 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
                 link_original(logic / "Media" / "Audio Files", original, rep["display_name"])
             several = len((rep.get("session") or {}).get("files") or []) > 1  # one report per track in a shared folder
             report_name = f"avmapper_report ({Path(rep['file']).stem}).json" if several else "avmapper_report.json"
-            (p["episode_dir"] / report_name).write_text(
-                json.dumps({k: v for k, v in rep.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
-                encoding="utf-8")
-        named = ((p.get("plan") or {}).get("names") or {}).get(rep["file"])
-        archive[str(original)] = {"display_name": rep["display_name"], "drive_link": rep["drive_link"],
+            target = p["episode_dir"] / report_name
+            if ws.get("added") or (target.exists() and
+                    json.loads(target.read_text(encoding="utf-8")).get("recording_id") != track_key(rep)):
+                target = p["episode_dir"] / f"avmapper_report ({Path(rep['file']).stem} {track_key(rep)[:12]}).json"
+            atomic_text(target, json.dumps({k: v for k, v in rep.items() if not k.startswith("_")},
+                                           ensure_ascii=False, indent=2))
+        named = ((p.get("plan") or {}).get("names") or {}).get(track_key(rep))
+        archive[str(original)] = {"recording_id": rep.get("recording_id"),
+                                  "display_name": rep["display_name"], "drive_link": rep["drive_link"],
                                   "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
                                   "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
                                   "kind": timeline_kind(rep), "outdoors": ((rep.get("room") or {}).get("place") or "").startswith("outdoors"),
@@ -1151,23 +1264,32 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
                                   "unassigned": not rep.get("script") and not named,
                                   "story": story(rep, TEXT[LANG])}
     # rough cut: every track of a session in place, in the editor's DAW, plus an AAF to share
+    by_track = {track_key(p["report"]): p for p in processed}
     for g in sessions:
-        members = [p for p in processed if p["report"]["file"] in g["files"]]
+        members = [by_track[key] for key in g["files"]]
         folder, ws = members[0]["episode_dir"], members[0]["workspace"]
         if not folder.exists():
             continue
-        title = folder.name.split("_", 1)[-1] + (f" {ws['added']}" if ws.get("added") else "")  # a retake never overwrites
+        title = folder.name.split("_", 1)[-1] + (f" {ws['added']} ({g['id'][:12]})" if ws.get("added") else "")  # a retake never overwrites
         for p in members:  # places, speakers and heads-ups as markers on the timeline
-            person = (((p.get("plan") or {}).get("names") or {}).get(p["report"]["file"]) or {}).get("name")
+            person = (((p.get("plan") or {}).get("names") or {}).get(track_key(p["report"])) or {}).get("name")
             p["report"]["_marks"] = marks(p["report"], person)
         try:
             ws["daw"], ws["rough_cut"] = daw_name, [str(x) for x in daw.write(
-                daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG)]
+                daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG,
+                resume=ws.get("_resuming", False))]
         except (OSError, subprocess.CalledProcessError) as exc:
             print(f"Rough cut error for {folder.name}: {exc}")
-    ARCHIVE_INDEX.parent.mkdir(parents=True, exist_ok=True)
-    ARCHIVE_INDEX.write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-    TIMELINE.write_text(timeline.html(archive, planned), encoding="utf-8")  # local page with full-text search, never in the repo
+            raise
+    # Publish the archive last. Its recording IDs are the commit record if saving
+    # seen_recordings.json is interrupted immediately afterwards.
+    atomic_text(TIMELINE, timeline.html(archive, planned))
+    atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
+    for group in sessions:
+        try:
+            pending_edit(group).unlink(missing_ok=True)
+        except OSError as exc:
+            print(f"Could not remove edit checkpoint: {exc}")
 
 
 def report(state: dict, processed: list[dict], project: dict, library: dict, archive: dict, missed: list[dict]) -> None:
@@ -1180,7 +1302,7 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
     # avmapper's own production plan, refreshed with this run's recordings; at most 3 new points for the mail, each once
     if project:
         project["memory"] = memory = production_memory(project, library, archive)
-        (CACHE_DIR / "project_index.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_text(CACHE_DIR / "project_index.json", json.dumps(project, ensure_ascii=False, indent=2))
         told = set(state.get("memory_told", []))
         points = open_points(memory, told)
         if points and processed:
@@ -1190,7 +1312,7 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
             state["memory_told"] = sorted(told | {p["key"] for p in points})
             save_seen_state(state)
     # one map that links episodes, recordings, scripts, people and places, and shows what is still loose
-    (CACHE_DIR / "map.html").write_text(projectmap.html(archive, project), encoding="utf-8")
+    atomic_text(CACHE_DIR / "map.html", projectmap.html(archive, project))
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
@@ -1203,8 +1325,18 @@ def main() -> None:
     audio_items, scripts, mounted = gather_sources(service)
     state = load_seen_state()
     seen_ids = set(state.get("seen_ids", []))
-    is_initial_run = len(seen_ids) == 0
     project, plan, planned, archive = load_context(service, scripts, audio_items)
+    # An interrupted state save must not cause another DAW export or voice sample.
+    # Older archive entries have no recording_id. Never guess from a file name.
+    indexed = {a["recording_id"] for a in archive.values() if a.get("recording_id")}
+    recovered = {f["id"] for f in audio_items if f.get("id") and f["id"] not in seen_ids
+                 and recording_key(f["id"]) in indexed}
+    if recovered:
+        seen_ids.update(recovered)
+        state["seen_ids"] = sorted(seen_ids)
+        save_seen_state(state)
+        print(f"Recovered {len(recovered)} already indexed recording(s).")
+    is_initial_run = not seen_ids
     missed = send_heads_ups(state, plan, archive, audio_items, mounted)
 
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
@@ -1212,11 +1344,15 @@ def main() -> None:
         print("No new audio recordings found.")
         return
     processed = process_new(service, new_items, scripts, seen_ids)
-    state["seen_ids"] = sorted(seen_ids)
-    save_seen_state(state)
+    if not processed:  # e.g. a video still waiting for its local mirror
+        return
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
     write_index(processed, sessions, archive, planned, daw_name)
+    if library:
+        atomic_text(CACHE_DIR / "voices.json", json.dumps(library))
+    state["seen_ids"] = sorted(seen_ids.union(p["file"]["id"] for p in processed))
+    save_seen_state(state)
     report(state, processed, project, library, archive, missed)
 
 if __name__ == "__main__":

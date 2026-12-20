@@ -12,6 +12,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+from storage import atomic_text
+
 from detection import VOICE_MATCH, _sim, exclude, learn, remember, who
 
 ASKED = ("memory_guess", "plan_ambiguous")  # heads-up codes that are questions, they move into the check list
@@ -53,7 +55,7 @@ def load(cache: Path) -> dict:
 
 def save(cache: Path, store: dict) -> None:
     Path(cache).mkdir(parents=True, exist_ok=True)
-    (Path(cache) / "questions.json").write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
+    atomic_text(Path(cache) / "questions.json", json.dumps(store, ensure_ascii=False))
 
 
 def _rep(rep: dict) -> dict:
