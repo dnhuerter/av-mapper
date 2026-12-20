@@ -10,16 +10,18 @@ python3 search.py --mail                answers replies to the update mail with 
 from __future__ import annotations
 
 import email
+import fcntl
 import imaplib
 import json
 import os
 import re
 import sys
-from datetime import date, timedelta
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
 
+import recall_delivery
+from storage import atomic_text
 from report_mail import LANG
 
 ARCHIVE_INDEX = Path(__file__).resolve().parent / ".cache" / "archive_index.json"
@@ -129,7 +131,9 @@ def reply_text(archive: dict, question: str, cache: Path, paths: bool = True) ->
     import releases  # deadlines from the release rhythm; the feed is the local show's, so never for shared projects
     if paths and releases.ASK.search(question) and (plan := releases.answer(releases.plan(cache), question, LANG)):
         return f"{ANSWER_HEAD}: " + plan
-    state, job = status(question, cache, archive), REQUEST.search(question)
+    # A shared cache created by an older version may still contain the operator's workspace.
+    state = status(question, cache, archive) if paths else ""
+    job = REQUEST.search(question)
     if FIND.search(question) or not (state or job):
         return state + answer_text(question, search(archive, question), paths=paths)
     return f"{ANSWER_HEAD}: " + state + (RECALL.get(LANG, RECALL["en"])["request"] + "\n" if job else "")
@@ -217,14 +221,14 @@ def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
     text = questions.reply(store, q, full, archive, library, LANG)
     if text:
         questions.save(cache, store)
-        voices.write_text(json.dumps(library), encoding="utf-8")
-        (cache / "archive_index.json").write_text(json.dumps(archive, ensure_ascii=False, indent=2), encoding="utf-8")
-        (cache / "timeline.html").write_text(timeline.html(archive, releases.events(releases.plan(cache, fetch=False))), encoding="utf-8")
+        atomic_text(voices, json.dumps(library))
+        atomic_text(cache / "archive_index.json", json.dumps(archive, ensure_ascii=False, indent=2))
+        atomic_text(cache / "timeline.html", timeline.html(archive, releases.events(releases.plan(cache, fetch=False))))
         if (index := cache / "project_index.json").exists():  # the answer also corrects avmapper's own production plan
             from project_docs import production_memory
             project = json.loads(index.read_text(encoding="utf-8"))
             project["memory"] = production_memory(project, library, archive)
-            index.write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
+            atomic_text(index, json.dumps(project, ensure_ascii=False, indent=2))
     return text
 
 
@@ -238,30 +242,61 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
     if not (c.EMAIL_SENDER and c.EMAIL_PASSWORD and receivers):
         print("Note: mail search skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return 0
+    folder = cache / "recall-outbox"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (folder / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0  # another scheduled run is already answering this project
+        return _answer_pending(archive, receivers, project, cache, folder, c)
+
+
+def _answer_pending(archive, receivers, project, cache, folder, c) -> int:
+    def check_sent(message_id):
+        return recall_delivery.in_sent(IMAP_SERVER, c.EMAIL_SENDER, c.EMAIL_PASSWORD, message_id)
+
     n = 0
-    with imaplib.IMAP4_SSL(IMAP_SERVER) as m:
+    with imaplib.IMAP4_SSL(IMAP_SERVER, timeout=60) as m:
         m.login(c.EMAIL_SENDER, c.EMAIL_PASSWORD)
-        m.select("INBOX")
+        if m.select("INBOX")[0] in ("NO", "BAD"):
+            return 0
         for receiver in receivers:
             # only the receivers' own mails: nobody else can query the archive (From is not signed, Gmail spam checks apply)
             # replies only (In-Reply-To): update mails sent to the same address stay untouched
             # UNANSWERED, not UNSEEN: with sender = receiver Gmail marks the reply read at once; SINCE yesterday keeps old replies out
-            since = (date.today() - timedelta(days=1)).strftime("%d-%b-%Y")
-            _, ids = m.search(None, "UNANSWERED", "SINCE", since, "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
+            since = recall_delivery.search_since(folder)
+            result, ids = m.search(None, "UNANSWERED", "SINCE", since, "FROM", f'"{receiver}"', "HEADER", "In-Reply-To", '""')
+            if result != "OK":
+                continue
             for i in ids[0].split():
-                _, data = m.fetch(i, "(BODY.PEEK[])")
-                msg = email.message_from_bytes(data[0][1])
-                if not mine(msg, receiver, project, c.PROJECT_NAME):  # another project's reply: stays unread for its own pass
+                result, data = m.fetch(i, "(UID BODY.PEEK[])")
+                if result != "OK" or not data or not isinstance(data[0], tuple):
+                    continue
+                header, raw = data[0]
+                msg = email.message_from_bytes(raw)
+                if not mine(msg, receiver, project, c.PROJECT_NAME):
                     continue
                 q = question_of(msg)
-                m.store(i, "+FLAGS", "(\\Seen \\Answered)")
-                if not q or q.startswith(ANSWER_HEAD):  # empty, or our own answer landing in the inbox
+                if not q or q.startswith(ANSWER_HEAD):
                     continue
                 subject = str(make_header(decode_header(msg.get("Subject", "[avmapper]"))))
-                text = learned(archive, q, plain(msg), cache) or reply_text(archive, q, cache, paths=not project)
-                c.send_email(subject if subject.lower().startswith("re:") else "Re: " + subject,
-                             text + "\n" + FOOTER + "\n", to=receiver)
+                if not subject.lower().startswith("re:"):
+                    subject = "Re: " + subject
+
+                def build_reply(q=q, msg=msg):
+                    text = learned(archive, q, plain(msg), cache) or reply_text(archive, q, cache, paths=not project)
+                    return text + "\n" + FOOTER + "\n"
+
+                receipt = recall_delivery.deliver(folder, raw, receiver, subject, build_reply, c.send_email, check_sent)
+                if receipt is None:
+                    continue
                 n += 1
+                uid = re.search(rb"\bUID (\d+)", header)
+                flags = "(\\Seen \\Answered)"
+                result = m.uid("STORE", uid[1], "+FLAGS", flags) if uid else m.store(i, "+FLAGS", flags)
+                if result[0] == "OK":
+                    receipt.unlink(missing_ok=True)
     return n
 
 

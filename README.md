@@ -22,13 +22,19 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 
 Sound comes first: video files are read for their sound only. Every capability in detail: [docs/features.md](docs/features.md).
 
-![The archive timeline with sample data](docs/timeline.png)
+## Three days in the archive
 
-<img src="docs/update-mail.png" alt="An update mail with sample data" width="380" align="right">
+These examples from the German pitch follow the same eight sample files. The timeline groups tracks by recording day. Indoor recordings rise above the line and outdoor recordings fall below it.
 
-The archive page shows every session as a strand off the time axis (indoors above, outdoors below), grouped by episode, person, place, source or device, with one search box for everything. The morning mail looks the same and leads with what changed. Both images use sample data.
+![Three recording days with the new interview highlighted in red](docs/timeline.png)
 
-<br clear="right">
+The eight files add up to **200 minutes**. Count simultaneous tracks only once and there are **155 minutes** of material. Read the rings from the centre outwards to see recording types, devices and individual files.
+
+![File minutes by type, including interview, studio, ambience, field recording, voice memo and WhatsApp](docs/distribution.png)
+
+The update email shows what changed. Here, three new files belong to a single interview. Reply with a question to search the archive.
+
+![Example update email for a 47-minute interview recorded on three files](docs/update-mail.png)
 
 ## Three questions, one-word answers
 

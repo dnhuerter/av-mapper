@@ -47,6 +47,10 @@ class TimelineTest(unittest.TestCase):
             timeline.png(ARCHIVE, ["/rec/memo.m4a"], str(out), lang="de")
             self.assertEqual(out.read_bytes()[:4], b"\x89PNG")
 
+            chart = Path(d, "distribution.png")
+            timeline.chart_png(timeline.distribution(ARCHIVE, "de"), str(chart), "de")
+            self.assertEqual(chart.read_bytes()[:4], b"\x89PNG")
+
     def test_status_line(self):
         project = {"documents": [{"kind": "script"}, {"kind": "plan"}],
                    "plan": [{"date": "2026-11-01"}, {"date": "2026-11-12"}]}

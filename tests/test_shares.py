@@ -1,4 +1,4 @@
-import email
+import email.message
 import json
 import os
 import subprocess
@@ -120,6 +120,7 @@ class RecallRoutingTest(unittest.TestCase):
         raw = reply("me@example.com", "Re: [avmapper] 3 new recordings").as_bytes()
         imap = mock.MagicMock()
         imap.__enter__.return_value = imap
+        imap.select.return_value = ("OK", [])
         imap.search.return_value = ("OK", [b"1"])
         imap.fetch.return_value = ("OK", [(b"1", raw)])
         with mock.patch.object(search.imaplib, "IMAP4_SSL", return_value=imap), \
@@ -151,7 +152,8 @@ class SharedRunTest(unittest.TestCase):
     def test_shared_mode_ignores_local_setup_and_tags_subject(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d, "local.json")
-            cfg.write_text(json.dumps({"AVMAPPER_SOURCES": "/Volumes", "AVMAPPER_RECORDINGS_FOLDER_ID": "MINE",
+            cfg.write_text(json.dumps({"AVMAPPER_WORKSPACE_DIR": "/private-show", "AVMAPPER_PROJECT_TITLE": "Local Show",
+                                       "AVMAPPER_SOURCES": "/Volumes", "AVMAPPER_RECORDINGS_FOLDER_ID": "MINE",
                                        "AVMAPPER_PROJECT_DIR": "/mine", "AVMAPPER_EMAIL_RECEIVER": "me@example.com"}))
             env = {**os.environ, "AVMAPPER_CONFIG_FILE": str(cfg),
                    **shares.env_for("A1", {"name": "One", "recipients": ["host@example.com"]}, Path(d))}
@@ -161,12 +163,13 @@ class SharedRunTest(unittest.TestCase):
                     "with mock.patch.object(smtplib, 'SMTP_SSL') as s:\n"
                     "    c.send_email('[avmapper] New recording: x', 'body')\n"
                     "m = s.return_value.__enter__.return_value.send_message.call_args[0][0]\n"
-                    "print(json.dumps([c.SOURCES, c.RECORDINGS_FOLDER_ID, c.PROJECT_FOLDER_ID, c.PROJECT_DIR,"
+                    "print(json.dumps([c.SOURCES, c.RECORDINGS_FOLDER_ID, c.PROJECT_FOLDER_ID, c.PROJECT_DIR, c.WORKSPACE_DIR,"
                     " str(c.ARCHIVE_INDEX), m['To'], m['Subject']]))")
             out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
-            sources, rec, proj, pdir, index, to, subj = json.loads(out.stdout.strip().splitlines()[-1])
+            sources, rec, proj, pdir, workspace, index, to, subj = json.loads(out.stdout.strip().splitlines()[-1])
         self.assertEqual((sources, rec, proj, pdir), ([], "", "A1", ""))
+        self.assertEqual(workspace, "")
         self.assertIn(str(Path(".cache", "projects", "A1")), index)
         self.assertEqual(to, "host@example.com")
         self.assertEqual(subj, "[avmapper · One] New recording: x")

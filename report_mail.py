@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime
 
 import config
-from detection import _track_base, advice, light
+from detection import _track_base, advice, light, track_key
 
 LANG = config.get("AVMAPPER_MAIL_LANG", default="en")
 
@@ -74,7 +74,7 @@ TEXT = {
         "head_more": "And {n} more sessions.",
         "head_kind": {"interview": "a new interview", "studio_interview": "a new studio interview", "studio": "a new studio recording",
                       "field": "a new field recording", "memo": "a new voice memo", "ambience": "a new ambience recording",
-                      "other": "a new recording"},
+                      "whatsapp": "a new WhatsApp message", "other": "a new recording"},
         "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
         "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
@@ -174,7 +174,7 @@ TEXT = {
         "head_more": "Dazu {n} weitere Sessions.",
         "head_kind": {"interview": "ein neues Interview", "studio_interview": "ein neues Studio-Interview",
                       "studio": "eine neue Studioaufnahme", "field": "eine neue Feldaufnahme", "memo": "ein neues Sprachmemo",
-                      "ambience": "eine neue Atmo", "other": "eine neue Aufnahme"},
+                      "ambience": "eine neue Atmo", "whatsapp": "eine neue WhatsApp-Nachricht", "other": "eine neue Aufnahme"},
         "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
         "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
@@ -343,36 +343,108 @@ def crumbs(escaped: str) -> str:
     return re.sub(r"/(?:Users|Volumes|home)/[^\n<]+", trail, escaped)  # shortcut: a path runs to the end of its line
 
 
-def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG, extra: str = "") -> str:
-    """The update mail in the look of the timeline page: warm paper, serif headline, the picture, calm text, three figures.
-    Inline styles and tables only, so mail clients keep the layout."""
+def update_summary(kinds: list[str], count: int, lang: str = LANG) -> tuple[str, str]:
+    de = lang == "de"
+    single = {
+        "interview": ("Ein Interview.", "One interview."),
+        "studio_interview": ("Ein Studiointerview.", "One studio interview."),
+        "studio": ("Eine Studioaufnahme.", "One studio recording."),
+        "ambience": ("Eine Atmo.", "One ambience recording."),
+        "field": ("Eine Reportage.", "One field recording."),
+        "memo": ("Ein Sprachmemo.", "One voice memo."),
+        "whatsapp": ("Eine WhatsApp-Nachricht.", "One WhatsApp message."),
+        "other": ("Eine Aufnahme.", "One recording."),
+    }
+    first = (single.get(kinds[0], single["other"])[0 if de else 1] if len(kinds) == 1
+             else f"{len(kinds)} Sessions." if de else f"{len(kinds)} sessions.")
+    if de:
+        second = {1: "Eine neue Datei.", 2: "Zwei neue Dateien.", 3: "Drei neue Dateien."}.get(count, f"{count} neue Dateien.")
+    else:
+        second = {1: "One new file.", 2: "Two new files.", 3: "Three new files."}.get(count, f"{count} new files.")
+    return first, second
+
+
+def _distribution_html(rows: list[dict], chart: bool, lang: str) -> str:
+    if not rows:
+        return ""
+    from timeline import minutes
+    de = lang == "de"
+    title, accent = ("Wie viel haben", "wir wirklich?") if de else ("How much do", "we really have?")
+    hint = ("Von innen nach außen · Aufnahmeart / Gerät / Datei" if de else "Inside out · Recording type / device / file")
+    legend = "".join(
+        f'<tr><td style="border-top:1px solid #494944;padding:7px 0">'
+        f'<span style="color:{row["colour"]};font-size:16px">■</span>&nbsp; {html.escape(row["label"])}</td>'
+        f'<td align="right" style="border-top:1px solid #494944;font:14px Menlo,monospace;white-space:nowrap">'
+        f'{html.escape(minutes(row["seconds"]))} min</td></tr>' for row in rows)
+    image = (f'<td class="stack" width="50%" align="center" style="padding:0 0 0 12px">'
+             f'<img src="cid:distribution" width="340" alt="{hint}" style="display:block;width:100%;max-width:380px;border:0">'
+             f'<div style="font:11px/1.5 Menlo,monospace;color:#cccac0;padding-top:8px">{hint}</div></td>') if chart else ""
+    caption = "Dateilaufzeit nach Aufnahmeart" if de else "File duration by recording type"
+    return f"""<tr><td bgcolor="#161614" class="pad" style="padding:30px 32px;background:#161614;color:#f3f0e7">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td class="stack" style="vertical-align:middle;padding-right:14px;color:#f3f0e7">
+<div style="font:32px/1.05 Helvetica,Arial,sans-serif;letter-spacing:-1px">{title}<br>
+<i style="font:italic 35px/1.1 Georgia,serif;color:#ff6248">{accent}</i></div>
+<div style="margin:22px 0 10px;font:11px/1.4 Menlo,monospace;text-transform:uppercase;color:#cccac0">{caption}</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="color:#f3f0e7;font:15px/1.25 Helvetica,Arial,sans-serif">{legend}</table>
+</td>{image}</tr></table></td></tr>"""
+
+
+def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: bool, lang: str = LANG,
+              extra: str = "", *, summary: tuple[str, str] | None = None, rows: list[dict] | None = None,
+              chart: bool = False) -> str:
+    """Pitch layout with live, selectable text and locally embedded charts."""
     t, e = TEXT[lang], html.escape
-    # extra: ready HTML under the picture, before the sessions (the check list, questions.checklist_html)
-    paras = "".join('<hr style="border:0;border-top:1px solid #e3dfd4;margin:28px 0">' if p.startswith("――") else
+    de = lang == "de"
+    sans = "Helvetica,Arial,sans-serif"
+    mono = "Menlo,Consolas,monospace"
+    paras = "".join('<hr style="border:0;border-top:1px solid #c2bfb5;margin:24px 0">' if p.startswith("――") else
                     f'<p style="margin:0 0 16px">{crumbs(e(p)).replace(chr(10), "<br>")}</p>'
                     for p in body.strip().split("\n\n") if p.strip())
-    nums = (figures["sessions"], f"{figures['hours']:.1f}", figures["tracks"])
-    cells = "".join(f'<td style="padding:16px 24px 0 0;vertical-align:top"><div style="font:400 30px/1.1 Georgia,serif;'
-                    f'color:#141413">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
+    hours = f"{figures['hours']:.1f}"
+    nums = (figures["sessions"], hours.replace(".", ",") if de else hours, figures["tracks"])
+    cells = "".join(f'<td width="33%" style="padding:16px 8px 0 0;vertical-align:top"><div style="font:30px/1.1 {sans};'
+                    f'color:#161614">{n}</div><div style="font-size:13px;color:#6b675e">{e(lab)}</div></td>'
                     for n, lab in zip(nums, t["figures"]))
-    # the picture runs edge to edge and slips a little under the headline: a page, not a form
-    pic = (f'<img src="cid:timeline" width="640" alt="" style="display:block;width:100%;'
-           'max-width:640px;margin:-18px 0 0;border:0">') if picture else ""
-    if pic and timeline_url:  # click opens the big timeline (served on this Mac, so not for shared projects)
+    heading = "Was ist dazugekommen?" if de else "What’s new in the archive?"
+    kicker = "Neue Aufnahmen" if de else "New recordings"
+    recall = "Rückfrage ans Archiv" if de else "Ask the archive"
+    example = "„Welche Folgen sind gemastert?“" if de else "“Which episodes are mastered?”"
+    reply = ("Antworte auf diese Mail, um im Projekt zu suchen." if de else
+             "Reply to this email to search the project.")
+    alt = "Neue Aufnahmen in Rot auf der Zeitleiste" if de else "New recordings in red on the timeline"
+    pic = (f'<img src="cid:timeline" width="348" alt="{alt}" style="display:block;width:100%;max-width:660px;border:0">') if picture else ""
+    if pic and timeline_url:
         pic = f'<a href="{e(timeline_url)}">{pic}</a>'
-    link = (f'<p style="margin:28px 0 0"><a href="{e(timeline_url)}" style="display:inline-block;background:#141413;color:#faf9f5;'
-            f'text-decoration:none;border-radius:6px;padding:10px 16px;font-size:15px">{e(t["open_timeline"])} →</a></p>' if timeline_url else "")
-    return f"""<!DOCTYPE html><html><body style="margin:0;background:#faf9f5">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f5"><tr><td align="center">
-<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="padding:40px 20px 0;
-font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
-<div style="font:13px Menlo,'SF Mono',monospace;color:#6b675e;margin-bottom:14px">{e(t["kicker"].format(when=datetime.now().strftime("%d.%m.%Y, %H:%M")))}</div>
-<h1 style="font:400 30px/1.15 Georgia,'Times New Roman',serif;margin:0 0 24px;letter-spacing:-.01em;position:relative;z-index:1">{e(title)}</h1>
-</td></tr><tr><td>{pic}</td></tr><tr><td style="padding:28px 20px 48px;font:16px/1.55 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#141413">
-{extra}{paras}
-<table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e3dfd4;margin-top:28px"><tr>{cells}</tr></table>
-{link}
-</td></tr></table></td></tr></table></body></html>"""
+    link = (f'<div style="border-top:1px solid #c2bfb5;margin-top:22px;padding-top:12px">'
+            f'<a href="{e(timeline_url)}" style="color:#be2616;text-decoration:none">'
+            f'{"In der Zeitleiste öffnen" if de else "Open the timeline"} &nbsp;→</a></div>') if timeline_url else ""
+    lead = (f'<div style="font:italic 34px/1.12 Georgia,serif;color:#be2616">{e(summary[0])}</div>'
+            f'<div style="font:28px/1.12 {sans};letter-spacing:-.7px;margin:2px 0 16px">{e(summary[1])}</div>') if summary else ""
+    return f"""<!DOCTYPE html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>@media only screen and (max-width:640px) {{
+.stack {{display:block!important;width:100%!important;padding:0 0 20px!important}}
+.pad {{padding:22px 19px!important}} .heading {{font-size:32px!important}}
+}}</style></head><body style="margin:0;background:#e6e3db">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="760" cellpadding="0" cellspacing="0" bgcolor="#f3f0e7"
+style="max-width:760px;width:100%;background:#f3f0e7;color:#161614;font:16px/1.48 {sans};overflow-wrap:anywhere">
+<tr><td class="pad" style="padding:26px 32px 32px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #aba89f">
+<tr><td style="font:bold 19px {sans};letter-spacing:-.8px;padding-bottom:12px">avmapper</td>
+<td align="right" style="font:11px {mono};text-transform:uppercase;padding-bottom:12px">{kicker}</td></tr></table>
+<h1 class="heading" style="font:400 42px/1.05 {sans};letter-spacing:-1.6px;margin:24px 0 28px">{heading}</h1>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font:16px/1.4 {sans};color:#161614"><tr>
+<td class="stack" width="50%" style="vertical-align:top;padding-right:24px">
+<div style="font:12px/1.4 {mono};color:#62625b;margin:4px 0 14px">{datetime.now():%d.%m.%Y &nbsp; / &nbsp; %H:%M}</div>
+{lead}<div>{e(title)}</div>{link}</td>
+<td class="stack" width="50%" style="vertical-align:top;border-top:1px solid #aba89f;padding-top:6px">
+{pic}<div style="font:11px {mono};color:#62625b;text-transform:uppercase;margin:16px 0 10px">{recall}</div>
+<div style="font:italic 21px/1.18 Georgia,serif">{example}</div>
+<div style="font:14px/1.35 {sans};color:#62625b;margin-top:9px">{reply}</div></td></tr></table></td></tr>
+<tr><td class="pad" style="border-top:1px solid #c2bfb5;padding:26px 32px 32px;font:16px/1.48 {sans};color:#161614">
+{extra}{paras}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #c2bfb5;margin-top:22px"><tr>{cells}</tr></table>
+</td></tr>{_distribution_html(rows or [], chart, lang)}</table></td></tr></table></body></html>"""
 
 
 def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
@@ -392,7 +464,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
     g = rep.get("session") or {}
     if g.get("kind") and g["kind"] != "single":
         shown = g.get("display_names") or {}
-        others = ", ".join(shown.get(f, f) for f in g["files"] if f != rep.get("file"))
+        others = ", ".join(shown.get(f, f) for f in g["files"] if f != track_key(rep))
         kind = t["interview"] if g["kind"] == "multitrack_interview" else t["multitrack"]
         out.append(t["session"].format(kind=kind, others=others) +
                    (t["session_ambience"].format(files=", ".join(shown.get(f, f) for f in g["ambience"])) if g.get("ambience") else "."))
@@ -455,8 +527,9 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     plan = project_docs.plan_check() result: names per track and what is missing."""
     t, plan = TEXT[lang], plan or {}
     g = reps[0].get("session") or {}
-    shown = {r["file"]: r["display_name"] for r in reps if r.get("display_name")}
-    lab = lambda f: f"“{shown[f]}”" if f in shown else _track(f)  # noqa: E731
+    shown = {track_key(r): r["display_name"] for r in reps if r.get("display_name")}
+    filenames = {track_key(r): r["file"] for r in reps}
+    lab = lambda f: f"“{shown[f]}”" if f in shown else _track(filenames.get(f, f))  # noqa: E731
     sync = [f"{lab(f)} {s['offset_s']:+.2f} s" + (t["drift"].format(d=s["drift_ms_per_h"]) if s.get("drift_ms_per_h") else "")
             + (t["by_clock"] if s["by"] == "clock" else "") for f, s in (g.get("sync") or {}).items() if s["by"] not in ("reference", "device")]
     sync_line = t["synced"].format(items="; ".join(sync)) if sync else ""
@@ -470,21 +543,21 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
     names = plan.get("names") or {}
     if names:
         place = (plan.get("entry") or {}).get("location")
-        tracks = [lab(r["file"]) if r["file"] in shown or r["file"] not in names
-                  else t["track_of"].format(name=names[r["file"]]["name"], track=_track(r["file"])) for r in voices]
+        tracks = [lab(track_key(r)) if track_key(r) in shown or track_key(r) not in names
+                  else t["track_of"].format(name=names[track_key(r)]["name"], track=_track(r["file"])) for r in voices]
         line = t["planned_interview"].format(device=dev or "Zoom", place=t["at"].format(place=place) if place else "",
                                              tracks=" & ".join(tracks), are=t["are"][len(voices) > 1])
     else:
-        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(lab(r["file"]) for r in voices))
+        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(lab(track_key(r)) for r in voices))
     if amb:
         longest = max(r.get("duration_s") or 0 for r in voices) if voices else 0
         short = (amb[0].get("duration_s") or 0) < longest - 1
-        line += t["ambience_short" if short else "ambience_ok"].format(file=lab(amb[0]["file"]))
+        line += t["ambience_short" if short else "ambience_ok"].format(file=lab(track_key(amb[0])))
     else:
         line += t["no_ambience"]
     out.append(line)
     # a traffic light per track and, with two mics on one voice, which to take: advice, not measurements
-    items = [f"{lab(r['file'])} {t['light'][lt['light']]}" + (f" {t['light_why'][lt['why']]}" if lt["why"] else "")
+    items = [f"{lab(track_key(r))} {t['light'][lt['light']]}" + (f" {t['light_why'][lt['why']]}" if lt["why"] else "")
              for r in voices if (lt := light(r, g.get("bleed")))]
     if items:
         out.append(t["track_quality"].format(items=", ".join(items)))
@@ -500,14 +573,14 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
         reverb = t["reverb"].get(r0.get("reverb")) if r0.get("reverb") else None
         out.append(t["sounds_like"] + (t["like"].format(place=place) if place else "") + ("," if place and reverb else "")
                    + (f" {reverb}" if reverb else "") + ".")
-    cut = [lab(r["file"]) for r in voices if r.get("cut_off")]
+    cut = [lab(track_key(r)) for r in voices if r.get("cut_off")]
     if voices and all(r.get("cut_off") is False for r in voices):
         out.append(t["complete"])
     lines = [" ".join(out[:1]), "", "\n".join(out[1:]), ""]
     heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
     heads += [_fmt(t["tips"][x["code"]], dict(x, source=lab(x["source"]), tracks=[lab(f) for f in x["tracks"]]))
               for x in g.get("bleed") or []]
-    heads += [f"{lab(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
+    heads += [f"{lab(track_key(r))}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
     if cut:
         heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())
     if heads:

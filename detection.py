@@ -432,6 +432,11 @@ def tips(rep: dict) -> list[dict]:
 BLEED_MIN_DB = float(os.environ.get("AVMAPPER_BLEED_MIN_DB", "15"))  # less separation than this between mics = bleed
 
 
+def track_key(report: dict) -> str:
+    """Stable recording reference inside sessions. Older reports only have a file name."""
+    return report.get("recording_id") or report["file"]
+
+
 def multitrack_check(reports: list[dict], sync: dict | None = None) -> dict:
     """Parallel voice tracks of one session: who is in front when, and how much each mic picks up the others.
     Needs the half-second levels (report["_levels"]); tracks start together unless sync (sync_session) says otherwise."""
@@ -440,7 +445,7 @@ def multitrack_check(reports: list[dict], sync: dict | None = None) -> dict:
         return {}
     lv = []
     for r in voices:  # shift each track onto the session clock, half-second steps
-        k = round(((sync or {}).get(r["file"]) or {}).get("offset_s", 0) / 0.5)
+        k = round(((sync or {}).get(track_key(r)) or {}).get("offset_s", 0) / 0.5)
         lv.append([(0, -90.0)] * k + r["_levels"] if k >= 0 else r["_levels"][-k:])
     n = min(len(x) for x in lv)
     grid = [[x[i][1] for x in lv] for i in range(n)]
@@ -448,25 +453,25 @@ def multitrack_check(reports: list[dict], sync: dict | None = None) -> dict:
     if not active:
         return {}
     lead = [row.index(max(row)) for row in active]
-    share = {voices[i]["file"]: round(lead.count(i) / len(active), 2) for i in range(len(voices))}
+    share = {track_key(voices[i]): round(lead.count(i) / len(active), 2) for i in range(len(voices))}
     bleed = []
     for a, ra in enumerate(voices):
         diffs = sorted(row[a] - row[b] for row, who in zip(active, lead) if who == a for b in range(len(voices)) if b != a)
         if len(diffs) >= 4:
             gap = round(diffs[len(diffs) // 2], 1)
             if gap < BLEED_MIN_DB:
-                others = [r["file"] for b, r in enumerate(voices) if b != a]
-                bleed.append({"code": "bleed", "source": ra["file"], "tracks": others, "db": gap})
+                others = [track_key(r) for b, r in enumerate(voices) if b != a]
+                bleed.append({"code": "bleed", "source": track_key(ra), "tracks": others, "db": gap})
     # per speaker: a second voice on a track that is another track's main voice = that person bleeds in;
     # a second voice nobody else carries = two people on one mic
     for a, ra in enumerate(voices):
         for v in (ra.get("_voices") or [])[1:]:
             owner = next((rb for b, rb in enumerate(voices) if b != a and rb.get("_voices")
                           and _sim(v["vec"], rb["_voices"][0]["vec"]) >= VOICE_MATCH), None)
-            if owner and not any(x["source"] == owner["file"] and ra["file"] in x["tracks"] for x in bleed):
-                bleed.append({"code": "voice_bleed", "source": owner["file"], "tracks": [ra["file"]], "seconds": v["seconds"]})
+            if owner and not any(x["source"] == track_key(owner) and track_key(ra) in x["tracks"] for x in bleed):
+                bleed.append({"code": "voice_bleed", "source": track_key(owner), "tracks": [track_key(ra)], "seconds": v["seconds"]})
             elif not owner:
-                bleed.append({"code": "second_voice", "source": ra["file"], "tracks": [], "seconds": v["seconds"]})
+                bleed.append({"code": "second_voice", "source": track_key(ra), "tracks": [], "seconds": v["seconds"]})
     return {"lead_share": share, "bleed": bleed}
 
 
@@ -479,7 +484,7 @@ def light(rep: dict, bleed: list[dict] | None = None) -> dict | None:
     q = rep.get("quality")
     if not q:
         return None
-    why = [d["code"] for d in q["deductions"]] + ["bleed"] * any(rep["file"] in x["tracks"] for x in bleed or [])
+    why = [d["code"] for d in q["deductions"]] + ["bleed"] * any(track_key(rep) in x["tracks"] for x in bleed or [])
     score = q["score"] - ("bleed" in why)
     return {"light": "green" if score >= 4 else "yellow" if score == 3 else "red", "score": score,
             "why": min(why, key=WORST_FIRST.index) if why else None}
@@ -491,12 +496,12 @@ def advice(reps: list[dict], bleed: list[dict] | None = None) -> list[dict]:
     out, used = [], set()
     for r, lt in sorted(tracks, key=lambda x: -x[1]["score"]):
         vec = (r.get("_voices") or [{}])[0].get("vec")
-        if r["file"] in used or not vec:
+        if track_key(r) in used or not vec:
             continue
-        same = [(o, ol) for o, ol in tracks if o is not r and o["file"] not in used and (o.get("_voices") or [{}])[0].get("vec")
+        same = [(o, ol) for o, ol in tracks if o is not r and track_key(o) not in used and (o.get("_voices") or [{}])[0].get("vec")
                 and _sim(vec, o["_voices"][0]["vec"]) >= VOICE_MATCH]
-        used |= {r["file"]} | {o["file"] for o, _ in same}
-        out += [{"take": r["file"], "over": o["file"], "why": ol["why"]} for o, ol in same if ol["score"] < lt["score"] and ol["why"]]
+        used |= {track_key(r)} | {track_key(o) for o, _ in same}
+        out += [{"take": track_key(r), "over": track_key(o), "why": ol["why"]} for o, ol in same if ol["score"] < lt["score"] and ol["why"]]
     return out
 
 
@@ -529,8 +534,11 @@ def link_double_enders(reports: list[dict]) -> None:
         for o in local:
             a = align(r["_path"], o["_path"]) if r.get("_path") and o.get("_path") else {}
             if (a.get("match") or 0) >= ALIGN_MIN:
-                fits.append({"code": "double_ender", "file": o["file"], "offset_s": a["offset_s"],
-                             "drift_ms_per_h": a.get("drift_ms_per_h") or 0})
+                tip = {"code": "double_ender", "file": o["file"], "offset_s": a["offset_s"],
+                       "drift_ms_per_h": a.get("drift_ms_per_h") or 0}
+                if o.get("recording_id"):
+                    tip["track_id"] = track_key(o)
+                fits.append(tip)
         r.setdefault("tips", []).extend(
             fits or [{"code": "remote_local", "files": [o["file"] for o in local]} if local else {"code": "remote_no_local"}])
 
@@ -652,18 +660,18 @@ def name_tracks(voices: list[dict], people: list[dict], library: dict | None = N
         known = [p for p in left if main and (library or {}).get(p["name"], {}).get("vec")]
         p = max(known, key=lambda p: _sim(main, library[p["name"]]["vec"]), default=None)
         if p and _sim(main, library[p["name"]]["vec"]) >= VOICE_MATCH:
-            names[r["file"]] = dict(p, by="voice")
+            names[track_key(r)] = dict(p, by="voice")
             left.remove(p)
-    rest = [r for r in voices if r["file"] not in names]
+    rest = [r for r in voices if track_key(r) not in names]
     for r in rest:
         reg = register(r)
         fit = [p for p in left if reg and p.get("register") == reg]
         if len(fit) == 1 and [register(o) for o in rest].count(reg) == 1:
-            names[r["file"]] = dict(fit[0], by="register")
+            names[track_key(r)] = dict(fit[0], by="register")
             left.remove(fit[0])
-    rest = [r for r in voices if r["file"] not in names]
+    rest = [r for r in voices if track_key(r) not in names]
     for r, p in zip(rest, left):
-        names[r["file"]] = dict(p, by="deduced" if len(rest) == len(left) == 1 else "plan")
+        names[track_key(r)] = dict(p, by="deduced" if len(rest) == len(left) == 1 else "plan")
     return names
 
 
@@ -690,11 +698,15 @@ def _span(r: dict) -> tuple[float, float] | None:
     return start, start + r["duration_s"]
 
 
+def _double_ender(report: dict, other: dict) -> dict | None:
+    return next((t for t in report.get("tips") or [] if t.get("code") == "double_ender"
+                 and t.get("track_id", t.get("file")) == track_key(other)), None)
+
+
 def _same_take(r: dict, o: dict) -> bool:
     """Other device, same take: an aligned double-ender, or both clocks say they ran together.
     Messenger notes are sent, not recorded alongside, so they never join a session this way."""
-    if any(t.get("code") == "double_ender" and t.get("file") in (r["file"], o["file"])
-           for t in (r.get("tips") or []) + (o.get("tips") or [])):
+    if _double_ender(r, o) or _double_ender(o, r):
         return True
     a, b = _span(r), _span(o)
     if not a or not b or "messenger" in (r.get("source_type"), o.get("source_type")):
@@ -702,19 +714,28 @@ def _same_take(r: dict, o: dict) -> bool:
     return min(a[1], b[1]) - max(a[0], b[0]) >= OVERLAP_MIN * min(a[1] - a[0], b[1] - b[0])
 
 
+def _same_device_take(r: dict, o: dict) -> bool:
+    day = (r.get("recorded_at") or "")[:10]
+    if not day or day != (o.get("recorded_at") or "")[:10] or _device(r) != _device(o):
+        return False
+    if not r.get("duration_s") or not o.get("duration_s") or abs(r["duration_s"] - o["duration_s"]) > 1:
+        return False
+    same_start = len(r["recorded_at"]) > 10 and r["recorded_at"] == o["recorded_at"]
+    if same_start and "upload" not in (r.get("time_source"), o.get("time_source")):
+        return True
+    # Recorder counters reset across cards. Only infer sibling tracks within a folder.
+    if r.get("_source_folder") != o.get("_source_folder") or r["file"].casefold() == o["file"].casefold():
+        return False
+    return same_start or _track_base(r["file"]) == _track_base(o["file"])
+
+
 def group_sessions(reports: list[dict]) -> list[dict]:
-    """Sessions: same device, same day, same length (±1 s) and same start or file name stem;
+    """Same device/day/length (±1 s) and shared start or sibling tracks in one folder,
     or another device (second recorder, camera, double-ender) running at the same time."""
     clusters: list[list[dict]] = []
     for r in reports:
-        day = (r.get("recorded_at") or "")[:10]
         for c in clusters:
-            o = c[0]
-            same_len = r.get("duration_s") and o.get("duration_s") and abs(r["duration_s"] - o["duration_s"]) <= 1.0
-            same_start = len(r.get("recorded_at") or "") > 10 and r["recorded_at"] == o.get("recorded_at")
-            if (day and day == (o.get("recorded_at") or "")[:10] and _device(r) == _device(o) and same_len and (
-                    same_start or _track_base(r["file"]) == _track_base(o["file"]))) or any(
-                    _device(r) != _device(x) and _same_take(r, x) for x in c):
+            if _same_device_take(r, c[0]) or any(_device(r) != _device(x) and _same_take(r, x) for x in c):
                 c.append(r)
                 break
         else:
@@ -723,13 +744,13 @@ def group_sessions(reports: list[dict]) -> list[dict]:
     for c in clusters:
         o = c[0]
         day = (o.get("recorded_at") or "")[:10]
-        speech = [r["file"] for r in c if r.get("content") == "speech"]
+        speech = [track_key(r) for r in c if r.get("content") == "speech"]
         kind = "single" if len(c) == 1 else ("multitrack_interview" if len(speech) >= 2 else "multitrack")
         groups.append({
-            "id": f"{day or 'no-date'}_{_track_base(o['file'])}",
+            "id": min(track_key(r) for r in c) if o.get("recording_id") else f"{day or 'no-date'}_{_track_base(o['file'])}",
             "kind": kind,
-            "files": [r["file"] for r in c],
-            "ambience": [r["file"] for r in c if r.get("content") == "ambience"],
+            "files": [track_key(r) for r in c],
+            "ambience": [track_key(r) for r in c if r.get("content") == "ambience"],
             "sessions_same_day_device": sum(
                 1 for k in clusters if day and (k[0].get("recorded_at") or "")[:10] == day and _device(k[0]) == _device(o)),
         })
@@ -742,25 +763,24 @@ def sync_session(tracks: list[dict]) -> dict:
     """Where each track sits under the longest one: offset and clock drift, by sound (analyse_audio.py --align)
     where it can, else by the devices' clocks. Same device as the reference = same clock, offset 0."""
     ref = max(tracks, key=lambda r: r.get("duration_s") or 0)
-    out = {ref["file"]: {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"}}
+    out = {track_key(ref): {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"}}
     for r in tracks:
         if r is ref:
             continue
         if _device(r) == _device(ref):
-            out[r["file"]] = {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"}
+            out[track_key(r)] = {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "device"}
             continue
-        tip = next((t for t in ref.get("tips") or [] if t.get("code") == "double_ender" and t["file"] == r["file"]), None)
-        back = next((t for t in r.get("tips") or [] if t.get("code") == "double_ender" and t["file"] == ref["file"]), None)
+        tip, back = _double_ender(ref, r), _double_ender(r, ref)
         if tip or back:  # already lined up by link_double_enders
             sign = 1 if tip else -1
-            out[r["file"]] = {"offset_s": sign * (tip or back)["offset_s"],
+            out[track_key(r)] = {"offset_s": sign * (tip or back)["offset_s"],
                               "drift_ms_per_h": sign * ((tip or back).get("drift_ms_per_h") or 0), "by": "sound"}
             continue
         a = align(ref["_path"], r["_path"]) if ref.get("_path") and r.get("_path") else {}
         if (a.get("match") or 0) >= ALIGN_MIN:
-            out[r["file"]] = {"offset_s": a["offset_s"], "drift_ms_per_h": a.get("drift_ms_per_h") or 0, "by": "sound"}
+            out[track_key(r)] = {"offset_s": a["offset_s"], "drift_ms_per_h": a.get("drift_ms_per_h") or 0, "by": "sound"}
         elif _span(r) and _span(ref):
-            out[r["file"]] = {"offset_s": round(_span(r)[0] - _span(ref)[0], 2), "drift_ms_per_h": 0, "by": "clock"}
+            out[track_key(r)] = {"offset_s": round(_span(r)[0] - _span(ref)[0], 2), "drift_ms_per_h": 0, "by": "clock"}
     return out
 
 
@@ -778,6 +798,9 @@ def _continues(a: list[dict], b: list[dict]) -> bool:
     the next factory number. The transcript decides: a ended mid-sentence, or the break was only a minute or two."""
     if {_device(r) for r in a} != {_device(r) for r in b} or (a[0].get("recorded_at") or "")[:10] != (b[0].get("recorded_at") or "")[:10]:
         return False
+    # A reset recorder counter is not evidence that the next folder continues this take.
+    if {r["file"].casefold() for r in a} & {r["file"].casefold() for r in b}:
+        return False
     cut = any(r.get("cut_off") for r in a)
     sa, sb = [s for s in map(_span, a) if s], [s for s in map(_span, b) if s]
     if sa and sb:
@@ -790,7 +813,7 @@ def _continues(a: list[dict], b: list[dict]) -> bool:
 def chain_takes(groups: list[dict], reports: list[dict]) -> list[dict]:
     """Recorder stopped and restarted: consecutive sessions of one take become one session, the parts back to
     back in recording order. Its sync then holds every track's place on the whole rough-cut timeline."""
-    by = {r["file"]: r for r in reports}
+    by = {track_key(r): r for r in reports}
     key = lambda g: (min((_span(by[f]) or (float("inf"),))[0] for f in g["files"]), _part_number(by[g["files"][0]]) or ("", 0))  # noqa: E731
     out: list[dict] = []
     for g in sorted(groups, key=key):

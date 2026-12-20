@@ -393,8 +393,8 @@ class VoiceTest(unittest.TestCase):
         self.assertIn("guest_local.wav lines up with it: place it 3.21 s in, clocks drift 72 ms per hour", text)
 
 
-@unittest.skipUnless((Path.home() / ".cache/avmapper/wespeaker_resnet34.onnx").exists() and shutil.which("ffmpeg"),
-                     "voice model or ffmpeg missing (runs in .venv-analysis)")
+@unittest.skipUnless((Path.home() / ".cache/avmapper/wespeaker_resnet34.onnx").exists(),
+                     "voice model missing (runs in .venv-analysis)")
 class VoiceModelTest(unittest.TestCase):
     """Self-check of the real model on synthetic speech: two voices told apart, offset and drift found."""
 
@@ -406,14 +406,15 @@ class VoiceModelTest(unittest.TestCase):
             import analyse_audio as aa
         except ImportError:
             self.skipTest("analysis libraries missing")
-        if not shutil.which("espeak-ng"):
+        espeak = shutil.which("espeak-ng") or shutil.which(str(Path.home() / ".local/bin/espeak-ng"))
+        if not espeak:
             self.skipTest("espeak-ng missing")
         voices = ["en-us+m3", "en-us+f4"]
-        tmp = Path(tempfile.mkdtemp())
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         clips = []
         for i, v in enumerate(voices * 3):
             p = tmp / f"{i}.wav"
-            subprocess.run(["espeak-ng", "-v", v, "-w", str(p), "This is sentence number %d, spoken slowly and clearly "
+            subprocess.run([espeak, "-v", v, "-w", str(p), "This is sentence number %d, spoken slowly and clearly "
                             "for the voice fingerprint check of the nightly run." % i], check=True)
             clips.append(librosa.load(str(p), sr=16000)[0])
         talk = np.concatenate([np.concatenate([c, np.zeros(8000, "float32")]) for c in clips])

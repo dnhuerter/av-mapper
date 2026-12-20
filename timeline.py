@@ -41,12 +41,8 @@ def sessions(archive: dict, new=()) -> list[dict]:
                             "episode": None if a.get("unassigned") else os.path.basename(a.get("episode_dir") or "").split("_", 1)[-1] or None,
                             "people": a.get("people") or [], "places": [p for p in a.get("places") or [] if p],
                             "source": a.get("source"), "device": a.get("device")})
-    # the same file indexed twice (e.g. under its Drive and its local path) is one session: same start minute
-    seen: dict = {}
-    for s in sorted(out.values(), key=lambda s: not s["new"]):
-        key = s["at"][:16] if s["at"] else s["id"]
-        seen.setdefault(key, s)
-    return sorted(seen.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
+    # Different recorder sessions can start in the very same minute.
+    return sorted(out.values(), key=lambda s: (s["at"] is None, s["at"] or ""))
 
 
 def status(archive: dict) -> dict:
@@ -67,132 +63,206 @@ def html(archive: dict, plan=()) -> str:
     return PAGE.replace("${KEYS}", keys).replace("/*DATA*/[]", data).replace("/*PLAN*/[]", json.dumps(list(plan))).replace("/*STOP*/[]", json.dumps(sorted(STOP), ensure_ascii=False)).replace("/*STAMP*/", datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
-MAIL_WORDS = {"en": ("new", {"interview": "interview", "studio": "studio", "field": "field", "ambience": "ambience",
-                              "memo": "memo", "other": "recording"}, "{n} voices", "1 voice"),
-              "de": ("neu", {"interview": "Interview", "studio": "Studio", "field": "Feldaufnahme", "ambience": "Atmo",
-                             "memo": "Sprachmemo", "other": "Aufnahme"}, "{n} Stimmen", "1 Stimme")}
+# Pitch v3, pages 8–10. Order, labels and colours are shared by the chart and its HTML key.
+PAPER, INK, RED = "#F3F0E7", "#161614", "#BE2616"
+CATEGORIES = {
+    "interview": ("#FF563B", "Interview", "Interview"),
+    "studio": ("#DAD5C8", "Studio", "Studio"),
+    "ambience": ("#8E8B83", "Atmo", "Ambience"),
+    "field": ("#E4D9BD", "Reportage", "Field"),
+    "memo": ("#BDBAB0", "Sprachmemo", "Voice memo"),
+    "whatsapp": ("#766F65", "WhatsApp", "WhatsApp"),
+    "other": ("#AC9D8F", "Sonstiges", "Other"),
+}
 
 
-def png(archive: dict, new, out: str, lang: str = "en", days: int = 5) -> None:
-    """Grey archive, the new session in amber. Shows the last `days` recording days."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.path import Path as MPath
-    from matplotlib.patches import PathPatch
-
-    today = datetime.now().strftime("%Y-%m-%d")  # a new session without a date just arrived: show it today, not nowhere
-    ss = [dict(s, at=s["at"] or today) for s in sessions(archive, set(new)) if s["at"] or s["new"]]
-    if not ss:
-        raise SystemExit("no dated session to draw")  # no picture beats an empty one
-    fresh = [datetime.fromisoformat(s["at"][:16]) for s in ss if s["new"]]
-    # a copy of the new recording under another path sits right under the red strand: hide it
-    ss = [s for s in ss if s["new"] or not any(abs((datetime.fromisoformat(s["at"][:16]) - f).total_seconds()) < 3600 for f in fresh)]
-    day_list = sorted({s["at"][:10] for s in ss})
-    mid = day_list.index(fresh[0].strftime("%Y-%m-%d")) if fresh else len(day_list) - 1
-    day_list = day_list[max(0, mid - days // 2):][:days]  # the new day in the middle, earlier days left of it
-    ss = [s for s in ss if s["at"][:10] in day_list]
-    h0, h1, curve, lane_h = 5.0, 22.5, 0.12, 1.0
-    x = lambda s, h: day_list.index(s["at"][:10]) + (min(max(h, h0), h1) - h0) / (h1 - h0)  # noqa: E731
-    fig, ax = plt.subplots(figsize=(6.4, 2.6), dpi=200)
-    lanes = {False: [], True: []}
-    top, tag = 0, None
-    for s in ss:
-        start = int(s["at"][11:13] or 0) + int(s["at"][14:16] or 0) / 60 if len(s["at"]) > 15 else 12.0
-        x0 = x(s, start)
-        x1 = x0 + curve + 0.2  # ends at the tile: the length is in the tag, not in the strand
-        lane = lanes[s["outdoors"]]
-        k = next((i for i, e in enumerate(lane) if e + 0.05 < x0), len(lane))
-        lane[k:k + 1] = [x1]
-        y = (k + 1) * lane_h * (-1 if s["outdoors"] else 1)
-        top = max(top, k + 1)
-        n = len(s["tracks"])
-        for i in range(n):
-            o = (i - (n - 1) / 2) * 0.28
-            lift = .05 if s["new"] else 0  # a hand drifts up a little towards the end of a stroke
-            p = MPath([(x0, o * .3), (x0 + curve / 2, o * .3), (x0 + curve / 2, y + o), (x0 + curve, y + o), (x1, y + o + lift)],
-                      [MPath.MOVETO, MPath.CURVE4, MPath.CURVE4, MPath.CURVE4, MPath.LINETO])
-            amb = s["tracks"][i].get("kind") == "ambience"
-            ec = ("#5f8f5a" if amb else "#d9503f") if s["new"] else "#9c978b"
-            ax.add_patch(PathPatch(p, fill=False, lw=4.2 if s["new"] else 2.6, capstyle="round", zorder=3 if s["new"] else 1,
-                                   ec=ec, alpha=.8 if s["new"] else .5))
-            if s["new"]:  # felt-tip: one smooth stroke, slightly see-through, an ink dot where the pen stopped
-                ax.plot([x1], [y + o + lift], "o", ms=6, color=ec, alpha=.92, mew=0, zorder=3)
-        if s["new"]:
-            ax.plot([x0], [0], "o", ms=5, color="#d9503f", mec="#f0eee6", zorder=4)
-            word, kinds, many, one = MAIL_WORDS.get(lang, MAIL_WORDS["en"])
-            voices = many.format(n=s["voices"]) if s["voices"] != 1 else one
-            text = f"{word} · {kinds.get(s['kind'], kinds['other'])}, {voices}, {round(s['duration_s'] / 60)} min"
-            tag = (x1 + .06, y, s["kind"], text)  # tile sits right at the strand's end, they belong together
-    lim = (top + 1) * lane_h
-    for v in range(-int(lim * 4), int(lim * 4) + 1):  # graph paper
-        ax.axhline(v / 4, color="#14141312", lw=.4, zorder=0)
-    cx = tag[0] if tag else len(day_list) / 2
-    half = max(cx + .05, len(day_list) + .3 - cx)  # the new strand sits in the middle of the picture
-    for v in range(int((cx - half) * 8) - 1, int((cx + half) * 8) + 2):
-        ax.axvline(v / 8, color="#14141312", lw=.4, zorder=0)
-    for i, d in enumerate(day_list):
-        ax.axvline(i, color="#9c978b", lw=.6, alpha=.6, zorder=0)
-        ax.text(i + .05, lim, f"{int(d[8:10]):02d}.{int(d[5:7]):02d}", fontsize=6.5, family="monospace", color="#6b675e", va="top")
-    ax.axhline(0, color="#141413", lw=.8)
-    ax.set_xlim(cx - half, cx + half)
-    ax.set_ylim(-lim, lim)
-    ax.axis("off")
-    fig.set_size_inches(6.4, min(3.4, .22 * 2 * (top + 1.5)))  # flat strands, like the page
-    fig.patch.set_facecolor("#f0eee6")
-    if tag:  # illustrated tile + tag next to the new strand, placed after the figure has its final size
-        tx, ty, kind, text = tag
-        fx, fy = fig.transFigure.inverted().transform(ax.transData.transform((tx, ty)))
-        w, h = .3 / fig.get_figwidth(), .3 / fig.get_figheight()
-        tag_w = len(text) * .07 / 6.4
-        _tile(fig.add_axes([fx, fy - h / 2, w, h]), kind)
-        if fx + w + tag_w <= .97:  # label right of the tile
-            at = dict(x=fx + w + .01, y=fy, va="center", ha="left")
-        else:  # no room: under (or over) the tile, away from the axis, so it never covers the strand
-            up = 1 if ty > 0 else -1
-            at = dict(x=fx + w, y=fy + up * (h / 2 + .03), va="bottom" if up > 0 else "top", ha="right")
-        fig.text(s=f" {text} ", **at, fontsize=7, family="monospace", color="#141413", bbox={"boxstyle": "round,pad=.3,rounding_size=.8", "fc": "#e8e5dc", "ec": "none"})
-    fig.savefig(out, bbox_inches="tight", pad_inches=.1, facecolor=fig.get_facecolor())
-    plt.close(fig)
+def recording_kind(track: dict) -> str:
+    """One category per file. Only a positive app match identifies WhatsApp."""
+    if (track.get("source_app") or "").lower() == "whatsapp":
+        return "whatsapp"
+    kind = track.get("kind")
+    if kind in CATEGORIES and kind != "other":
+        return kind
+    return {"field_recorder": "field", "studio": "studio", "voice_memo": "memo",
+            "messenger": "memo", "remote": "interview"}.get(track.get("source"), "other")
 
 
-COLOURS = {"interview": "#d9503f", "studio": "#6f9bd6", "ambience": "#5f8f5a", "memo": "#d89aa8", "field": "#3f6b5c",
-           "other": "#9c978b"}
+def distribution(archive: dict, lang: str = "en") -> list[dict]:
+    """File seconds per recording type, subdivided by device and then by file."""
+    groups = {}
+    for track in archive.values():
+        seconds = track.get("duration_s") or 0
+        if seconds <= 0 or not math.isfinite(seconds):
+            continue
+        device = track.get("device") or track.get("source_app") or track.get("source") or ""
+        groups.setdefault(recording_kind(track), {}).setdefault(device, []).append(seconds)
+    return [{"kind": k, "label": de if lang == "de" else en, "colour": colour,
+             "seconds": sum(sum(files) for files in groups[k].values()), "devices": list(groups[k].values())}
+            for k, (colour, de, en) in CATEGORIES.items() if k in groups]
 
 
-def _tile(ax, kind: str) -> None:
-    """The page's flat collage illustration for one kind, drawn with matplotlib on a 40x40 tile."""
-    from matplotlib.patches import Arc, Circle, Ellipse, FancyBboxPatch, Rectangle
-    ink, paper, pink = "#141413", "#faf9f5", "#d89aa8"
-    ax.set_xlim(0, 40)
-    ax.set_ylim(40, 0)
-    ax.set_facecolor(COLOURS.get(kind, COLOURS["other"]))
-    ax.set_xticks([])
-    ax.set_yticks([])
-    for sp in ax.spines.values():
-        sp.set_visible(False)
-    box = lambda x, y, w, h, r, c: FancyBboxPatch((x + r, y + r), w - 2 * r, h - 2 * r, f"round,pad={r}", fc=c, ec="none")  # noqa: E731
-    shapes = {
-        "studio": [Circle((29, 11), 8, fc=pink), box(15, 6, 10, 18, 4.5, ink),
-                   Arc((20, 18), 18, 18, theta1=0, theta2=180, ec=ink, lw=1.6)],
-        "interview": [Circle((13, 14), 5.5, fc=ink), Ellipse((13, 37), 20, 26, fc=ink),
-                      Circle((27, 16), 5, fc=paper), Ellipse((27, 38), 18, 24, fc=paper)],
-        "field": [Rectangle((11, 15), 18, 21, fc=paper), Circle((15, 7), 3.2, fc=ink), Circle((25, 7), 3.2, fc=ink)],
-        "ambience": [Circle((28, 13), 7, fc=pink), Ellipse((20, 42), 60, 24, fc=paper)],
-        "memo": [box(12, 5, 16, 30, 2.5, ink)],
-    }
-    for sh in shapes.get(kind, [Circle((20, 20), 9, fc=paper)]):
-        ax.add_patch(sh)
-    lines = {"studio": [((20, 20), (27, 33)), ((13, 27), (34, 34))], "field": [((15, 25), (21, 21)), ((15, 25), (25, 25)),
-             ((15, 25), (29, 29)), ((15, 15), (15, 8)), ((25, 25), (15, 8))], "memo": [((16, 16), (17, 23)), ((19, 19), (13, 27)),
-             ((22, 22), (15, 25)), ((25, 25), (18, 22))]}
-    for xs, ys in lines.get(kind, []):
-        ax.plot(xs, ys, color=paper if kind == "memo" else ink, lw=1.4, solid_capstyle="round")
-    if kind == "ambience":
-        ax.plot([3 + i / 2 for i in range(45)], [21 - 3 * math.sin(i / 3.6) for i in range(45)], color=ink, lw=1.4)
-    for v in range(5, 40, 5):  # graph paper over the collage
-        ax.axhline(v, color=ink, alpha=.18, lw=.3)
-        ax.axvline(v, color=ink, alpha=.18, lw=.3)
+def minutes(seconds: float) -> str:
+    return "<1" if 0 < seconds < 60 else str(round(seconds / 60))
+
+
+def _canvas(width, height, background):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(width / 72, height / 72), dpi=144, facecolor=background)
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([0, 0, 1, 1], xlim=(0, width), ylim=(height, 0))
+    ax.set_axis_off()
+    return fig, ax
+
+
+def chart_png(rows: list[dict], out: str, lang: str = "en") -> None:
+    """Three rings from the pitch. Small slices also have a full-size, colour-keyed HTML label."""
+    from matplotlib.colors import to_rgb
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.patches import Wedge
+    total = sum(row["seconds"] for row in rows)
+    if not total:
+        return
+    fig, ax = _canvas(660, 660, INK)
+    ax.invert_yaxis()
+    centre = (330, 330)
+
+    def sector(start, length, radius, width, colour, tint=0):
+        face = tuple(c + (1 - c) * tint for c in to_rgb(colour))
+        ax.add_patch(Wedge(centre, radius, 90 - start - length, 90 - start, width=width,
+                           facecolor=face, edgecolor=INK, linewidth=min(2.4, length * 1.4)))
+
+    external = []
+    angle = 0
+    for row in rows:
+        sweep = 360 * row["seconds"] / total
+        colour = row["colour"]
+        sector(angle, sweep, 240, 145, colour)
+        cursor = angle
+        for i, files in enumerate(row["devices"]):
+            sector(cursor, 360 * sum(files) / total, 277, 37, colour, .15 + .08 * (i % 2))
+            for j, seconds in enumerate(files):
+                part = 360 * seconds / total
+                sector(cursor, part, 319, 42, colour, .32 + .1 * (j % 2))
+                # Each outer segment is one file. Leave narrow segments uncluttered.
+                value = minutes(seconds)
+                if part >= 3 * len(value) + 3:
+                    theta = math.radians(cursor + part / 2)
+                    ax.text(330 + 298 * math.sin(theta), 330 + 298 * math.cos(theta), value,
+                            fontsize=20, family="monospace", color=INK, ha="center", va="center")
+                cursor += part
+        a = angle + sweep / 2
+        rad = math.radians(a)
+        x, y = 330 + 168 * math.sin(rad), 330 + 168 * math.cos(rad)
+        # Check all four corners of a horizontal label against its sector.
+        label = row["label"]
+        width = fig.canvas.get_renderer().get_text_width_height_descent(label, FontProperties(size=20), False)[0] / 2
+
+        def fits(cx, cy):
+            corners = [(cx + dx - 330, cy + dy - 330)
+                       for dx in (-width / 2 - 3, width / 2 + 3) for dy in (-13, 13)]
+            return all(97 < math.hypot(u, v) < 238 and
+                       abs((math.degrees(math.atan2(u, v)) - a + 180) % 360 - 180) < sweep / 2
+                       for u, v in corners)
+        offsets = (0, -6, 6, -12, 12, -18, 18, -24, 24)
+        spot = next(((x + dx, y + dy) for dx in offsets for dy in offsets if fits(x + dx, y + dy)), None)
+        if spot:
+            x, y = spot
+            ax.text(x, y, label, color=PAPER if colour == "#766F65" else INK, ha="center", va="center", fontsize=20)
+        else:
+            external.append((rad, label))
+        angle += sweep
+    # Keep narrow labels outside the data. Fan neighbouring callouts into separate rows.
+    for side in (-1, 1):
+        labels = sorted((math.cos(r), math.sin(r), name) for r, name in external
+                        if (1 if math.sin(r) >= 0 else -1) == side)
+        last = -32
+        for i, (cy, sx, name) in enumerate(labels):
+            ty = min(max(last + 37, 330 + 337 * cy), 678 - 37 * (len(labels) - i - 1))
+            last = ty
+            edge = math.sqrt(max(0, 331 ** 2 - (ty - 330) ** 2))
+            tx = 330 + side * max(75, 12 + edge)
+            ax.plot([330 + 319 * sx, 330 + 330 * sx, tx], [330 + 319 * cy, 330 + 330 * cy, ty], lw=1.6, color=PAPER, clip_on=False)
+            ax.text(tx + side * 8, ty, name, fontsize=20, va="center", color=PAPER,
+                    ha="left" if side == 1 else "right")
+    caption = "DATEI-MIN." if lang == "de" else "FILE MIN."
+    main = minutes(total)
+    ax.text(330, 340, main, va="center", fontsize=min(59, 228 / len(main)), color=PAPER, ha="center")
+    ax.text(330, 290, caption, va="center", fontsize=17, family="monospace", color="#C9C6BB", ha="center")
+    fig.savefig(out, format="png", bbox_inches="tight", pad_inches=.06)
+
+
+def _strand(ax, start, axis, end, y, colour, width):
+    """Layered strokes adapted from the pitch's views.py, using a fixed seed per stroke."""
+    import random
+    from matplotlib.collections import LineCollection
+    rng = random.Random(int(start * 10 + axis + y * 37))
+    bend = min(97, (end - start) * .64)
+    paths, widths, alphas = [], [], []
+    drift = rng.uniform(-1.9, .45)
+    for i in range(14):
+        d = width * ([-.45, -.28, 0, .24, .46][i] if i < 5 else rng.uniform(-.56, .56))
+        points = []
+        for j in range(41):
+            t = j / 40
+            v = t * t * (3 - 2 * t)
+            points.append((start + (.5 * t + .5 * v) * bend + d * v * .62,
+                           axis + (y - axis) * v + d * (.18 + .82 * v) + rng.uniform(-.3, .3)))
+        for j in range(1, 31):
+            t = j / 30
+            points.append((start + bend + (end - start - bend) * t + d * .62,
+                           y + d + math.sin(t * 5) * width * .05 + drift * t + rng.uniform(-.26, .26)))
+        paths.append(points)
+        widths.append(width * (.18 if i in (0, 4) else .35) if i < 5 else .6)
+        alphas.append(.93 if i < 5 else rng.uniform(.26, .65))
+    ax.add_collection(LineCollection(paths, colors=colour, linewidths=widths, alpha=alphas,
+                                     capstyle="round", joinstyle="round"))
+
+
+def png(archive: dict, new, out: str, lang: str = "en", days: int = 3) -> None:
+    """Compact update timeline. Indoor sessions rise, outdoor sessions fall."""
+    today = datetime.now().date().isoformat()
+    grouped = {}
+    for s in sessions(archive, set(new)):
+        if s["at"] or s["new"]:
+            grouped.setdefault((s["at"] or today)[:10], []).append(s)
+    if not grouped:
+        return
+    # Prefer new recording days, even for an import from a much older card.
+    recent = sorted(grouped, key=lambda d: (any(s["new"] for s in grouped[d]), d))
+    dates = sorted(recent[-max(1, days):])
+    fig, ax = _canvas(660, 316, PAPER)
+    step, axis = 648 / len(dates), 176
+    ax.plot([4, 656], [axis, axis], color=INK, lw=1.8, zorder=0)
+    for i, day in enumerate(dates):
+        left = 4 + i * step
+        ax.plot([left, left], [6, 310], color="#ABA89F", lw=1.4, zorder=0)
+        ax.text(left + 10, 30, day[8:10] + "." + day[5:7] + ".", color="#62625B", family="monospace", fontsize=18)
+        parts = grouped[day]
+        fresh = [s for s in parts if s["new"]]
+        if fresh:
+            amount = minutes(sum(s["duration_s"] for s in fresh))
+            tag = "NEU" if lang == "de" else "NEW"
+            if amount != "0":
+                tag += f" / {amount} MIN"
+            ax.text(left + step - 8, 56, tag, color=RED, ha="right", family="monospace",
+                    fontsize=min(19, (step - 14) / (.63 * len(tag))))
+        for outdoor in (False, True):
+            side = [s for s in parts if s["outdoors"] == outdoor]
+            for j, s in enumerate(side):
+                n = len(side)
+                x = left + 18 + j * (step - 36) / n
+                end = left + 18 + (j + 1) * (step - 36) / n
+                depth = (106 if outdoor else 94) * (j + 1) / n
+                tracks = len(s["tracks"])
+                gap = min(14, depth * .65 / max(1, tracks - 1), 68 / (n * tracks))
+                colour = RED if s["new"] else "#96948B"
+                for k in range(tracks):
+                    y = axis + (depth - k * gap) * (1 if outdoor else -1)
+                    _strand(ax, x, axis, end, y, colour, min(9, gap * .67))
+                if s["new"]:
+                    ax.plot([x], [axis], "o", ms=13, color=RED, zorder=4)
+    fig.savefig(out, format="png")
 
 
 PAGE = r"""<!DOCTYPE html>
@@ -306,8 +376,12 @@ $('q').addEventListener('input',run);$('by').addEventListener('change',run);run(
 """
 
 if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
-    png(json.loads(open(sys.argv[2], encoding="utf-8").read()), sys.argv[4:], sys.argv[3],
-        lang=os.environ.get("AVMAPPER_MAIL_LANG", "en"))
+    lang = os.environ.get("AVMAPPER_MAIL_LANG", "en")
+    with open(sys.argv[2], encoding="utf-8") as f:
+        archive = json.load(f)
+    png(archive, sys.argv[4:], sys.argv[3], lang=lang)
+    if chart := os.environ.get("AVMAPPER_CHART_OUT"):
+        chart_png(distribution(archive, lang), chart, lang)
 elif __name__ == "__main__":  # rebuild the page from the local archive index
     cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
     with open(os.path.join(cache, "archive_index.json"), encoding="utf-8") as f:

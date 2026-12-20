@@ -11,6 +11,9 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
+from detection import track_key
+from storage import atomic_text
+
 PROJECT_FILES = {".logicx": "logic", ".rpp": "reaper", ".ptx": "protools", ".als": "ableton",
                  ".aup3": "audacity", ".cpr": "cubase", ".song": "studioone", ".bwproject": "bitwig"}
 APPS = {"logic": ["Logic Pro*.app"], "reaper": ["REAPER*.app"], "protools": ["Pro Tools*.app"],
@@ -44,10 +47,10 @@ def detect(dirs: list[Path], apps_dir: Path = Path("/Applications"), depth: int 
 
 def layout(g: dict, reports: list[dict]) -> list[dict]:
     """Every track of a session with its place on the timeline (seconds from the session start)."""
-    sync, by = g.get("sync") or {}, {r["file"]: r for r in reports}
+    sync, by = g.get("sync") or {}, {track_key(r): r for r in reports}
     files = [f for f in g["files"] if f in by and by[f].get("original")]
     lo = min((sync.get(f, {}).get("offset_s", 0.0) for f in files), default=0.0)  # nothing may start before 0
-    return [{"name": by[f].get("display_name") or Path(f).stem, "path": by[f]["original"],
+    return [{"name": by[f].get("display_name") or Path(by[f]["file"]).stem, "path": by[f]["original"],
              "position": round(sync.get(f, {}).get("offset_s", 0.0) - lo, 3),
              "duration": by[f].get("duration_s") or 0.0, "drift_ms_per_h": sync.get(f, {}).get("drift_ms_per_h") or 0,
              "channels": by[f].get("channels") or 1, "marks": by[f].get("_marks") or []} for f in files]
@@ -215,9 +218,11 @@ def dawproject(path: Path, title: str, tracks: list[dict], rate: int = 48000) ->
         f'    <Track contentType="audio" loaded="true" id="{nid()}" name="Master"><Channel audioChannels="2" role="master" id="{master}"/></Track>',
         "  </Structure>", f'  <Arrangement id="{nid()}">', f'    <Lanes timeUnit="seconds" id="{nid()}">', *lanes,
         "    </Lanes>", *_dp_markers(tracks, nid), "  </Arrangement>", "</Project>", ""])
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    tmp = path.with_suffix(".dawproject.part")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("project.xml", xml)
         z.writestr("metadata.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<MetaData><Title>{_esc(title)}</Title></MetaData>\n')
+    tmp.replace(path)
 
 
 def _dp_markers(tracks: list[dict], nid) -> list[str]:
@@ -250,7 +255,7 @@ def protools(folder: Path, title: str, aaf_path: Path) -> Path | None:
 
 
 def write(daw: str | None, folder: Path, title: str, tracks: list[dict], share_aaf: bool = True,
-          ffmpeg: str = "ffmpeg") -> list[Path]:
+          ffmpeg: str = "ffmpeg", *, resume: bool = False) -> list[Path]:
     """Reaper: a session that opens with every track in place. Bitwig, Studio One, Cubase: a DAWproject.
     Pro Tools: a session built from the AAF while Pro Tools runs. Everything else: an FCPXML to import
     (Logic: File > Import > Final Cut Pro XML). Plus an AAF with embedded audio to send to others. The links in "1 Recordings" work in any DAW."""
@@ -259,16 +264,30 @@ def write(daw: str | None, folder: Path, title: str, tracks: list[dict], share_a
     folder.mkdir(parents=True, exist_ok=True)
     if daw == "reaper":
         path = folder / f"{title}.rpp"
-        path.write_text(rpp(tracks), encoding="utf-8")
+        if not (resume and path.exists()):
+            atomic_text(path, rpp(tracks))
     elif daw in DAWPROJECT:
         path = folder / f"{title}.dawproject"
-        dawproject(path, title, tracks)
+        if not (resume and path.exists()):
+            dawproject(path, title, tracks)
     else:
         path = folder / f"{title} (import into {'Logic' if daw in (None, 'logic') else 'the DAW'}).fcpxml"
-        path.write_text(fcpxml(title, tracks), encoding="utf-8")
+        if not (resume and path.exists()):
+            atomic_text(path, fcpxml(title, tracks))
     made, shared = [path], folder / f"{title} (to share).aaf"
-    if (share_aaf or daw == "protools") and aaf(shared, title, tracks, ffmpeg):
-        made.append(shared)
-        if daw == "protools" and (session := protools(folder, title, shared)):
-            made.append(session)
+    if share_aaf or daw == "protools":
+        try:
+            exported = (resume and shared.is_file()) or aaf(shared, title, tracks, ffmpeg)
+        except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+            # A missing ffmpeg or unsupported codec must not block the archive.
+            print(f"Optional AAF export unavailable for {title}: {exc}")
+            return made
+        if exported:
+            made.append(shared)
+            if daw == "protools":
+                session = folder / title / f"{title}.ptx"
+                if not (resume and session.is_file()):
+                    session = protools(folder, title, shared)
+                if session:
+                    made.append(session)
     return made
