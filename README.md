@@ -24,7 +24,7 @@ Sound comes first: video files are read for their sound only. Every capability i
 
 ## Three days in the archive
 
-These examples from the German pitch follow the same eight sample files. The timeline groups tracks by recording day. Indoor recordings rise above the line and outdoor recordings fall below it.
+These examples follow eight sample files across three recording days. The timeline groups tracks by recording day. Indoor recordings rise above the line and outdoor recordings fall below it.
 
 ![Three recording days with the new interview highlighted in red](docs/timeline.png)
 
