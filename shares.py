@@ -62,7 +62,7 @@ def shared_folders(service) -> list[dict]:
         resp = service.files().list(
             q="sharedWithMe and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
             fields="nextPageToken, files(id, name, sharingUser(emailAddress), owners(emailAddress))",
-            pageSize=100, pageToken=token).execute()
+            pageSize=100, pageToken=token).execute(num_retries=3)
         out += resp.get("files") or []
         token = resp.get("nextPageToken")
         if not token:

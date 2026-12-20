@@ -19,7 +19,9 @@ from pathlib import Path
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
+from httplib2 import HttpLib2Error
 
 import config
 import daw
@@ -151,6 +153,8 @@ WHISPER_MODEL = _env_first(
     default="mlx-community/whisper-small-mlx",
 )
 
+RETRIES = 3  # Drive hiccups (timeout, 5xx, rate limit, network): the client retries with backoff
+
 
 def get_drive_service():
     if SHARED_FOLDER_ID:  # the avmapper Google account, view only
@@ -174,7 +178,7 @@ def list_files(service, folder_id: str) -> list[dict]:
                 pageToken=page_token,
                 fields="nextPageToken, files(id, name, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
             )
-            .execute()
+            .execute(num_retries=RETRIES)
         )
         files.extend(resp.get("files", []) or [])
         page_token = resp.get("nextPageToken")
@@ -188,7 +192,7 @@ def walk(service, folder_id: str) -> list[dict]:
     roots = [r for r in folder_id.split(",") if r]  # several folders one person shared form one project
     files, folders = [], [(r, "") for r in roots]
     if len(roots) > 1:  # keep each folder's name, it is context ("Skripte Person A")
-        folders = [(r, service.files().get(fileId=r, fields="name").execute().get("name", "") + "/") for r in roots]
+        folders = [(r, service.files().get(fileId=r, fields="name").execute(num_retries=RETRIES).get("name", "") + "/") for r in roots]
     while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
         folder_id, path = folders.pop()
         for f in list_files(service, folder_id):
@@ -207,7 +211,7 @@ def download_file(service, file_id: str, dest_path: Path) -> Path:
     downloader = MediaIoBaseDownload(fh, request)
     done = False
     while not done:
-        _, done = downloader.next_chunk()
+        _, done = downloader.next_chunk(num_retries=RETRIES)
     dest_path.write_bytes(fh.getvalue())
     return dest_path
 
@@ -523,7 +527,7 @@ def fetch_doc_comments(service, file_id: str) -> list[dict]:
                 includeDeleted=False,
                 fields="nextPageToken,comments(id,content,author(displayName),createdTime,resolved,quotedFileContent(value))",
             )
-            .execute()
+            .execute(num_retries=RETRIES)
         )
         all_comments.extend(resp.get("comments", []) or [])
         page_token = resp.get("nextPageToken")
@@ -690,7 +694,7 @@ def load_project_index(service) -> dict:
         name, mime = f.get("name", ""), f.get("mimeType") or ""
         try:
             if mime in exports:
-                data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute()
+                data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute(num_retries=RETRIES)
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
                 docs.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
                 ids[docs[-1][0]] = f["id"]
@@ -1043,6 +1047,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
     """Step 3: prepare new recordings. Completion is recorded only after indexing."""
     seen_ids = set(seen_ids)  # deduplicate this batch without acknowledging it on disk
     processed: list[dict] = []
+    failed: list[str] = []
     if RECORDINGS_DIR and any("mirror" not in f and not f.get("path") for f in new_items):
         resolve_mirrors(new_items)
     for item in new_items:
@@ -1060,7 +1065,12 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         if not local_audio:
             # One directory per Drive file. Preserve recorder naming patterns for detection.
             filename = name.replace("/", "_") if name not in ("", ".", "..") else "recording"
-            local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
+            try:
+                local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
+            except (HttpError, HttpLib2Error, OSError) as exc:
+                print(f"Drive download failed ({type(exc).__name__}). Retrying on the next scan.")
+                failed.append(name)
+                continue
         segments = transcribe_with_segments(local_audio, key)
         report = describe(local_audio, scripts, segments)
         report["recording_id"] = key
@@ -1072,18 +1082,23 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         script_text: str | None = None
 
         if matched_script and matched_script.get("id"):
-            s_name = matched_script.get("name", "script")
-            s_ext = Path(s_name).suffix.lower() or ".txt"
-            if (matched_script.get("mimeType") or "") == "application/vnd.google-apps.document":
-                safe = re.sub(r'[\\/:]+', "_", s_name)
-                target_script = DOWNLOAD_DIR / f"{safe}.txt"
-                target_script.parent.mkdir(parents=True, exist_ok=True)
-                data = service.files().export(fileId=matched_script["id"], mimeType="text/plain").execute()
-                target_script.write_bytes(data if isinstance(data, bytes) else str(data).encode("utf-8"))
-                local_script = target_script
-            else:
-                target_script = DOWNLOAD_DIR / (s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
-                local_script = download_file(service, matched_script["id"], target_script)
+            try:
+                s_name = matched_script.get("name", "script")
+                s_ext = Path(s_name).suffix.lower() or ".txt"
+                if (matched_script.get("mimeType") or "") == "application/vnd.google-apps.document":
+                    safe = re.sub(r'[\\/:]+', "_", s_name)
+                    target_script = DOWNLOAD_DIR / f"{safe}.txt"
+                    target_script.parent.mkdir(parents=True, exist_ok=True)
+                    data = service.files().export(fileId=matched_script["id"], mimeType="text/plain").execute(num_retries=RETRIES)
+                    target_script.write_bytes(data if isinstance(data, bytes) else str(data).encode("utf-8"))
+                    local_script = target_script
+                else:
+                    target_script = DOWNLOAD_DIR / (s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
+                    local_script = download_file(service, matched_script["id"], target_script)
+            except (HttpError, HttpLib2Error, OSError) as exc:
+                print(f"Drive script download failed ({type(exc).__name__}). Retrying on the next scan.")
+                failed.append(name)
+                continue
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
         elif matched_script and matched_script.get("path"):
@@ -1096,6 +1111,8 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                           "report": report, "original": local_audio,
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
+    if failed:
+        notify_macos("avmapper: Drive error", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
     return processed
 
 
