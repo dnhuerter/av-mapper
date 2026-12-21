@@ -48,6 +48,14 @@ Teams install nothing. They share their project's top folder in Google Drive wit
 
 Also reads Dropbox, OneDrive and external drives, and remembers what is on a drive while it sits in a drawer.
 
+## Checking a script ending
+
+Keep one series per project and use a season and episode code such as `S02E04` in script and recording names. A linked script can also supply the code. Put versions in the project folder. Mark the intended version with `recording ready` or `aufnahmebereit` in its path. Equally ranked conflicting versions stay unresolved.
+
+On a scan, avmapper compares transcripts across takes with the narrative paragraphs. It flags a possible missing ending after at least 50 matched word positions if at least 100 words remain with two substantial paragraphs. A later pickup can clear that flag. This checks the ending only. It also checks for a longer draft continuing the same text and for an outro or sign-off seen in at least 75% of three or more earlier scripts that season.
+
+Local English and German rules check a small set of explicit promises and answer cues. Implicit endings, paraphrases and editorial intent still need human review. The checks run on existing text without a language model. Results go to `.cache/script_review.json` and the recording report. New recording emails for the operator include brief hints. Shared-folder emails omit them.
+
 ## Test drive
 
 Put one folder per project ([layout](docs/setup.md#test-drive-try-it-on-real-material-in-minutes)) on an external drive (e.g. a talk podcast, a solo knowledge podcast, a documentary), each with its recordings as they came off the devices and its documents. Plug it in and double-click `Set up test drive.command`. It checks and repairs the setup, runs every project and opens a green/yellow/red report for assignment, voices, plan, multitrack, rough cut per DAW, AAF, Recall, questions, mail and timeline. The drive is only read; test mails go only to you.

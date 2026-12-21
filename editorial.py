@@ -1,0 +1,219 @@
+"""Local end-of-script checks. Work on one project at a time, never persist source passages."""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from workspace import CODE, SHORT, code
+
+_EPISODE = re.compile(f"{CODE.pattern}|{SHORT.pattern}", re.I)
+
+
+def _words(text):
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+def _grams(words):
+    return zip(words, words[1:], words[2:], words[3:])
+
+
+def coverage(paragraphs: list[str], takes: list[str]) -> dict:
+    """Find the last supported paragraph, not a percentage of the script recorded."""
+    heard = {g for take in takes for g in _grams(_words(take))}
+    last = remaining = substantial = supported = 0
+    for i, paragraph in enumerate(paragraphs, 1):
+        words = _words(paragraph)
+        hits = set()
+        for start, gram in enumerate(_grams(words)):
+            if gram in heard:
+                hits.update(range(start, start + 4))
+        if len(hits) >= 8:
+            supported += len(hits)
+            last, remaining, substantial = i, 0, 0
+        else:
+            remaining += len(words)
+            substantial += len(words) >= 12
+    return {"last": last, "remaining": remaining, "supported": supported,
+            "gap": last > 0 and substantial >= 2 and remaining >= 100}
+
+
+_END = re.compile(r"\b(abspann|outro|credits|verabschiedung|closing credits)\b", re.I)
+_BYE = re.compile(r"\b(bis (?:zum nächsten|zur nächsten|nächste woche)|tschüss|see you next|thanks for listening)\b", re.I)
+_SOURCES = re.compile(r"^[#* _\[\]-]*(?:quellen|sources|links|recherche|research notes)\s*[:\]#*]*$", re.I)
+
+
+def split_script(text: str) -> tuple[list[str], set[str]]:
+    """Keep structural cues separate from the narration and trailing reference lists."""
+    lines = [s.strip() for s in text.lstrip("\ufeff").splitlines() if s.strip()]
+    body, markers = [], set()
+    for i, line in enumerate(lines):
+        links = "http" in line and i + 1 < len(lines) and "http" in lines[i + 1]
+        if _SOURCES.match(line) or links:
+            break
+        heading = _END.match(line.strip(" #*[-"))
+        late = i >= len(lines) * 0.35
+        if body and len(line.split()) <= 10 and (heading or late and _END.search(line)
+                                                and not line.endswith((".", "?", "!"))):
+            markers.add("outro")
+        if late and _BYE.search(line):
+            markers.add("farewell")
+        if not markers:
+            clean = re.sub(r"\[[^\]]*\]|https?://\S+", " ", line).strip()
+            if _words(clean):
+                body.append(clean)
+    return body, markers
+
+
+def _continues(body, other):
+    """Two substantial matching final paragraphs in order, followed by new material."""
+    tail = [words for words in map(_words, body) if len(words) >= 8][-2:]
+    if len(tail) != 2 or tail[0] == tail[1]:
+        return False
+    words = [_words(p) for p in other]
+    try:
+        end = words.index(tail[1], words.index(tail[0]) + 1)
+    except ValueError:
+        return False
+    rest = words[end + 1:]
+    return sum(map(len, rest)) >= 100 and sum(len(p) >= 12 for p in rest) >= 2
+
+
+_PROMISE = re.compile(
+    r"\b(?:(?:wir (?:wollen )?)?(?:klären|verraten|erklären|erzählen|zeigen) "
+    r"(?:(?:wir|euch|heute|noch|später) )*|(?:unsere|die zentrale) frage (?:ist |lautet )?|"
+    r"our question (?:is )?|we(?: will|'ll) (?:show|explain|tell you|find out) )"
+    r"(wer|wo|was|warum|wie|wann|welche\w*|who|where|why|when|how|what|which) (.+)")
+_EXPLICIT = re.compile(r"\b(?:die antwort (?:lautet|ist)|das ergebnis (?:lautet|ist)|the answer is|we found that) .+")
+_DEFER = re.compile(r"\b(?:in (?:der )?nächsten folge|in teil \w+|fortsetzung folgt|"
+                    r"das (?:verraten wir|erfahrt ihr) nächst\w+|next episode|in part \w+)\b")
+_UNRESOLVED = re.compile(r"\b(?:bleibt (?:offen|unklar)|unbekannt|wissen .{0,55}nicht|"
+                         r"nicht (?:mehr )?(?:ermitteln|feststellen)|still unknown|we don't know)\b")
+# Only check explicit promises with a recognisable answer pattern. Silence otherwise.
+_ANSWERS = [
+    (r"\b(?:bezahlen|bezahlt|zahlt|zahlen|pays?)\b", r"\b(?:(?:be)?zahlt\w*|übernimmt|kommt .+ auf|paid|pays)\b"),
+    (r"\b(?:warm|kalt|temperatur|temperature|hot|cold)\b", r"\b(?:grad|degrees|celsius|fahrenheit)\b"),
+    (r"\b(?:repariert|reparieren|repaired)\b", r"\b(?:erneuert|ersetzt|repariert|replaced|repaired)\b"),
+    (r"\b(?:versteckt|hidden)\b", r"\b(?:lag|steckte|fanden|versteckt|hid|found|under|inside)\b"),
+    (r"\b(?:förderung|zuschlag|funding)\b", r"\b(?:zugunsten|erhält|bekam|gewann|geht an|awarded|received)\b"),
+]
+
+
+def closure(body: list[str], takes: list[str]) -> str:
+    """A narrow editorial hint. Never treat a grammatical ending as proof of closure."""
+    sentences = [s for p in body for s in re.split(r"(?<=[.!?])\s+", p)]
+    plain = [re.sub(r"[,.:!?]+", "", s.casefold()).strip() for s in sentences]
+    promises = [(i, m[2]) for i, s in enumerate(plain) if (m := _PROMISE.search(s))]
+    if len(promises) != 1:
+        return "unknown"
+    index, topic = promises[0]
+    later = plain[index + 1:]
+    if not later:
+        return "unknown"
+    if any(_DEFER.search(s) for s in later):
+        return "deferred"
+    if any(_UNRESOLVED.search(s) for s in later):
+        return "uncertain"
+    answer = next((rx for subject, rx in _ANSWERS if re.search(subject, topic)), None)
+
+    def answer_cue(sentence):
+        return _EXPLICIT.search(sentence) or (answer and re.search(answer, sentence))
+
+    candidates = [s for i, s in enumerate(later, index + 1)
+                  if not sentences[i].endswith("?") and answer_cue(s)]
+    if not candidates and not answer:
+        return "unknown"
+    # A short answer can fit below the ordinary tail threshold. Require evidence
+    # the promise itself was recorded before suggesting a missing take.
+    heard = [" " + " ".join(_words(t)) + " " for t in takes]
+
+    def recorded(sentence):
+        phrase = " " + " ".join(_words(sentence)) + " "
+        return any(phrase in t for t in heard)
+
+    if not candidates:
+        # The host may have answered off script. Exclude the promise from this check.
+        promise = " ".join(_words(plain[index]))
+        if any(answer_cue(t.replace(promise, "")) for t in heard):
+            return "unknown"
+        return "open"
+    if recorded(plain[index]) and not any(recorded(s) for s in candidates):
+        return "check_answer"
+    return "answer_cue"
+
+
+def episode(*names: str | None) -> str | None:
+    """Abstain on contradictory or multiple codes, including a bad script match."""
+    codes = {code(m[0]) for name in names if name for m in _EPISODE.finditer(Path(name).name)}
+    return codes.pop() if len(codes) == 1 else None
+
+
+def _rank(name):
+    ready = bool(re.search(r"aufnahmebereit|recording[ _-]?ready|ready to record", name, re.I))
+    copy = bool(re.search(r"kopie|copy|feedback|entwurf|draft", name, re.I))
+    return ready, not copy
+
+
+def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
+    """One result per episode in this project. A copy never counts as another episode."""
+    versions, takes = defaultdict(list), defaultdict(list)
+    for name, text in scripts:
+        key = episode(name)
+        if key and text.strip():
+            versions[key].append((name, text))
+    for path, row in archive.items():
+        key = episode(path, row.get("script"))
+        if key in versions and row.get("transcript"):
+            takes[key].append(row["transcript"])
+
+    results, history = {}, defaultdict(list)
+    for key in sorted(versions, key=lambda k: tuple(map(int, k[1:].split("E")))):
+        choices = sorted(versions[key], key=lambda v: _rank(v[0]), reverse=True)
+        name, text = choices[0]
+        if any(_rank(other) == _rank(name) and t.strip() != text.strip() for other, t in choices[1:]):
+            results[key] = {"status": "ambiguous"}
+            continue
+        body, markers = split_script(text)
+        if not body:
+            continue
+        previous = history[key.split("E")[0]]
+        missing = [m for m in ("outro", "farewell") if m not in markers and len(previous) >= 3
+                   and sum(m in doc for doc in previous) * 4 >= len(previous) * 3]
+        previous.append(markers)
+        match = coverage(body, takes[key])
+        # A tiny pickup can match a paragraph halfway through an otherwise absent
+        # episode. Avoid inferring a missing ending from that one short sample.
+        if match["gap"] and match["supported"] < 50:
+            match["gap"] = False
+            status = "insufficient"
+        else:
+            status = "matched" if match["last"] else "unverified"
+        longer = any(_continues(body, split_script(t)[0]) for _, t in choices[1:] if t != text)
+        results[key] = {**match, "status": status,
+                        "longer_version": longer, "missing": missing, "closure": closure(body, takes[key])}
+    return results
+
+
+def notice(result: dict, lang: str) -> str:
+    """Only derived signals go into a notification, never text or local file names."""
+    de = lang == "de"
+    notes = []
+    if result.get("gap"):
+        n = result["remaining"]
+        notes.append(f"Nach dem letzten Treffer folgen noch etwa {n} Wörter im Skript. Weitere Takes prüfen."
+                     if de else f"About {n} script words follow the last match. Check for additional takes.")
+    if result.get("longer_version"):
+        notes.append("Eine andere Fassung geht hier weiter. Aufnahmefassung prüfen."
+                     if de else "Another version continues beyond this ending. Check the recording script.")
+    if result.get("missing"):
+        labels = {"outro": "Abspann" if de else "outro", "farewell": "Verabschiedung" if de else "sign-off"}
+        missing = (" und " if de else " and ").join(labels[m] for m in result["missing"])
+        notes.append(f"Im Skript fehlt der übliche Schluss ({missing})."
+                     if de else f"The script lacks its usual ending ({missing}).")
+    if result.get("closure") == "open":
+        notes.append("Eine angekündigte Antwort ist im Skript nicht erkennbar."
+                     if de else "Check whether the script answers its opening promise.")
+    if result.get("closure") == "check_answer" and not result.get("gap"):
+        notes.append("Die Antwort im Skript wurde im Transkript nicht wörtlich gefunden."
+                     if de else "The scripted answer was not found verbatim in the transcript.")
+    return " ".join(notes)

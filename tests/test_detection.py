@@ -218,14 +218,14 @@ class MailTest(unittest.TestCase):
 
     def test_reads_as_text(self):
         text = mail_text(self.REP, {"episode_dir": "Edit/Episode 12"}, "https://example.org/x", lang="en")
-        self.assertIn("Probably a studio recording from 2026-11-03.\nQuality 🟢 good.\nComplete.\n"
+        self.assertIn("Probably a studio recording from 2026-11-03.\nQuality 🟢 good.\nNo abrupt cutoff detected.\n"
                       "Matches the script “Episode 12.gdoc” and follows it almost word for word.", text)
         self.assertIn("I created the folder for you: Edit/Episode 12", text)
 
     def test_german(self):
         rep = dict(self.REP, tips=[{"code": "reverb"}])
         text = mail_text(rep, {"episode_dir": "X"}, "", lang="de")
-        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026.\nQualität 🟢 gut.\nVollständig.", text)
+        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026.\nQualität 🟢 gut.\nKein abrupter Abbruch erkannt.", text)
         self.assertIn("Heads-up:\nRaum ist deutlich hörbar", text)
 
     def test_interview_session_update(self):
@@ -240,7 +240,7 @@ class MailTest(unittest.TestCase):
         self.assertIn("Update on the recording from Saturday, 2026-11-07: new files have landed.", text)
         self.assertIn("The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), "
                       "and the ambience runs alongside and is complete (TrLR).", text)
-        self.assertIn("Sound: Tr1 🟢, Tr2 🟢.\nComplete.", text)
+        self.assertIn("Sound: Tr1 🟢, Tr2 🟢.\nNo abrupt cutoff detected.", text)
         self.assertIn("Heads-up:\nTr2: voice level varies a lot", text)
         self.assertNotIn("script", text.lower())  # interviews need no script check
         de = session_text([dict(reps[0], duration_s=600.0), reps[1], dict(reps[2], duration_s=300.0)], {}, [], lang="de")

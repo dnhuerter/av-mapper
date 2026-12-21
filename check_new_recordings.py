@@ -25,6 +25,7 @@ from httplib2 import HttpLib2Error
 
 import config
 import daw
+import editorial
 import projectmap
 import questions
 import recall_delivery
@@ -684,7 +685,7 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
     return accepted
 
 
-def load_project_index(service) -> dict:
+def load_project_index(service, script_texts: list | None = None) -> dict:
     """Read the project folder (Drive and/or local), classify the documents, parse the plan.
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
     docs: list[tuple[str, str]] = []
@@ -706,7 +707,10 @@ def load_project_index(service) -> dict:
             print(f"Project document skipped ({name}): {exc!r}")
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         docs += [(str(p.relative_to(PROJECT_DIR)), read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
-    index = build_index([d for d in docs if d[1].strip()])
+    docs = [d for d in docs if d[1].strip()]
+    index = build_index(docs)
+    if script_texts is not None:  # in memory only, even when the index is saved again
+        script_texts.extend(doc for doc, meta in zip(docs, index["documents"]) if meta["kind"] == "script")
     for d in index["documents"]:
         d["id"] = ids.get(d["name"])
     cache = CACHE_DIR / "project_index.json"
@@ -793,6 +797,9 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
                           [p["file"].get("webViewLink", "") for p in group],
                           plan=group[0].get("plan"))
              for group in by_session.values()]
+    if not SHARED_FOLDER_ID:
+        reviews = {r["episode"]: r for p in processed if (r := p["report"].get("script_review"))}
+        parts.extend(f"{key} · {note}" for key, r in reviews.items() if (note := editorial.notice(r, LANG)))
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
     if not archive:
@@ -985,9 +992,10 @@ def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
     return audio_items, scripts, mounted
 
 
-def load_context(service, scripts: list[dict], audio_items: list[dict]) -> tuple[dict, list[dict], list[dict], dict]:
+def load_context(service, scripts: list[dict], audio_items: list[dict],
+                 script_texts: list | None = None) -> tuple[dict, list[dict], list[dict], dict]:
     """Step 2: project documents, plan, release rhythm and archive; adds local scripts. Returns (project, plan, planned, archive)."""
-    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    project = load_project_index(service, script_texts) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir():
         project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name},
                                                    [d["name"] for d in project.get("documents") or [] if d.get("kind") == "script"])
@@ -1337,12 +1345,37 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
         notify_new_recordings(processed, archive, project, checks, len(missed))
 
 
+def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> None:
+    """Refresh local results even on quiet scans. New reports share one result per episode."""
+    docs = list(script_texts)
+    recordings = archive.copy()
+    for item in processed:
+        name = item["report"].get("script")
+        if name and item.get("script_text"):
+            docs.append((name, item["script_text"]))
+        recordings[str(item["original"])] = {"script": name, "transcript": item.get("transcript")}
+    if not docs:
+        return
+    results = editorial.review(docs, recordings)
+    for key, result in results.items():
+        note = editorial.notice(result, LANG)
+        if note:
+            print(f"{key} · {note}")
+    atomic_text(CACHE_DIR / "script_review.json", json.dumps(results, indent=2))
+    for item in processed:
+        rep = item["report"]
+        key = editorial.episode(str(item["original"]), rep.get("script"))
+        if key in results:
+            rep["script_review"] = dict(results[key], episode=key)
+
+
 def main() -> None:
     service = None if LOCAL_ONLY else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     state = load_seen_state()
     seen_ids = set(state.get("seen_ids", []))
-    project, plan, planned, archive = load_context(service, scripts, audio_items)
+    script_texts = []
+    project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
     # An interrupted state save must not cause another DAW export or voice sample.
     # Older archive entries have no recording_id. Never guess from a file name.
     indexed = {a["recording_id"] for a in archive.values() if a.get("recording_id")}
@@ -1358,6 +1391,7 @@ def main() -> None:
 
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
+        review_scripts(script_texts, archive, [])
         print("No new audio recordings found.")
         return
     processed = process_new(service, new_items, scripts, seen_ids)
@@ -1365,6 +1399,7 @@ def main() -> None:
         return
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
+    review_scripts(script_texts, archive, processed)
     write_index(processed, sessions, archive, planned, daw_name)
     if library:
         atomic_text(CACHE_DIR / "voices.json", json.dumps(library))
