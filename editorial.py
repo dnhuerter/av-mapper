@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from detection import script_rank
 from workspace import CODE, SHORT, code
 
 _EPISODE = re.compile(f"{CODE.pattern}|{SHORT.pattern}", re.I)
@@ -148,12 +149,6 @@ def episode(*names: str | None) -> str | None:
     return codes.pop() if len(codes) == 1 else None
 
 
-def _rank(name):
-    ready = bool(re.search(r"aufnahmebereit|recording[ _-]?ready|ready to record", name, re.I))
-    copy = bool(re.search(r"kopie|copy|feedback|entwurf|draft", name, re.I))
-    return ready, not copy
-
-
 def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
     """One result per episode in this project. A copy never counts as another episode."""
     versions, takes = defaultdict(list), defaultdict(list)
@@ -168,9 +163,9 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
 
     results, history = {}, defaultdict(list)
     for key in sorted(versions, key=lambda k: tuple(map(int, k[1:].split("E")))):
-        choices = sorted(versions[key], key=lambda v: _rank(v[0]), reverse=True)
+        choices = sorted(versions[key], key=lambda v: script_rank(v[0]), reverse=True)
         name, text = choices[0]
-        if any(_rank(other) == _rank(name) and t.strip() != text.strip() for other, t in choices[1:]):
+        if any(script_rank(other) == script_rank(name) and t.strip() != text.strip() for other, t in choices[1:]):
             results[key] = {"status": "ambiguous"}
             continue
         body, markers = split_script(text)
@@ -203,12 +198,15 @@ def notice(result: dict, lang: str) -> str:
         notes.append(f"Nach dem letzten Treffer folgen noch etwa {n} Wörter im Skript. Weitere Takes prüfen."
                      if de else f"About {n} script words follow the last match. Check for additional takes.")
     if result.get("longer_version"):
-        notes.append("Eine andere Fassung geht hier weiter. Aufnahmefassung prüfen."
-                     if de else "Another version continues beyond this ending. Check the recording script.")
+        if result.get("status") == "matched" and result.get("remaining") == 0:
+            notes.append("Das Transkript reicht bis zum letzten Erzählabsatz der kurzen Fassung."
+                         if de else "The transcript reaches the last narrative paragraph of the shorter script.")
+        notes.append("Eine längere Fassung enthält danach weiteren Text. Bitte prüfen, ob noch ein Teil geplant ist."
+                     if de else "Another version continues beyond this ending. Check if another part is planned.")
     if result.get("missing"):
         labels = {"outro": "Abspann" if de else "outro", "farewell": "Verabschiedung" if de else "sign-off"}
         missing = (" und " if de else " and ").join(labels[m] for m in result["missing"])
-        notes.append(f"Im Skript fehlt der übliche Schluss ({missing})."
+        notes.append(f"Im Skript fehlt der sonst übliche Schluss ({missing})."
                      if de else f"The script lacks its usual ending ({missing}).")
     if result.get("closure") == "open":
         notes.append("Eine angekündigte Antwort ist im Skript nicht erkennbar."

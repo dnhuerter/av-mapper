@@ -11,6 +11,7 @@ import smtplib
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import date, datetime
@@ -237,7 +238,7 @@ def parse_mm_ss_to_seconds(ts: str) -> float:
 
 
 def build_episode_names(audio_path: Path, script_path: Path | None = None) -> tuple[str, str]:
-    base = script_path.stem if script_path else audio_path.stem
+    base = unicodedata.normalize("NFC", script_path.stem if script_path else audio_path.stem)
     safe_base = re.sub(r"[^\w\-.äöüÄÖÜß ]+", "_", base).strip(" .") or audio_path.stem
     return f"{safe_base}.logicx", safe_base
 
@@ -685,11 +686,10 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
     return accepted
 
 
-def load_project_index(service, script_texts: list | None = None) -> dict:
+def load_project_index(service, script_texts: list | None = None, scripts: list | None = None) -> dict:
     """Read the project folder (Drive and/or local), classify the documents, parse the plan.
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
-    docs: list[tuple[str, str]] = []
-    ids: dict[str, str] = {}  # document name -> Drive id, to read each script copy's own comments
+    sources: list[tuple[str, str, dict | None]] = []
     exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
     for f in walk(service, PROJECT_FOLDER_ID):
         name, mime = f.get("name", ""), f.get("mimeType") or ""
@@ -697,22 +697,32 @@ def load_project_index(service, script_texts: list | None = None) -> dict:
             if mime in exports:
                 data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute(num_retries=RETRIES)
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
-                docs.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
-                ids[docs[-1][0]] = f["id"]
+                sources.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text, f))
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
                 local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["folder"] / name)
-                docs.append((f["folder"] + name, read_text(local)))
-                ids[docs[-1][0]] = f["id"]
+                sources.append((f["folder"] + name, read_text(local), f))
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
-        docs += [(str(p.relative_to(PROJECT_DIR)), read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
-    docs = [d for d in docs if d[1].strip()]
-    index = build_index(docs)
-    if script_texts is not None:  # in memory only, even when the index is saved again
-        script_texts.extend(doc for doc, meta in zip(docs, index["documents"]) if meta["kind"] == "script")
-    for d in index["documents"]:
-        d["id"] = ids.get(d["name"])
+        sources += [(str(p.relative_to(PROJECT_DIR)), read_text(p), None)
+                    for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
+    sources = [entry for entry in sources if entry[1].strip()]
+    index = build_index([(name, text) for name, text, _ in sources])
+    known = {s["id"]: s for s in scripts or [] if s.get("id")}
+    for d, (name, text, source) in zip(index["documents"], sources, strict=True):
+        d["id"] = source["id"] if source else None
+        if d["kind"] != "script":
+            continue
+        if script_texts is not None:
+            script_texts.append((name, text))  # never put raw text in the project index
+        if source and scripts is not None and (source.get("mimeType") == "application/vnd.google-apps.document"
+                                               or Path(name).suffix.lower() in SCRIPT_EXTENSIONS):
+            if source["id"] in known:
+                known[source["id"]]["folder"] = source["folder"]
+            else:
+                candidate = dict(source, project_only=True)
+                scripts.append(candidate)
+                known[source["id"]] = candidate
     cache = CACHE_DIR / "project_index.json"
     cache.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(cache, json.dumps(index, ensure_ascii=False, indent=2))
@@ -995,7 +1005,7 @@ def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
 def load_context(service, scripts: list[dict], audio_items: list[dict],
                  script_texts: list | None = None) -> tuple[dict, list[dict], list[dict], dict]:
     """Step 2: project documents, plan, release rhythm and archive; adds local scripts. Returns (project, plan, planned, archive)."""
-    project = load_project_index(service, script_texts) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    project = load_project_index(service, script_texts, scripts) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     if WORKSPACE_DIR and Path(WORKSPACE_DIR).is_dir():
         project["workspace"] = workspace_scan.scan(Path(WORKSPACE_DIR), {RECORDINGS_LINKS_DIR.name, EDIT_DIR.name},
                                                    [d["name"] for d in project.get("documents") or [] if d.get("kind") == "script"])
@@ -1003,7 +1013,8 @@ def load_context(service, scripts: list[dict], audio_items: list[dict],
         atomic_text(CACHE_DIR / "project_index.json", json.dumps(project, ensure_ascii=False, indent=2))
     plan = project.get("plan") or []
     if PROJECT_DIR:  # scripts in a local project folder (e.g. on an external drive) count like the Drive ones
-        scripts += [{"name": Path(d["name"]).name, "path": Path(PROJECT_DIR) / d["name"]}
+        scripts += [{"name": Path(d["name"]).name, "folder": str(Path(d["name"]).parent) + "/",
+                     "path": Path(PROJECT_DIR) / d["name"]}
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     # release rhythm from the show's public feed: planned recordings and deadlines on the timeline page
     planned = [] if SHARED_FOLDER_ID else releases.events(releases.plan(CACHE_DIR))
@@ -1352,7 +1363,7 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
     for item in processed:
         name = item["report"].get("script")
         if name and item.get("script_text"):
-            docs.append((name, item["script_text"]))
+            docs.append(((item.get("script") or {}).get("folder", "") + name, item["script_text"]))
         recordings[str(item["original"])] = {"script": name, "transcript": item.get("transcript")}
     if not docs:
         return

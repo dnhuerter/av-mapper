@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -38,19 +39,23 @@ GENERIC_TOKENS = {
 
 # Naming convention "<show> S<season> E<episode> <title> <status>", e.g. "ABC S01 E03 Title Aufnahme Host".
 # Real show codes stay in local files; any 2-8 letter/digit prefix counts.
-NAME_RX = re.compile(r"^(?P<show>[a-z0-9äöü]{2,8})[ _-]+s(?P<season>\d{1,2})[ _-]*e(?P<episode>\d{1,3})(?![0-9])[ _-]*(?P<rest>.*)$", re.I)
+NAME_RX = re.compile(r"^(?:\d{1,3}[ ._-]+)?(?P<show>[a-z0-9äöü]{2,8})!?[ ._-]+s(?P<season>\d{1,2})[ ._-]*e(?P<episode>\d{1,3})(?![0-9])[ _-]*(?P<rest>.*)$", re.I)
 STATUS_RX = re.compile(r"\b(aufnahme|recording|master|version|mix|rohschnitt|rough cut)\b.*$", re.I)
 # A take with one of these words joins the existing episode folder instead of starting a new one
-ADDITION_RX = re.compile(r"\b(nachaufnahme|neuaufnahme|retake|pick-?up|feedback|fix|(part|teil)[ _-]?\d+)\b", re.I)
+ADDITION_RX = re.compile(r"\b(nachaufnahme|neuaufnahme|retake|pick-?up|feedback|fix|(part|teil)[ _-]?(\d+))\b", re.I)
 
 
 def parse_name(name: str) -> dict:
     """Episode code, title, status and addition from a file or folder name. code is None off-convention."""
     stem = re.sub(r"\.[a-z][a-z0-9]{1,4}$", "", name.strip(), flags=re.I)  # file extension, if any
+    stem = unicodedata.normalize("NFC", stem).replace("_", " ")
+    stem = re.sub(r"^(?:(?:kopie von|copy of)\s+)+", "", stem, flags=re.I)
     add = ADDITION_RX.search(stem)
     out = {"code": None, "title": None, "status": None,
            "addition": ("part" if add.group(2) else "retake") if add else None}
     m = NAME_RX.match(stem)
+    if add and add.group(2):
+        out["part"] = add.group(3)
     if m:
         rest = ADDITION_RX.sub("", m["rest"]).strip(" _-")
         status = STATUS_RX.search(rest)
@@ -61,7 +66,7 @@ def parse_name(name: str) -> dict:
 
 
 def tokenize_name(text: str) -> set[str]:
-    cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", (text or "").lower())
+    cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", unicodedata.normalize("NFC", text or "").lower())
     return {tok for tok in cleaned.split() if len(tok) >= 2}
 
 
@@ -223,16 +228,37 @@ def source_type(name: str, info: dict) -> tuple[str, str]:
     return "unknown", device
 
 
+def script_rank(name: str) -> tuple[bool, bool]:
+    ready = bool(re.search(r"aufnahmebereit|recording[ _-]?ready|ready to record", name, re.I))
+    copy = bool(re.search(r"kopie|copy|feedback|entwurf|draft", name, re.I))
+    return ready, not copy
+
+
 def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -> dict:
     """Best script match by file name. Stage C = file name only, D = tie or no match.
     The episode code (show, season, episode) wins over word overlap; it is still only the name signal."""
     code = parse_name(audio_name)["code"]
-    same = [s for s in scripts if code and parse_name(s.get("name", ""))["code"] == code]
-    if len(same) == 1:
-        return {"script": same[0], "stage": "C", "score": 1.0, "reason": {"code": "episode_code", "words": [code]}}
+    candidates, same = [], []
+    for script in scripts:
+        other = parse_name(script.get("name", ""))["code"]
+        if code and other:
+            if code == other:
+                same.append(script)
+            continue  # never let title overlap override a conflicting show or episode
+        if not script.get("project_only"):
+            candidates.append(script)
+    if same:
+        ranks = [script_rank(s.get("folder", "") + s["name"]) for s in same]
+        best_rank = max(ranks)
+        winners = [s for s, rank in zip(same, ranks) if rank == best_rank]
+        if len(winners) > 1:
+            return {"script": None, "stage": "D", "score": 1.0,
+                    "reason": {"code": "tie", "names": [s["name"] for s in winners]}}
+        return {"script": winners[0], "stage": "C", "score": 1.0,
+                "reason": {"code": "episode_code", "words": [code]}}
     audio_tokens = _name_tokens(audio_name)
     scored = []
-    for s in scripts:
+    for s in candidates:
         overlap = audio_tokens & _name_tokens(s.get("name", ""))
         if overlap:
             scored.append((len(overlap) / len(audio_tokens), s, sorted(overlap)))

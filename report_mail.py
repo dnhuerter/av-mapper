@@ -460,6 +460,14 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         kind = t["app"].get(rep.get("source_app")) or t["kind"].get(rep.get("source_type"), t["kind"]["unknown"])
         first = t["probably"].format(kind=kind, dev=dev, date=date)
     out = [first]
+    parts = rep.get("name_parts") or {}
+    if parts.get("code"):
+        show, season, episode = parts["code"].split()
+        label = (f"{show} · Staffel {int(season[1:])}, Folge {int(episode[1:])}" if lang == "de"
+                 else f"{show} · Season {int(season[1:])}, episode {int(episode[1:])}")
+        if parts.get("part"):
+            label += (" · Teil " if lang == "de" else " · Part ") + str(parts["part"])
+        out.insert(0, label)
 
     g = rep.get("session") or {}
     if g.get("kind") and g["kind"] != "single":
@@ -487,12 +495,18 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
     fid = rep.get("script_fidelity")
     if rep.get("script"):
         how = t["literal"] if fid and fid >= 0.85 else t["partly"].format(pct=f"{fid:.0%}") if fid else ""
+        if parts.get("code") and fid is not None:
+            how = f". Textähnlichkeit mit dem Transkript {fid:.0%}" if lang == "de" else f". Transcript similarity {fid:.0%}"
         out.append(t["script"].format(name=rep["script"]) + how +
-                   (t["name_only"] if rep.get("stage") == "C" and not fid else "."))
+                   (t["name_only"] if rep.get("stage") == "C" and fid is None else "."))
     else:
         reason = rep.get("reason") or {}
         why = t["tie"].format(names=", ".join(reason["names"])) if reason.get("code") == "tie" else t["no_match"]
-        out.append(f"{t['no_script']}: {why}.")
+        if parts.get("code") and reason.get("code") != "tie":
+            out.append("Für diese Folge habe ich kein passendes Skript gefunden." if lang == "de"
+                       else "I couldn't find a matching script for this episode.")
+        else:
+            out.append(f"{t['no_script']}: {why}.")
         out.append(story(rep, t))
 
     lines = [t["new"].format(file=rep.get("display_name") or rep.get("file")), "", "\n".join(x for x in out if x), ""]
