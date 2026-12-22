@@ -21,6 +21,7 @@ from pathlib import Path
 
 import config
 import recall_delivery
+import rendering
 from storage import atomic_text
 from report_mail import LANG
 
@@ -223,7 +224,7 @@ def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
         questions.save(cache, store)
         atomic_text(voices, json.dumps(library))
         atomic_text(cache / "archive_index.json", json.dumps(archive, ensure_ascii=False, indent=2))
-        atomic_text(cache / "timeline.html", timeline.html(archive, releases.events(releases.plan(cache, fetch=False))))
+        rendering.page(cache / "timeline.html", lambda: timeline.html(archive, releases.events(releases.plan(cache, fetch=False))))
         if (index := cache / "project_index.json").exists():  # the answer also corrects avmapper's own production plan
             from project_docs import production_memory
             project = json.loads(index.read_text(encoding="utf-8"))

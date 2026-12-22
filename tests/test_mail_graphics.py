@@ -58,3 +58,22 @@ class MailGraphicsTest(unittest.TestCase):
         with patch.object(scan.subprocess, "run", side_effect=fake_renderer):
             self.assertEqual(scan.mail_graphics({"private.wav": {"transcript": "private"}}, ["private.wav"]),
                              (b"png", None))
+
+    def test_bad_metadata_or_renderer_failure_keeps_mail_text(self):
+        item = dict(file=dict(id="file", name="one.wav"), original="one",
+                    report=dict(file="one.wav", content="speech", source_type="studio"))
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                scan, CACHE_DIR=Path(tmp), SHARED_FOLDER_ID="team"), \
+                patch.object(scan, "send_email") as send, \
+                patch.object(scan.rendering, "images", side_effect=RuntimeError("bad input")), \
+                patch.object(scan, "mail_html", side_effect=RuntimeError("no HTML")):
+            for duration in ("unknown", 12):
+                scan.notify_new_recordings([item], {"one": {"duration_s": duration}})
+                subject, body = send.call_args.args
+                self.assertIn("one.wav", subject)
+                self.assertIn(scan.search.FOOTER, body)
+            self.assertEqual(send.call_count, 2)
+
+    def test_unavailable_temp_directory_is_optional(self):
+        with patch.object(scan.rendering.tempfile, "TemporaryDirectory", side_effect=OSError):
+            self.assertEqual(scan.mail_graphics({}, []), (None, None))

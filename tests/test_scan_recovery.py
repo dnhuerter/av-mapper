@@ -85,14 +85,17 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(list(scan.EDIT_DIR.iterdir()), [folder])
         self.assert_complete()
 
-    def test_timeline_failure_leaves_recording_pending(self):
+    def test_timeline_failure_still_indexes_and_reports_once(self):
         with patch.object(scan.timeline, "html", side_effect=RuntimeError("stop")):
-            with self.assertRaises(RuntimeError):
-                scan.main()
-        self.assertFalse(scan.ARCHIVE_INDEX.exists())
-        self.assertEqual(scan.load_seen_state(), self.old)
+            scan.main()
+        self.assertFalse(scan.TIMELINE.exists())
+        self.assertIn(str(self.audio), json.loads(scan.ARCHIVE_INDEX.read_text()))
+        self.assertIn("new", scan.load_seen_state()["seen_ids"])
+        self.assertFalse(scan.report.call_args.kwargs["timeline_ready"])
         scan.main()
-        self.assert_complete()
+        scan.report.assert_called_once()
+        self.described.assert_called_once()
+        self.assertEqual(len(list(scan.EDIT_DIR.rglob("*.rpp"))), 1)
 
     def test_interrupted_state_save_recovers_from_archive_without_second_export(self):
         with patch.object(scan, "save_seen_state", side_effect=OSError("interrupted")):

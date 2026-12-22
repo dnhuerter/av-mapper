@@ -10,7 +10,6 @@ import shutil
 import smtplib
 import subprocess
 import sys
-import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
@@ -31,6 +30,7 @@ import projectmap
 import questions
 import recall_delivery
 import releases
+import rendering
 import search
 import sources
 import timeline
@@ -660,7 +660,7 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
     msg["From"] = EMAIL_SENDER
     msg["To"] = to
     msg.set_content(body)
-    html_body = html_body or plain_html(body)  # no mail as a bare text dump
+    html_body = html_body or rendering.optional("mail formatting", lambda: plain_html(body))  # no mail as a bare text dump
     if html_body:  # same text in the look of the timeline page, with the picture inline
         msg.add_alternative(html_body, subtype="html")
         for cid, data in (("timeline", picture), ("distribution", chart)):
@@ -777,26 +777,12 @@ def timeline_link() -> str:
 
 
 def mail_graphics(archive: dict, new: list[str]) -> tuple[bytes | None, bytes | None]:
-    """Render a project-specific snapshot without transcripts, names or paths."""
-    fields = ("session", "recorded_at", "kind", "duration_s", "device", "source_app", "source", "outdoors")
-    fresh = set(new)
-    snapshot = {str(i): {k: track.get(k) for k in fields} for i, track in enumerate(archive.values())}
-    ids = [str(i) for i, key in enumerate(archive) if key in fresh]
-    with tempfile.TemporaryDirectory() as tmp:
-        index, image, chart = (Path(tmp) / name for name in ("data.json", "timeline.png", "chart.png"))
-        try:
-            index.write_text(json.dumps(snapshot), encoding="utf-8")
-            subprocess.run([str(ANALYSIS_PYTHON), "-I", str(BASE_DIR / "timeline.py"), "png", str(index), str(image), *ids],
-                           env={**os.environ, "AVMAPPER_CHART_OUT": str(chart), "AVMAPPER_MAIL_LANG": LANG},
-                           check=True, capture_output=True, timeout=120)
-            return (image.read_bytes() if image.exists() else None, chart.read_bytes() if chart.exists() else None)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"Note: no update graphics ({exc!r})")
-            return None, None
+    return rendering.optional("update graphics", lambda: rendering.images(archive, new, ANALYSIS_PYTHON, LANG),
+                              (None, None))
 
 
 def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None,
-                          checks: list[dict] | None = None, missing: int = 0) -> None:
+                          checks: list[dict] | None = None, missing: int = 0, *, timeline_ready: bool = True) -> None:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
@@ -826,11 +812,15 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
         if all(r.get("source_app") == "whatsapp" for r in reps):
             kind = "whatsapp"
         new.append((kind, [n for n in people if n], reps[0].get("recorded_at")))
-    figures = timeline.status(archive)
+    figures = rendering.optional("timeline totals", lambda: timeline.status(archive))
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
-    url = "" if SHARED_FOLDER_ID else timeline_link()  # the timeline page lives on this Mac only, so never for customers
-    rows = timeline.distribution(archive, LANG)
+    url = "" if SHARED_FOLDER_ID or not timeline_ready else rendering.optional("timeline link", timeline_link, "")
+    rows = rendering.optional("recording types", lambda: timeline.distribution(archive, LANG), [])
+    checklist = questions.checklist_text(checks or [], counts, archive, LANG)
+    if figures is None:
+        send_email(subject(shown), f"{checklist}\n\n{body}\n{search.FOOTER}\n")
+        return
     body += f"\n{status_text(figures, project or {}, date.today())}\n"
     if rows:
         caption = "Dateilaufzeit" if LANG == "de" else "File duration"
@@ -839,14 +829,18 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     picture, chart = mail_graphics(archive, [str(p["original"]) for p in processed])
     title = headline(figures["sessions"], new)
     # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
-    checklist = questions.checklist_text(checks or [], counts, archive, LANG)
     body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
-    html_body = mail_html(title, html_text, figures, url, bool(picture), lang=LANG,
+    def formatted_mail():
+        return mail_html(title, html_text, figures, url, bool(picture), lang=LANG,
                           extra=questions.checklist_html(checks or [], counts, archive, LANG),
                           summary=update_summary([k for k, _, _ in new], len(processed), LANG),
                           rows=rows, chart=bool(chart))
-    send_email(subject(shown), body, picture, html_body, chart=chart)
+    html_body = rendering.optional("HTML mail", formatted_mail)
+    if html_body:
+        send_email(subject(shown), body, picture, html_body, chart=chart)
+    else:
+        send_email(subject(shown), body)
 
 
 def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
@@ -1020,7 +1014,7 @@ def load_context(service, scripts: list[dict], audio_items: list[dict],
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
         atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
-        atomic_text(TIMELINE, timeline.html(archive, planned))
+        rendering.page(TIMELINE, lambda: timeline.html(archive, planned))
     return project, plan, planned, archive
 
 
@@ -1247,7 +1241,7 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
     return sessions, library, daw_name
 
 
-def write_index(processed: list[dict], sessions: list[dict], archive: dict, planned: list[dict], daw_name: str | None) -> None:
+def write_index(processed: list[dict], sessions: list[dict], archive: dict, planned: list[dict], daw_name: str | None) -> bool:
     """Step 5: display names, links to the originals, reports, archive index, rough cuts and timeline page."""
     # Resolve labels before writing any report. Separate simultaneous same-name tracks
     # in the DAW, while keeping consecutive parts of a stopped recorder on one lane.
@@ -1318,16 +1312,18 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
             raise
     # Publish the archive last. Its recording IDs are the commit record if saving
     # seen_recordings.json is interrupted immediately afterwards.
-    atomic_text(TIMELINE, timeline.html(archive, planned))
+    timeline_ready = rendering.page(TIMELINE, lambda: timeline.html(archive, planned))
     atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
     for group in sessions:
         try:
             pending_edit(group).unlink(missing_ok=True)
         except OSError as exc:
             print(f"Could not remove edit checkpoint: {exc}")
+    return timeline_ready
 
 
-def report(state: dict, processed: list[dict], project: dict, library: dict, archive: dict, missed: list[dict]) -> None:
+def report(state: dict, processed: list[dict], project: dict, library: dict, archive: dict, missed: list[dict],
+           *, timeline_ready: bool = True) -> None:
     """Step 6: check list, avmapper's own production plan, project map, notification and update mail."""
     # questions out of the heads-ups into the check list: the three that settle the most get asked
     store = questions.load(CACHE_DIR)
@@ -1347,12 +1343,12 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
             state["memory_told"] = sorted(told | {p["key"] for p in points})
             save_seen_state(state)
     # one map that links episodes, recordings, scripts, people and places, and shows what is still loose
-    atomic_text(CACHE_DIR / "map.html", projectmap.html(archive, project))
+    rendering.page(CACHE_DIR / "map.html", lambda: projectmap.html(archive, project))
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
-        notify_new_recordings(processed, archive, project, checks, len(missed))
+        notify_new_recordings(processed, archive, project, checks, len(missed), timeline_ready=timeline_ready)
 
 
 def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> None:
@@ -1410,12 +1406,12 @@ def main() -> None:
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
     review_scripts(script_texts, archive, processed)
-    write_index(processed, sessions, archive, planned, daw_name)
+    timeline_ready = write_index(processed, sessions, archive, planned, daw_name)
     if library:
         atomic_text(CACHE_DIR / "voices.json", json.dumps(library))
     state["seen_ids"] = sorted(seen_ids.union(p["file"]["id"] for p in processed))
     save_seen_state(state)
-    report(state, processed, project, library, archive, missed)
+    report(state, processed, project, library, archive, missed, timeline_ready=timeline_ready)
 
 if __name__ == "__main__":
     main()

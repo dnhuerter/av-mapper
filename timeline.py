@@ -379,9 +379,19 @@ if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
     lang = os.environ.get("AVMAPPER_MAIL_LANG", "en")
     with open(sys.argv[2], encoding="utf-8") as f:
         archive = json.load(f)
-    png(archive, sys.argv[4:], sys.argv[3], lang=lang)
+    # Publish only finished images. Either renderer can fail independently.
+    def publish(path, draw):
+        tmp = path + ".tmp.png"
+        try:
+            draw(tmp)
+            if os.path.exists(tmp):
+                os.replace(tmp, path)
+        except Exception as exc:
+            print(f"Image skipped ({type(exc).__name__})", file=sys.stderr)
+
+    publish(sys.argv[3], lambda path: png(archive, sys.argv[4:], path, lang=lang))
     if chart := os.environ.get("AVMAPPER_CHART_OUT"):
-        chart_png(distribution(archive, lang), chart, lang)
+        publish(chart, lambda path: chart_png(distribution(archive, lang), path, lang))
 elif __name__ == "__main__":  # rebuild the page from the local archive index
     import config
     cache = config.cache_dir()
