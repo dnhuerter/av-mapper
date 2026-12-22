@@ -18,11 +18,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import config
+
 BASE_DIR = Path(__file__).resolve().parent
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # read only: avmapper never changes a customer's folder
 CLIENT_FILE = BASE_DIR / "Credentials" / "oauth_client.json"  # OAuth client (desktop app) from Google Cloud
 TOKEN_FILE = BASE_DIR / "Credentials" / "oauth_token.json"
-PROJECTS_FILE = BASE_DIR / ".cache" / "projects.json"
+PROJECTS_FILE = config.cache_dir() / "projects.json"
 
 WELCOME = {
     "en": ("[avmapper · {name}] avmapper is on board",
@@ -103,7 +105,7 @@ def discover(folders: list[dict], projects: dict) -> list[str]:
 
 
 def cache_dir(folder_id: str) -> Path:
-    return BASE_DIR / ".cache" / "projects" / re.sub(r"[^\w-]", "", folder_id)
+    return config.cache_dir() / "projects" / re.sub(r"[^\w-]", "", folder_id)
 
 
 def env_for(folder_id: str, p: dict, edit_dir: Path) -> dict:

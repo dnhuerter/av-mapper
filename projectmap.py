@@ -12,7 +12,6 @@ archive = .cache/archive_index.json, project = .cache/project_index.json (with "
 from __future__ import annotations
 
 import json
-import os
 from datetime import date, datetime
 from pathlib import Path
 
@@ -195,7 +194,8 @@ $('gaps').innerHTML=[...by].map(([why,gs])=>`<li><span class="k" style="backgrou
 """
 
 if __name__ == "__main__":  # rebuild the page from the local indexes
-    cache = Path(os.path.dirname(os.path.abspath(__file__))) / ".cache"
+    import config
+    cache = config.cache_dir()
     archive = json.loads((cache / "archive_index.json").read_text(encoding="utf-8"))
     pi = cache / "project_index.json"
     (cache / "map.html").write_text(html(archive, json.loads(pi.read_text(encoding="utf-8")) if pi.exists() else {}), encoding="utf-8")

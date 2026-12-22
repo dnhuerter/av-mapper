@@ -169,5 +169,5 @@ def answer(p: dict | None, question: str, lang: str = "en", today: date | None =
 
 if __name__ == "__main__":
     import sys
-    p = plan(Path(config.get("AVMAPPER_CACHE_DIR") or Path(__file__).resolve().parent / ".cache"))
+    p = plan(config.cache_dir())
     print(answer(p, " ".join(sys.argv[1:]) or "Produktionsplan", config.get("AVMAPPER_MAIL_LANG", "en")) or "No feed (AVMAPPER_FEED_URL) set.")

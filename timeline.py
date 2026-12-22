@@ -383,7 +383,8 @@ if __name__ == "__main__" and sys.argv[1:2] == ["png"]:
     if chart := os.environ.get("AVMAPPER_CHART_OUT"):
         chart_png(distribution(archive, lang), chart, lang)
 elif __name__ == "__main__":  # rebuild the page from the local archive index
-    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
+    import config
+    cache = config.cache_dir()
     with open(os.path.join(cache, "archive_index.json"), encoding="utf-8") as f:
         import releases
         from pathlib import Path

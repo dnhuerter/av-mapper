@@ -46,7 +46,6 @@ from storage import atomic_text
 
 BASE_DIR = Path(__file__).resolve().parent
 
-CONFIG_FILE = config.file()
 _env_first = config.get
 
 
@@ -64,7 +63,7 @@ RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
 # More sources as local folders, separated by ";": Dropbox/OneDrive sync folders, folders on external drives,
 # or /Volumes for every external drive that is plugged in
 SOURCES = [s.strip() for s in _env_first("AVMAPPER_SOURCES").split(";") if s.strip()]
-CACHE_DIR = Path(_env_first("AVMAPPER_CACHE_DIR", default=str(BASE_DIR / ".cache")))  # local only, gitignored
+CACHE_DIR = config.cache_dir()  # local only, gitignored
 DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only
 TIMELINE = CACHE_DIR / "timeline.html"  # open in a browser: all sessions, searchable
@@ -81,7 +80,7 @@ FEEDBACK_STATE_FILE = Path(
     _env_first(
         "AVMAPPER_FEEDBACK_STATE_FILE",
         "PODCAST_HELPER_FEEDBACK_STATE_FILE",
-        default=str(BASE_DIR / ".cache/feedback_state.json"),
+        default=str(CACHE_DIR / "feedback_state.json"),
     )
 )
 DOWNLOAD_DIR = Path(
@@ -122,7 +121,7 @@ LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
 if LOCAL_ONLY:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = ""
 
-SCOPES = ["https://www.googleapis.com/auth/drive"]
+SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
 # Video: only the sound is analysed (ffmpeg reads the audio stream), the original stays where it is
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"}

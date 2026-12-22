@@ -13,19 +13,19 @@ import email
 import fcntl
 import imaplib
 import json
-import os
 import re
 import sys
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
 
+import config
 import recall_delivery
 from storage import atomic_text
 from report_mail import LANG
 
-ARCHIVE_INDEX = Path(__file__).resolve().parent / ".cache" / "archive_index.json"
-IMAP_SERVER = os.environ.get("AVMAPPER_IMAP_SERVER", "imap.gmail.com")
+ARCHIVE_INDEX = config.cache_dir() / "archive_index.json"
+IMAP_SERVER = config.get("AVMAPPER_IMAP_SERVER", default="imap.gmail.com")
 ANSWER_HEAD = "Recall"  # every answer starts with it, so our own answer landing in the inbox is never answered again
 RECALL = {
     "en": {"footer": "Recall: looking for a recording or have a question? Just reply to this email.",

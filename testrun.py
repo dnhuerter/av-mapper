@@ -24,7 +24,7 @@ import config
 
 BASE = Path(__file__).resolve().parent
 CONFIG = config.file()
-CACHE = BASE / ".cache" / "testrun"
+CACHE = config.cache_dir() / "testrun"
 OUT = Path.home() / "Desktop" / "avmapper test run"
 AGENTS = Path.home() / "Library" / "LaunchAgents"
 MEDIA = {".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus",

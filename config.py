@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def file() -> Path:
-    return Path(os.environ.get("AVMAPPER_CONFIG_FILE") or Path(__file__).resolve().parent / "avmapper.local.json")
+    return Path(os.environ.get("AVMAPPER_CONFIG_FILE") or Path(__file__).resolve().parent / "avmapper.local.json").expanduser()
 
 
 def local() -> dict:
@@ -32,3 +32,7 @@ def get(*names: str, default: str = "") -> str:
             return os.environ[name]
     saved = local()
     return next((saved[n] for n in names if saved.get(n)), default)
+
+
+def cache_dir() -> Path:
+    return Path(get("AVMAPPER_CACHE_DIR") or Path(__file__).resolve().parent / ".cache").expanduser()

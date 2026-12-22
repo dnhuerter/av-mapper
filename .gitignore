@@ -35,3 +35,21 @@ avmapper.local.json
 diagnose.txt
 ordner.txt
 avmapper_*.command
+
+# Private recordings, temporary media and editor exports
+*.[wW][aA][vV]
+*.aaf
+*.rpp
+*.dawproject
+*.logicx/
+exports/
+tmp/
+*.tmp
+.avmapper-*
+.env.*
+!.env.example
+*token*.pickle
+*token*.pkl
+*token*.txt
+*token*.bin
+*client_secret*.json
