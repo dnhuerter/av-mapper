@@ -7,8 +7,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unicodedata
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 FFPROBE = os.environ.get("AVMAPPER_FFPROBE") or shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
@@ -81,6 +83,19 @@ def _name_tokens(name: str) -> set[str]:
     }
 
 
+@lru_cache(maxsize=16)
+def _warn_once(stage: str, reason: str) -> None:
+    # The Mac preview reads JSON from stdout.
+    print(f"Note: {stage} unavailable ({reason}).", file=sys.stderr)
+
+
+def _tool_error(stage: str, exc: Exception) -> None:
+    if isinstance(exc, FileNotFoundError):
+        _warn_once(stage, "program or input missing, check paths")
+    elif isinstance(exc, subprocess.TimeoutExpired):
+        _warn_once(stage, "timeout")
+
+
 def probe(path: Path) -> dict:
     """ffprobe data as a flat dict. Empty if ffprobe is missing or fails."""
     try:
@@ -89,7 +104,8 @@ def probe(path: Path) -> dict:
             capture_output=True, text=True, check=True, timeout=60,
         ).stdout
         data = json.loads(out)
-    except Exception:
+    except Exception as exc:
+        _tool_error("ffprobe metadata", exc)
         return {}
     fmt = data.get("format") or {}
     audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
@@ -299,7 +315,8 @@ def analyse(audio_path: Path) -> dict:
         out = subprocess.run([str(ANALYSIS_PYTHON), "-I", str(Path(__file__).resolve().parent / "analyse_audio.py"),
                               str(audio_path), FFMPEG], capture_output=True, text=True, check=True, timeout=3600).stdout
         return json.loads(out.strip().splitlines()[-1])
-    except Exception:
+    except Exception as exc:
+        _tool_error("audio analysis", exc)
         return {}
 
 
@@ -343,7 +360,8 @@ def levels(path: Path) -> list[tuple[float, float]]:
              "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-", "-f", "null", "-"],
             capture_output=True, text=True, check=True, timeout=1800,
         ).stdout
-    except Exception:
+    except Exception as exc:
+        _tool_error("ffmpeg levels", exc)
         return []
     times = [float(m) for m in re.findall(r"pts_time:([\d.]+)", out)]
     dbs = [float(m) if m not in ("-inf", "inf", "nan") else -120.0 for m in re.findall(r"RMS_level=(\S+)", out)]
@@ -540,7 +558,8 @@ def align(remote: str, local: str) -> dict:
                               "--align", remote, local, FFMPEG], capture_output=True, text=True, check=True,
                              timeout=1800).stdout
         return json.loads(out.strip().splitlines()[-1])
-    except Exception:
+    except Exception as exc:
+        _tool_error("track alignment", exc)
         return {}
 
 

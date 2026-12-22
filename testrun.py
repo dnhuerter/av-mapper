@@ -150,7 +150,8 @@ def run(project: Path, c) -> str:
     for line in proc.stdout:  # live in the window, so a long night run shows it is alive
         print("   ", line.rstrip())
         log.append(line)
-    proc.wait()
+    if proc.wait():
+        log.append(f"Scan exited with status {proc.returncode}.\n")
     (cache / "run.log").write_text("".join(log), encoding="utf-8")
     return "".join(log)
 
@@ -162,7 +163,7 @@ def grade(project: Path, log: str) -> list[tuple[str, str, str]]:
     load = lambda f: json.loads((cache / f).read_text(encoding="utf-8")) if (cache / f).exists() else {}  # noqa: E731
     archive, index, voices, qs = load("archive_index.json"), load("project_index.json"), load("voices.json"), load("questions.json")
     if not archive:
-        crash = next((ln for ln in reversed(log.splitlines()) if ln.strip()), "no output")
+        crash = next((ln for ln in reversed(log.splitlines()) if ln.strip() and not ln.startswith(("Timing |", "Scan exited"))), "no output")
         return [row("Run", "red", f"nothing indexed: {crash[:160]}")]
     n = len(archive)
     sessions = Counter(a.get("episode_dir") for a in archive.values() if a.get("episode_dir"))  # one folder per session
@@ -192,18 +193,24 @@ def grade(project: Path, log: str) -> list[tuple[str, str, str]]:
         or next((w for a in archive.values() for w in search.words(search.tags(a))), "interview")
     hits = search.search(archive, word)
     # as if the drive were unplugged: Recall must still find the track and say where it lives
-    away = [dict(h, original=h["original"] + ".unplugged") for h in hits if h.get("drive")]
-    told = away and "not connected right now" in search.answer_text(word, away)
+    away = [dict(h, original="/Volumes/.avmapper-offline-test/" + Path(h["original"]).name)
+            for h in hits if h.get("drive")]
+    told = away and "not connected right now" in search.answer_text(word, away, lang="en")
     rows.append(row("Recall", "green" if hits and told else "yellow" if hits else "red",
                     f"“{word}”: {len(hits)} hits; " + (f"unplugged it says “on the external drive “{away[0]['drive']}”, "
                                                       f"not connected right now”" if told else "no drive memory")))
     opened = qs.get("open") or {}
     asked = sum(bool(q.get("asked")) for q in opened.values())
     rows.append(row("Check list", "green" if asked <= 3 else "red", f"{asked} questions asked, {len(opened) - asked} waiting"))
-    sent = "E-Mail gesendet" in log
+    sent = "Update mail accepted by SMTP." in log or "E-Mail gesendet" in log
     rows.append(row("Mail", "green" if sent else "red", "update mail sent" if sent else
-                    next((ln.strip() for ln in log.splitlines() if "mail" in ln.lower()), "no mail")[:160]))
+                    next((ln.strip() for ln in log.splitlines() if "mail" in ln.lower() and not ln.startswith("Timing |")), "no mail")[:160]))
     rows.append(row("Timeline", "green" if (cache / "timeline.html").exists() else "red", str(cache / "timeline.html")))
+    for line in log.splitlines():
+        if line.startswith("Timing |"):
+            rows.append(row("Timing", "green", line.removeprefix("Timing | ")))
+        elif line.startswith("Scan exited"):
+            rows.insert(0, row("Run", "red", line))
     return rows
 
 

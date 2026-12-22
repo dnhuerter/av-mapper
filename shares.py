@@ -161,5 +161,16 @@ def main() -> None:
                        env={**os.environ, **env_for(fid, p, c.SCHNITT_DIR)}, check=False)
 
 
+def cli(*, login_requested: bool):
+    from google.auth.exceptions import GoogleAuthError
+    from googleapiclient.errors import HttpError
+    from httplib2 import HttpLib2Error
+    try:
+        login() if login_requested else main()
+    except (GoogleAuthError, HttpError, HttpLib2Error, OSError, ValueError) as exc:
+        from check_new_recordings import error_hint
+        sys.exit(f"Drive shares failed: {error_hint(exc)}.")
+
+
 if __name__ == "__main__":
-    login() if sys.argv[1:2] == ["--login"] else main()
+    cli(login_requested=sys.argv[1:2] == ["--login"])

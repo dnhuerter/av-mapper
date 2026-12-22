@@ -307,7 +307,7 @@ def _answer_pending(archive, receivers, project, cache, folder, c) -> int:
     return n
 
 
-if __name__ == "__main__":
+def main():
     archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
     if sys.argv[1:2] == ["--mail"]:
         import shares
@@ -319,3 +319,14 @@ if __name__ == "__main__":
     else:
         q = " ".join(sys.argv[1:]) or input("What are you looking for? ")
         print(reply_text(archive, q, ARCHIVE_INDEX.parent))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except imaplib.IMAP4.error:
+        sys.exit("Recall: IMAP request failed. Check sign-in and mailbox access.")
+    except TimeoutError:
+        sys.exit("Recall: mail server timed out. Check the connection.")
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Recall: check the mail connection and local archive ({type(exc).__name__}).")

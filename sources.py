@@ -38,6 +38,10 @@ def volume_uuid(mount: Path) -> str:
         return f"name:{mount.name}"
 
 
+class OutputConflict(ValueError):
+    """A configured write would touch the read-only input."""
+
+
 def check_outputs(inputs, *outputs: Path, destructive: bool = False) -> None:
     """Reject overlaps before creating directories or staging any files."""
     roots = [Path(p).expanduser().resolve() for p in inputs if p]
@@ -45,7 +49,7 @@ def check_outputs(inputs, *outputs: Path, destructive: bool = False) -> None:
         path = output.expanduser().resolve()
         for root in roots:
             if path.is_relative_to(root) or (destructive and root.is_relative_to(path)):
-                raise ValueError("Output overlaps a read-only source. Choose a separate cache and edit folder.")
+                raise OutputConflict("Output overlaps a read-only source. Choose a separate cache and edit folder.")
 
 
 def availability(path: Path, drive_id: str | None = None) -> str:

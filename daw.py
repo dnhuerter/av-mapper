@@ -171,7 +171,8 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
                 for i, t in enumerate(items):
                     wav = Path(d, f"{len(comp.slots)}_{i}.wav")
                     subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(t["path"]), "-af", f"pan=mono|c0=c{ch}",
-                                    "-ar", str(rate), "-c:a", "pcm_s24le", str(wav)], check=True)
+                                    "-ar", str(rate), "-c:a", "pcm_s24le", str(wav)], check=True, timeout=3600,
+                                   stderr=subprocess.PIPE)
                     master = f.create.MasterMob(name if items[0]["channels"] == 1 else f"{name} {ch + 1}")
                     f.content.mobs.append(master)
                     slot = master.import_audio_essence(str(wav), rate)
@@ -274,9 +275,11 @@ def write(daw: str | None, folder: Path, title: str, tracks: list[dict], share_a
     if share_aaf or daw == "protools":
         try:
             exported = (resume and shared.is_file()) or aaf(shared, title, tracks, ffmpeg)
-        except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+        except (FileNotFoundError, subprocess.SubprocessError) as exc:
             # A missing ffmpeg or unsupported codec must not block the archive.
-            print(f"Optional AAF export unavailable for {title}: {exc}")
+            reason = "ffmpeg not found" if isinstance(exc, FileNotFoundError) else (
+                "ffmpeg timed out" if isinstance(exc, subprocess.TimeoutExpired) else "ffmpeg conversion failed")
+            print(f"Optional AAF export skipped ({reason}).")
             return made
         if exported:
             made.append(shared)

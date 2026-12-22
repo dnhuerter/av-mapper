@@ -9,6 +9,7 @@ import shutil
 import smtplib
 import subprocess
 import sys
+from time import perf_counter
 import unicodedata
 import urllib.error
 import urllib.request
@@ -16,6 +17,7 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
+from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -160,7 +162,10 @@ def get_drive_service():
     if SHARED_FOLDER_ID:  # the avmapper Google account, view only
         import shares
         return build("drive", "v3", credentials=shares.credentials())
-    creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
+    try:
+        creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
+    except (OSError, ValueError, GoogleAuthError) as exc:
+        raise GoogleAuthError("Drive credentials unavailable") from exc
     return build("drive", "v3", credentials=creds)
 
 
@@ -414,6 +419,7 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
             capture_output=True,
             text=True,
             env=env,
+            timeout=3600,
             check=True,
         )
         last_line = (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else "[]"
@@ -424,8 +430,8 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
                 return []
             atomic_text(cache_file, json.dumps({"version": version, "segments": segments}, ensure_ascii=False))
             return segments
-    except Exception:
-        return []
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"Transcription skipped ({error_hint(exc)}).")
     return []
 
 
@@ -697,7 +703,7 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
             accepted = not refused
     except (OSError, ValueError) as exc:
         # SMTP may fail on QUIT after the server has already accepted the message.
-        print(f"Mail transport error ({type(exc).__name__})")
+        print(f"Mail transport error ({error_hint(exc)}).")
     return accepted
 
 
@@ -717,7 +723,7 @@ def load_project_index(service, script_texts: list | None = None, scripts: list 
                 local = download_file(service, f["id"], document_path(f, name))
                 sources.append((f["folder"] + name, read_text(local), f))
         except Exception as exc:
-            print(f"Project document skipped ({name}): {exc!r}")
+            print(f"Drive document skipped ({error_hint(exc)}).")
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         sources += [(str(p.relative_to(PROJECT_DIR)), read_text(p), None)
                     for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
@@ -798,7 +804,7 @@ def mail_graphics(archive: dict, new: list[str]) -> tuple[bytes | None, bytes | 
 
 
 def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None,
-                          checks: list[dict] | None = None, missing: int = 0, *, timeline_ready: bool = True) -> None:
+                          checks: list[dict] | None = None, missing: int = 0, *, timeline_ready: bool = True) -> bool:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
@@ -814,8 +820,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
     if not archive:
-        send_email(subject(shown), body + f"\n{search.FOOTER}\n")
-        return
+        return send_email(subject(shown), body + f"\n{search.FOOTER}\n")
     new = []
     for group in by_session.values():  # who recorded what with whom: plan names, else known voices, in track order
         reps = [p["report"] for p in group]
@@ -835,8 +840,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     rows = rendering.optional("recording types", lambda: timeline.distribution(archive, LANG), [])
     checklist = questions.checklist_text(checks or [], counts, archive, LANG)
     if figures is None:
-        send_email(subject(shown), f"{checklist}\n\n{body}\n{search.FOOTER}\n")
-        return
+        return send_email(subject(shown), f"{checklist}\n\n{body}\n{search.FOOTER}\n")
     body += f"\n{status_text(figures, project or {}, date.today())}\n"
     if rows:
         caption = "Dateilaufzeit" if LANG == "de" else "File duration"
@@ -847,16 +851,17 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     # the check list right under the headline: at most three questions, the rest waits silently in .cache/questions.json
     body = title + "\n\n" + (checklist + "\n\n――――――――――\n\n" if checklist else "") + body
     html_text = "\n\n――――――――――\n\n".join(parts) + "\n\n" + status_text(figures, project or {}, date.today(), archive=False)
+
     def formatted_mail():
         return mail_html(title, html_text, figures, url, bool(picture), lang=LANG,
                           extra=questions.checklist_html(checks or [], counts, archive, LANG),
                           summary=update_summary([k for k, _, _ in new], len(processed), LANG),
                           rows=rows, chart=bool(chart))
+
     html_body = rendering.optional("HTML mail", formatted_mail)
     if html_body:
-        send_email(subject(shown), body, picture, html_body, chart=chart)
-    else:
-        send_email(subject(shown), body)
+        return send_email(subject(shown), body, picture, html_body, chart=chart)
+    return send_email(subject(shown), body)
 
 
 def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
@@ -1099,7 +1104,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
             try:
                 local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
             except (HttpError, HttpLib2Error, OSError) as exc:
-                print(f"Drive download failed ({type(exc).__name__}). Retrying on the next scan.")
+                print(f"Drive download failed ({error_hint(exc)}). Retrying on the next scan.")
                 failed.append(name)
                 continue
         expected = item.get("local_version") or item.get("mirror_version")
@@ -1137,7 +1142,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                     target_script = document_path(matched_script, s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
                     local_script = download_file(service, matched_script["id"], target_script)
             except (HttpError, HttpLib2Error, OSError) as exc:
-                print(f"Drive script download failed ({type(exc).__name__}). Retrying on the next scan.")
+                print(f"Drive script download failed ({error_hint(exc)}). Retrying on the next scan.")
                 failed.append(name)
                 continue
             if local_script.suffix.lower() in {".txt", ".md"}:
@@ -1286,7 +1291,7 @@ def analysis_fields(item: dict) -> dict:
         "story": story(rep, TEXT[LANG])}
 
 
-def refresh_versions(service, audio_items, scripts, archive, indexed, planned):
+def refresh_versions(service, audio_items, scripts, archive, indexed):
     """Refresh changed originals without re-exporting edits, learning voices or sending new-recording mail."""
     changed, baseline = [], False
     for item in audio_items:
@@ -1314,7 +1319,6 @@ def refresh_versions(service, audio_items, scripts, archive, indexed, planned):
     if updates or baseline:
         atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
     if updates:
-        rendering.page(TIMELINE, lambda: timeline.html(archive, planned))
         print(f"Updated analysis for {len(updates)} changed recording(s).")
     return updates
 
@@ -1371,7 +1375,7 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
                 daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG,
                 resume=ws.get("_resuming", False))]
         except (OSError, subprocess.CalledProcessError) as exc:
-            print(f"Rough cut error for {folder.name}: {exc}")
+            print(f"Rough cut error ({error_hint(exc)}).")
             raise
     # Publish the archive last. Its recording IDs are the commit record if saving
     # seen_recordings.json is interrupted immediately afterwards.
@@ -1411,7 +1415,8 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
-        notify_new_recordings(processed, archive, project, checks, len(missed), timeline_ready=timeline_ready)
+        if notify_new_recordings(processed, archive, project, checks, len(missed), timeline_ready=timeline_ready):
+            print("Update mail accepted by SMTP.")
 
 
 def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> None:
@@ -1438,7 +1443,57 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
             rep["script_review"] = dict(results[key], episode=key)
 
 
+def error_hint(exc: Exception) -> str:
+    """Never include server replies, credentials or subprocess arguments."""
+    if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timeout, check the connection or available resources"
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "SMTP login failed, check the sender and app password"
+    if isinstance(exc, GoogleAuthError):
+        return "Drive authentication failed, check credentials or sign in again"
+    if isinstance(exc, HttpError):
+        return f"Drive HTTP {exc.resp.status}, check access and connection"
+    if isinstance(exc, sources.OutputConflict):
+        return "output overlaps a read-only source, choose separate output folders"
+    if isinstance(exc, ValueError):
+        return "invalid configuration or saved data, check the local JSON files"
+    if isinstance(exc, FileNotFoundError):
+        return "file or program missing, check configured paths"
+    if isinstance(exc, PermissionError):
+        return "access denied, check folder permissions"
+    if isinstance(exc, OSError) and exc.strerror:
+        return exc.strerror.splitlines()[0]
+    return type(exc).__name__
+
+
+class RunTimes:
+    def __init__(self):
+        self.seconds = dict.fromkeys(("Scan", "Transcription/analysis", "QA", "Export/mail"), 0.0)
+        self.phase = "Scan"
+        self.start = perf_counter()
+
+    def switch(self, phase):
+        now = perf_counter()
+        self.seconds[self.phase] += now - self.start
+        self.phase, self.start = phase, now
+
+    def summary(self):
+        self.switch(self.phase)
+        return "Timing | " + " | ".join(f"{key} {value:.3f}s" for key, value in self.seconds.items())
+
+
 def main() -> None:
+    times = RunTimes()
+    try:
+        run(times)
+    except (GoogleAuthError, HttpError, HttpLib2Error, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"{times.phase} failed: {error_hint(exc)}.", file=sys.stderr)
+        raise
+    finally:
+        print(times.summary())
+
+
+def run(times: RunTimes) -> None:
     check_outputs(*(Path(os.environ[key]) for key in ("TMPDIR", "TMP", "TEMP") if os.environ.get(key)))
     check_outputs(CACHE_DIR, CACHE_DIR / "transcripts/by-id", CACHE_DIR / "pending_edits",
                   ARCHIVE_INDEX, TIMELINE, DRIVES_FILE, STATE_FILE, FEEDBACK_STATE_FILE,
@@ -1459,21 +1514,27 @@ def main() -> None:
         state["seen_ids"] = sorted(seen_ids)
         save_seen_state(state)
         print(f"Recovered {len(recovered)} already indexed recording(s).")
-    updates = refresh_versions(service, audio_items, scripts, archive, indexed, planned)
     is_initial_run = not seen_ids
+    times.switch("Export/mail")
     missed = send_heads_ups(state, plan, archive, audio_items, mounted)
 
+    times.switch("Transcription/analysis")
+    updates = refresh_versions(service, audio_items, scripts, archive, indexed)
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     processed = process_new(service, new_items, scripts, seen_ids) if new_items else []
+    times.switch("QA")
     if not processed:
         review_scripts(script_texts, archive, updates)
         if updates:
+            times.switch("Export/mail")
+            rendering.page(TIMELINE, lambda: timeline.html(archive, planned))
             rendering.page(CACHE_DIR / "map.html", lambda: projectmap.html(archive, project))
         print("No new audio recordings found.")
         return
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
     review_scripts(script_texts, archive, updates + processed)
+    times.switch("Export/mail")
     timeline_ready = write_index(processed, sessions, archive, planned, daw_name)
     if library:
         atomic_text(CACHE_DIR / "voices.json", json.dumps(library))
@@ -1481,8 +1542,12 @@ def main() -> None:
     save_seen_state(state)
     report(state, processed, project, library, archive, missed, timeline_ready=timeline_ready)
 
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (GoogleAuthError, HttpError, HttpLib2Error, OSError, subprocess.SubprocessError, ValueError):
+        sys.exit(1)  # main already reported the affected step
     import shares
-    if not (SHARED_FOLDER_ID or LOCAL_ONLY) and shares.TOKEN_FILE.exists():  # then every folder teams shared with avmapper
-        shares.main()
+    if not (SHARED_FOLDER_ID or LOCAL_ONLY) and shares.TOKEN_FILE.exists():
+        shares.cli(login_requested=False)
