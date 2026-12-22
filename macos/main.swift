@@ -28,9 +28,18 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     let prefs = UserDefaults.standard
     let projects = ProjectList()
     var locations = [String:String]()
-    var busy = false
-    var operation: Process?
-    var pending = 0
+    let snapshots=ProjectSnapshots()
+    var jobs=[[String]:Process]()
+    var foreground:[String]?
+    var runningKeys=[[String]:String]()
+    var updates=[[String]:[String:Any]]()
+    var failures=Set<[String]>()
+    func cancel(_ paths:[String]){
+        if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
+        runningKeys[paths]=nil
+        updates[paths]=nil
+        if foreground==paths {foreground=nil}
+    }
     var base: URL { Bundle.main.resourceURL! }
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -76,7 +85,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         view.loadFileURL(web.appendingPathComponent("index.html"),allowingReadAccessTo:web)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ note:Notification) { if let p=operation,p.isRunning { p.terminate() } }
+    func applicationWillTerminate(_ note:Notification) { for p in jobs.values where p.isRunning {p.terminate()} }
     func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
         decisionHandler(action.request.url?.standardizedFileURL == base.appendingPathComponent("web/index.html").standardizedFileURL ? .allow : .cancel)
     }
@@ -97,13 +106,29 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         let info:[String:Any]=["key":previous?["key"] as? String ?? UUID().uuidString,"paths":paths,
                               "title":snapshot["title"] as? String ?? "Project","stamp":snapshot["stamp"] as? String ?? "",
                               "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1]
+        if let key=info["key"] as? String {
+            do {try snapshots.save(snapshot,key:key)}
+            catch {snapshots.discard(key)}
+        }
         let kept=recent.filter{ ($0["paths"] as? [String]) != paths }
         let all=[info]+kept
         prefs.set(all,forKey:"recent")
         showProjects()
     }
     func showProjects(){
-        emit("projects",recent.map { $0.filter { $0.key != "paths" } })
+        var entries=recent
+        for (paths,key) in runningKeys where !entries.contains(where:{ ($0["paths"] as? [String])==paths }) {
+            let name=paths.first?.hasPrefix("drive:")==true ? "Drive project" : URL(fileURLWithPath:paths.last!).lastPathComponent
+            entries.insert(["key":key,"paths":paths,"title":name,"temporary":true],at:0)
+        }
+        emit("projects",entries.map { item -> [String:Any] in
+            var publicItem=item.filter { $0.key != "paths" }
+            if let paths=item["paths"] as? [String] {
+                publicItem["scanning"]=runningKeys[paths] != nil
+                publicItem["failed"]=failures.contains(paths)
+            }
+            return publicItem
+        })
     }
     func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, let action=message.body as? String else{return}
@@ -118,7 +143,11 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 run([archive],catalogOnly:true)
             }
         case let choice where choice.hasPrefix("remove:"):
-            if projects.remove(String(choice.dropFirst(7))) {
+            let key=String(choice.dropFirst(7))
+            let paths=recent.first(where:{$0["key"] as? String==key})?["paths"] as? [String]
+            if projects.remove(key) {
+                if let paths=paths {cancel(paths); failures.remove(paths)}
+                snapshots.discard(key)
                 showProjects()
                 emit("removed",true)
             }
@@ -144,8 +173,15 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             }
         case let choice where choice.hasPrefix("project:"):
             let key=String(choice.dropFirst(8))
-            if let paths=recent.first(where:{ ($0["key"] as? String)==key })?["paths"] as? [String] {
+            if let paths=runningKeys.first(where:{$0.value==key})?.key {
                 run(paths)
+            } else if let paths=recent.first(where:{ ($0["key"] as? String)==key })?["paths"] as? [String] {
+                if var saved=snapshots.load(key) {
+                    saved["cached"]=true
+                    prefs.set(paths,forKey:"last")
+                    backdrop(true)
+                    emit("data",saved)
+                } else {run(paths)}
             }
         case "scan":
             if let first=locations["docs"] ?? locations["audio"] { run([locations["docs"] ?? first,locations["audio"] ?? first]) }
@@ -156,23 +192,30 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             backdrop(true)
         case "refresh":
             if let last=prefs.stringArray(forKey:"last"){ run(last) }
-        case "cancel","reset":
-            pending += 1
-            if let p=operation,p.isRunning { p.terminate() }
-            operation=nil; busy=false
+        case "cancel","reset","background":
+            if action=="cancel",let paths=foreground {cancel(paths)}
+            foreground=nil
             if action=="reset" { locations.removeAll(); backdrop(false) }
             else { emit("cancelled",true) }
+            showProjects()
+            if action=="background" {emit("openProjects",true)}
         default: break
         }
     }
     func run(_ paths:[String], catalogOnly:Bool=false){
-        guard (!busy || !catalogOnly), paths.count==1 || paths.count==2 else{return}
-        if busy,let old=operation,old.isRunning { old.terminate() }
-        pending += 1
-        let ticket=pending
-        busy=true; if !catalogOnly {emit("busy",true)}
+        guard paths.count==1 || paths.count==2 else{return}
+        if !catalogOnly {
+            foreground=paths
+            emit("busy",true)
+            if let update=updates[paths] { emit("progress",update) }
+        }
+        if jobs[paths] != nil {return}
+        failures.remove(paths)
         let p=Process(), out=Pipe()
-        operation=p
+        jobs[paths]=p
+        if !catalogOnly {
+            runningKeys[paths]=recent.first(where:{($0["paths"] as? [String])==paths})?["key"] as? String ?? UUID().uuidString
+        }
         let drive = paths.first?.hasPrefix("drive:") == true
         let python = drive ? "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3" : "/usr/bin/python3"
         if drive, let archive = prefs.string(forKey:"archive") {
@@ -188,20 +231,25 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             do {
                 try p.run()
                 DispatchQueue.main.async {
-                    if self.pending != ticket && p.isRunning { p.terminate() }
+                    if self.jobs[paths] !== p && p.isRunning { p.terminate() }
                 }
                 result=readSnapshot(out.fileHandleForReading) { update in
                     DispatchQueue.main.async {
-                        guard self.pending==ticket else{return}
-                        self.emit("progress",update)
+                        guard self.jobs[paths] === p else{return}
+                        self.updates[paths]=update
+                        if self.foreground==paths {self.emit("progress",update)}
                     }
                 }
                 p.waitUntilExit()
             } catch { result=nil }
             DispatchQueue.main.async {
-                guard self.pending==ticket else{return}
-                self.busy=false;self.operation=nil
+                guard self.jobs[paths] === p else{return}
+                let active=self.foreground==paths
+                self.cancel(paths)
                 guard var snapshot=result,snapshot["rows"] != nil else{
+                    self.failures.insert(paths)
+                    self.showProjects()
+                    guard active else{return}
                     self.emit(drive ? "driveError" : "error",result?["error"] as? String ?? "Project unavailable. Check your folders.")
                     return
                 }
@@ -209,7 +257,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 // A background catalog refresh can finish after the entry was removed.
                 if catalogOnly && self.projects.catalogArchive != paths.first { return }
                 self.remember(paths,snapshot)
-                if catalogOnly { return }
+                guard active else{return}
                 self.prefs.set(paths,forKey:"last")
                 self.backdrop(true)
                 self.emit("data",snapshot)

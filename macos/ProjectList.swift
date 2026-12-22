@@ -46,3 +46,31 @@ final class ProjectList {
         }
     }
 }
+
+/// Private local summaries only. No raw audio, source paths or transcripts.
+struct ProjectSnapshots {
+    let directory: URL
+    init(directory: URL = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+        .appendingPathComponent("local.avmapper.projectview/summaries-v1",isDirectory:true)) {
+        self.directory=directory
+    }
+    private func url(_ key:String) -> URL? {
+        guard let id=UUID(uuidString:key) else {return nil}
+        return directory.appendingPathComponent(id.uuidString+".json")
+    }
+    func save(_ snapshot:[String:Any], key:String) throws {
+        guard let file=url(key) else {return}
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        try JSONSerialization.data(withJSONObject:snapshot).write(to:file,options:.atomic)
+    }
+    func load(_ key:String) -> [String:Any]? {
+        guard let file=url(key),let data=try? Data(contentsOf:file),
+              let value=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              value["rows"] is [[String:Any]],value["timeline"] is [[String:Any]],
+              value["types"] is [[String:Any]] else{return nil}
+        return value
+    }
+    func discard(_ key:String){
+        if let file=url(key){try? FileManager.default.removeItem(at:file)}
+    }
+}

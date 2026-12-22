@@ -520,7 +520,7 @@ function render(data){
   for(const [i,row] of data.rows.entries()){
     row.marker=unit==='group'?(row.kind||'group'):String(row.number||i+1).padStart(2,'0');
   }
-  byId('mode').textContent=data.indexed?'Project overview':'Folder preview';
+  byId('mode').textContent=data.cached?'Saved view':data.indexed?'Project overview':'Folder preview';
   byId('title').textContent=data.title;
   byId('total').textContent=count+' '+plural+'.';
   byId('stamp').textContent='Updated   '+data.stamp;
@@ -591,8 +591,10 @@ function listProjects(projects){
     const info=element('span',undefined,'facts');
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
-    info.append(element('span',p.episodes?count:p.tracks+' recordings'));
-    if(p.checks)info.append(element('span',checks,'coral'));
+    if(!p.temporary)info.append(element('span',p.episodes?count:p.tracks+' recordings'));
+    if(p.scanning)info.append(element('span','Scanning…','coral'));
+    else if(p.failed)info.append(element('span','Check folders','coral'));
+    else if(p.checks)info.append(element('span',checks,'coral'));
     else info.append(element('span',p.indexed?'Indexed':'Folder preview'));
     const entry=element('div',undefined,'project-entry');
     const remove=element('button','×','remove-project');
@@ -602,7 +604,8 @@ function listProjects(projects){
     row.append(heading,info);
     row.onclick=()=>send('project:'+p.key);
     const meta=element('div',undefined,'project-meta');
-    meta.append(element('small','Updated  '+p.stamp),remove);
+    if(p.temporary)meta.append(element('small','View progress'));
+    else meta.append(element('small','Updated  '+p.stamp),remove);
     entry.append(row,meta);
     area.append(entry);
   }
@@ -662,6 +665,10 @@ function showFolderHint(){
   messageTimer=setTimeout(()=>hint.replaceChildren(),2600);
 }
 byId('cancelScan').onclick=()=>send('cancel');
+byId('backgroundScan').onclick=()=>{
+  if(document.body.classList.contains('red'))goHome(true);
+  else send('background');
+};
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!checking.hidden){send('cancel');return}
   if(!episode.hidden&&['ArrowLeft','ArrowRight'].includes(e.key)){

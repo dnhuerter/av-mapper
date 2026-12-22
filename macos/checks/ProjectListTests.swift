@@ -27,6 +27,15 @@ struct ProjectListTests {
         precondition(projects.remove("a") && projects.entries.isEmpty)
         projects.connect(archive)
         precondition(projects.catalogArchive == archive)
-        print("Isolated project preferences passed")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let cache=ProjectSnapshots(directory:dir)
+        let key=UUID().uuidString
+        try! cache.save(["rows":[],"timeline":[],"types":[],"title":"Preview"],key:key)
+        precondition(cache.load(key)?["title"] as? String=="Preview")
+        precondition(cache.load(UUID().uuidString)==nil)
+        cache.discard(key)
+        precondition(cache.load(key)==nil)
+        print("Isolated preferences and snapshot checks passed")
     }
 }

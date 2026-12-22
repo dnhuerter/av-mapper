@@ -28,4 +28,8 @@ The app starts with recent projects when available. Starting the app does not re
 
 Project groups recordings by episode code first. Explicit chapter, topic and interview labels, dated locations and indexed session IDs are additional signals. Timed takes from a common folder and device are split after a gap of more than 45 minutes or a change of day. A date alone creates a day group. Without a usable date or label, recordings stay in their source folder or appear as unsorted. This is a read-only heuristic. No model is trained on project data. Material shows recording types.
 
-Next milestone: reopen a saved project immediately from a local snapshot and allow independent background scans. Keep results and cancellation scoped to one project. An older scan must never replace a different open project. Test switching during a long scan, reopening offline, cancellation and removal. The present preview still reads files when a recent project is selected.
+Run in background returns to the project chooser while the scan continues. Select a scanning project to see its progress or cancel it. Other projects remain available. Quitting the app stops pending processes.
+
+After a successful scan the app stores a local summary, including file names, dates, status and durations, under the user cache directory. Saved view reopens that snapshot. Refresh explicitly requests a new scan. Removing the project discards its snapshot. Undo restores the project entry, so the next open can require a scan.
+
+Next field test: compare the suggested groups with the editor's expectations across varied projects. Check long recording days, unnamed folders, repeated interview names and mixed episode codes. The Material view still needs its detailed file inspection workflow.

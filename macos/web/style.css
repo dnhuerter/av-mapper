@@ -78,7 +78,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #photo #checkStep{min-height:2.56em}
 .check-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 #checkCount{line-height:1.45}
-#cancelScan{pointer-events:auto;font:15px Sans;text-decoration:underline;text-underline-offset:4px;padding:7px 0}
+.check-actions button{pointer-events:auto;font:15px Sans;text-decoration:underline;text-underline-offset:4px;padding:7px 0}
 #board:has(#checking:not([hidden])) #mode{display:none}
 #board #checking{flex:1}
 #board .check-copy{width:100%;max-width:440px;margin:auto}
@@ -88,7 +88,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 @media(max-width:670px){
   #photo #archive{background:#16161455}
   .card-label{width:62vw;font-size:min(8vw,6vh)}
-  #photo:has(#checking:not([hidden])){min-height:175px}
+  #photo:has(#checking:not([hidden])){min-height:212px}
   .check-copy{width:80vw}
   #board:has(#checking:not([hidden])) header{flex-wrap:wrap}
   #board #checking{order:5;flex-basis:100%}
@@ -102,12 +102,12 @@ body.red{background:var(--red);color:var(--paper)}
 #reset span{padding-left:6px}
 #refresh{font-size:24px;line-height:1}
 #board header button:hover{opacity:.7}
-.headline{display:flex;gap:20px;align-items:flex-end;justify-content:space-between;padding:clamp(24px,4vh,68px) 0}
-.headline h1{font-size:clamp(44px,6.1vw,100px);min-width:0}
+.headline{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:20px 0}
+.headline h1{font-size:clamp(28px,3vw,48px);min-width:0;letter-spacing:-.045em}
 #title{overflow-wrap:anywhere;line-height:1.04}
-#total{color:inherit;font-size:1.14em;line-height:1}
-#meta{text-align:right;margin-bottom:1.2vw;flex-shrink:0}
-#tracks{font-size:clamp(17px,2vw,32px);letter-spacing:-.045em;margin-bottom:7px}
+#total{color:inherit;font:clamp(16px,1.42vw,22px)/1.3 Sans;letter-spacing:-.02em;padding:0;margin-top:8px}
+#meta{text-align:right;flex-shrink:0}
+#tracks{font-size:clamp(16px,1.42vw,22px);letter-spacing:-.025em;margin-bottom:7px}
 #stamp,footer{opacity:.83}
 nav{display:flex;gap:26px;align-items:center;border-bottom:1px solid var(--thin)}
 nav button{font-size:clamp(16px,1.55vw,24px);padding:8px 0 11px;opacity:.72;border-bottom:2px solid transparent;margin-bottom:-1px}
@@ -120,7 +120,7 @@ nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentCol
 #plot .axis{stroke:currentColor;opacity:.42}
 #plot>*{animation:appear 180ms var(--snap)}
 .rings{display:flex;align-items:center;gap:7vw;padding:12px 0;width:78%}
-#plot .wheel{width:min(28vw,305px);flex-shrink:0}
+#plot .wheel{width:min(22vw,215px);flex-shrink:0}
 .rings .list{flex:1}
 .key{display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:clamp(16px,1.65vw,26px);padding:9px 0;border-bottom:1px solid var(--thin)}
 .key span:first-child{width:14px;height:14px}.key span:nth-child(2){margin-right:auto}
