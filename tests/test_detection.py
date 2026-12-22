@@ -218,14 +218,14 @@ class MailTest(unittest.TestCase):
 
     def test_reads_as_text(self):
         text = mail_text(self.REP, {"episode_dir": "Edit/Episode 12"}, "https://example.org/x", lang="en")
-        self.assertIn("Probably a studio recording from 2026-11-03.\nQuality 🟢 good.\nNo abrupt cutoff detected.\n"
+        self.assertIn("Probably a studio recording from 2026-11-03.\nQuality 🟢 good.\nThe last sentence sounds complete.\n"
                       "Matches the script “Episode 12.gdoc” and follows it almost word for word.", text)
         self.assertIn("I created the folder for you: Edit/Episode 12", text)
 
     def test_german(self):
         rep = dict(self.REP, tips=[{"code": "reverb"}])
         text = mail_text(rep, {"episode_dir": "X"}, "", lang="de")
-        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026.\nQualität 🟢 gut.\nKein abrupter Abbruch erkannt.", text)
+        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026.\nQualität 🟢 gut.\nDer letzte Satz klingt vollständig.", text)
         self.assertIn("Heads-up:\nRaum ist deutlich hörbar", text)
 
     def test_interview_session_update(self):
@@ -240,7 +240,7 @@ class MailTest(unittest.TestCase):
         self.assertIn("Update on the recording from Saturday, 2026-11-07: new files have landed.", text)
         self.assertIn("The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), "
                       "and the ambience runs alongside and is complete (TrLR).", text)
-        self.assertIn("Sound: Tr1 🟢, Tr2 🟢.\nNo abrupt cutoff detected.", text)
+        self.assertIn("Sound: Tr1 🟢, Tr2 🟢.\nThe last sentence sounds complete.", text)
         self.assertIn("Heads-up:\nTr2: voice level varies a lot", text)
         self.assertNotIn("script", text.lower())  # interviews need no script check
         de = session_text([dict(reps[0], duration_s=600.0), reps[1], dict(reps[2], duration_s=300.0)], {}, [], lang="de")
@@ -306,7 +306,10 @@ class QualityTest(unittest.TestCase):
     def test_cut_off(self):
         self.assertTrue(looks_cut_off([{"start": 50, "end": 59.5, "text": "und dann sind wir"}], 60.0))
         self.assertFalse(looks_cut_off([{"start": 50, "end": 59.5, "text": "Das war es."}], 60.0))
-        self.assertFalse(looks_cut_off([{"start": 40, "end": 45, "text": "und dann sind wir"}], 60.0))
+        self.assertIsNone(looks_cut_off([{"start": 40, "end": 45, "text": "und dann sind wir"}], 60.0))
+        self.assertIsNone(looks_cut_off([{"end": 60, "text": "Und dann …"}], 60.0))
+        self.assertIsNone(looks_cut_off([], 60.0))
+        self.assertIs(looks_cut_off([{"end": 60, "text": "Das war es."}], 60.0), False)
 
 
 if __name__ == "__main__":
