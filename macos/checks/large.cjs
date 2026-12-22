@@ -1,0 +1,55 @@
+const {chromium}=require('playwright'),path=require('path'), {pathToFileURL}=require('url'),assert=require('assert');
+(async()=>{
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
+try {
+const page=await browser.newPage({viewport:{width:1200,height:780},offline:true});
+const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log(e.stack)});
+page.setDefaultTimeout(2500);await page.goto(pathToFileURL(path.resolve('web/index.html')).href);
+await page.evaluate(()=>document.fonts.ready);
+const measure=async(mode='dated')=>page.evaluate(mode=>{
+ const timeline=Array.from({length:1000},(_,i)=>({name:'Take '+(i+1)+'.wav',date:mode==='dated'?new Date(Date.UTC(2026,0,1+Math.floor(i/3))).toISOString().slice(0,10):mode==='day'?'2026-03-01':'',kind:'Studio',row:i,seconds:60+i%500}));
+ const rows=timeline.map((t,i)=>({...t,name:'Recording '+(i+1),code:'',status:'Audio only',files:[t.name],count:1}));
+ const t=performance.now();
+ window.accept('data',{title:'Field notes',tracks:1000,docs:7,stamp:'01 Dec 2026',indexed:false,unknown:0,types:[],rows,timeline});
+ const rail=document.querySelector('.rail');
+ return {width:rail.scrollWidth,nodes:rail.querySelectorAll('*').length,items:rail.querySelectorAll('.moment').length,layout:Math.round(performance.now()-t)};
+},mode);
+const stats=await measure();
+console.log(stats);
+await page.waitForTimeout(330);
+await page.screenshot({path:'checks/large.png'});
+assert(stats.width<=1201&&stats.items<=5);
+const moments=page.locator('.moment');
+const latest=page.locator('.latest');
+await latest.hover();
+assert.equal(await page.locator('#legend').textContent(),'Take 1000.wav');
+await latest.click();
+assert.equal(await page.locator('#episodeTitle').textContent(),'Recording 1000');
+for(let i=0;i<15;i++)await page.keyboard.press('ArrowLeft');
+assert.equal(await page.locator('#episodeTitle').textContent(),'Recording 985');
+await page.keyboard.press('Escape');
+assert.equal(await moments.count(),stats.items);
+await page.locator('.episode-row').nth(335).click();
+assert.equal(await page.locator('#episode [aria-current] td').first().textContent(),'Take 336.wav');
+await page.keyboard.press('Escape');
+for(const mode of ['dated','day','undated']){
+ await measure(mode);
+ let depth=0;
+ while(await page.locator('.period').count()){
+   assert(await moments.count()<=5);
+   await page.locator('.period').first().click();
+   assert(await page.locator('.episode-row:visible').count()<1000);
+   assert(++depth<8);
+ }
+ assert(await moments.count()<=12);
+ await moments.first().click();
+ assert.equal(await page.locator('#episodeTitle').textContent(),'Recording 1');
+ await page.keyboard.press('Escape');
+ for(let i=0;i<depth;i++)await page.locator('.range-nav button').click();
+ assert.equal(await page.locator('.range-nav').count(),0);
+ assert.equal(await page.locator('.episode-row:visible').count(),1000);
+ console.log(mode,depth,'levels OK');
+}
+assert.deepEqual(errors,[]);
+}finally{await browser.close()}
+})().catch(err=>{console.error(err.stack);process.exit(1)});

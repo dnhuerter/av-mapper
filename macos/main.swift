@@ -1,0 +1,224 @@
+import AppKit
+import WebKit
+
+// Progress and the final snapshot are separate JSON lines, independent of pipe boundaries.
+func readSnapshot(_ output:FileHandle, progress:([String:Any])->Void) -> [String:Any]? {
+    var pendingLine = Data()
+    var result: [String:Any]?
+    while true {
+        let chunk = output.availableData
+        if chunk.isEmpty { return result }
+        var start = chunk.startIndex
+        while let end = chunk[start...].firstIndex(of:10) {
+            pendingLine.append(chunk[start..<end])
+            if let value = try? JSONSerialization.jsonObject(with:pendingLine) as? [String:Any] {
+                if value["phase"] != nil { progress(value) }
+                else { result = value }
+            }
+            pendingLine.removeAll(keepingCapacity:true)
+            start = end+1
+        }
+        pendingLine.append(chunk[start...])
+    }
+}
+
+final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+    var window: NSWindow!
+    var view: WKWebView!
+    let prefs = UserDefaults.standard
+    let projects = ProjectList()
+    var locations = [String:String]()
+    var busy = false
+    var operation: Process?
+    var pending = 0
+    var base: URL { Bundle.main.resourceURL! }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = CommandLine.arguments
+        if let n = args.firstIndex(of:"--connect"), n+1 < args.count {
+            let path = URL(fileURLWithPath:args[n+1],isDirectory:true)
+            if FileManager.default.fileExists(atPath:path.appendingPathComponent("archive_index.json").path) {
+                projects.connect(path.path)
+                if let data = try? Data(contentsOf: path.deletingLastPathComponent().appendingPathComponent("avmapper.local.json")),
+                    let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                    let name = json["AVMAPPER_PROJECT_TITLE"] as? String {
+                    prefs.set(name,forKey:"title")
+                }
+            }
+        }
+        let menu = NSMenu(), appItem = NSMenuItem(), main = NSMenu()
+        menu.addItem(appItem); menu.setSubmenu(main,for:appItem)
+        main.addItem(withTitle:"Hide avmapper", action:#selector(NSApplication.hide(_:)), keyEquivalent:"h")
+        main.addItem(withTitle:"Quit avmapper", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+        let editItem = NSMenuItem(), edit = NSMenu(title:"Edit")
+        menu.addItem(editItem)
+        menu.setSubmenu(edit,for:editItem)
+        edit.addItem(withTitle:"Cut",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"Paste",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"Select All",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        NSApp.mainMenu = menu
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self, name:"av")
+        view = WKWebView(frame:.zero,configuration:config)
+        view.navigationDelegate = self
+        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width:1360,height:840)
+        let size = NSSize(width:min(1230, screen.width-60),height:min(790,screen.height-62))
+        window = NSWindow(contentRect:NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        window.title="avmapper"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(red:0.956,green:0.944,blue:0.91,alpha:1)
+        window.minSize=NSSize(width:710,height:590)
+        window.contentView=view
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps:true)
+        let web=base.appendingPathComponent("web")
+        view.loadFileURL(web.appendingPathComponent("index.html"),allowingReadAccessTo:web)
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ note:Notification) { if let p=operation,p.isRunning { p.terminate() } }
+    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
+        decisionHandler(action.request.url?.standardizedFileURL == base.appendingPathComponent("web/index.html").standardizedFileURL ? .allow : .cancel)
+    }
+    func emit(_ event:String,_ value:Any) {
+        view.callAsyncJavaScript("window.accept(eventName, payload)", arguments:["eventName":event,"payload":value],
+                                 in:nil, in:.page, completionHandler:nil)
+    }
+    func backdrop(_ red:Bool){
+        window.backgroundColor = red ? NSColor(srgbRed:190/255,green:38/255,blue:22/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
+        window.appearance=NSAppearance(named:red ? .darkAqua : .aqua)
+    }
+    var recent: [[String:Any]] { projects.entries }
+    func remember(_ paths:[String], _ snapshot:[String:Any]){
+        let rows=snapshot["rows"] as? [[String:Any]] ?? []
+        let episodes=rows.filter{ !($0["code"] as? String ?? "").isEmpty }.count
+        let checks=rows.filter{ ($0["status"] as? String ?? "").hasPrefix("Check ") }.count
+        let previous=recent.first{ ($0["paths"] as? [String])==paths }
+        let info:[String:Any]=["key":previous?["key"] as? String ?? UUID().uuidString,"paths":paths,
+                              "title":snapshot["title"] as? String ?? "Project","stamp":snapshot["stamp"] as? String ?? "",
+                              "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1]
+        let kept=recent.filter{ ($0["paths"] as? [String]) != paths }
+        let all=[info]+kept
+        prefs.set(all,forKey:"recent")
+        showProjects()
+    }
+    func showProjects(){
+        emit("projects",recent.map { $0.filter { $0.key != "paths" } })
+    }
+    func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){
+        guard message.frameInfo.isMainFrame, let action=message.body as? String else{return}
+        switch action {
+        case "init":
+            showProjects()
+            let args = CommandLine.arguments
+            if args.contains("--projects") || (!recent.isEmpty && !args.contains("--welcome")) {
+                emit("openProjects",true)
+            }
+            if args.contains("--connect"), let archive=projects.catalogArchive {
+                run([archive],catalogOnly:true)
+            }
+        case let choice where choice.hasPrefix("remove:"):
+            if projects.remove(String(choice.dropFirst(7))) {
+                showProjects()
+                emit("removed",true)
+            }
+        case "undoRemove":
+            projects.undo()
+            showProjects()
+        case let choice where choice.hasPrefix("drive:"):
+            guard choice.range(of:"^drive:[A-Za-z0-9_-]{10,256}$",options:.regularExpression) != nil else {
+                emit("error","Use a Google Drive folder link.")
+                return
+            }
+            locations["docs"]=choice
+            emit("picked",["field":"docs","value":"Google Drive · …"+String(choice.suffix(6))])
+        case "docs","audio":
+            let panel=NSOpenPanel()
+            panel.canChooseDirectories=true; panel.canChooseFiles=false
+            panel.prompt="Choose folder"
+            panel.message=action=="docs" ? "Where are your documents?" : "Where are your audio files?"
+            panel.beginSheetModal(for:window) { res in
+                guard res == .OK, let url=panel.url else{return}
+                self.locations[action]=url.path
+                self.emit("picked",["field":action,"value":url.lastPathComponent])
+            }
+        case let choice where choice.hasPrefix("project:"):
+            let key=String(choice.dropFirst(8))
+            if let paths=recent.first(where:{ ($0["key"] as? String)==key })?["paths"] as? [String] {
+                run(paths)
+            }
+        case "scan":
+            if let first=locations["docs"] ?? locations["audio"] { run([locations["docs"] ?? first,locations["audio"] ?? first]) }
+            else { emit("folderNeeded",true) }
+        case "ink":
+            window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
+        case "red":
+            backdrop(true)
+        case "refresh":
+            if let last=prefs.stringArray(forKey:"last"){ run(last) }
+        case "cancel","reset":
+            pending += 1
+            if let p=operation,p.isRunning { p.terminate() }
+            operation=nil; busy=false
+            if action=="reset" { locations.removeAll(); backdrop(false) }
+            else { emit("cancelled",true) }
+        default: break
+        }
+    }
+    func run(_ paths:[String], catalogOnly:Bool=false){
+        guard (!busy || !catalogOnly), paths.count==1 || paths.count==2 else{return}
+        if busy,let old=operation,old.isRunning { old.terminate() }
+        pending += 1
+        let ticket=pending
+        busy=true; if !catalogOnly {emit("busy",true)}
+        let p=Process(), out=Pipe()
+        operation=p
+        let drive = paths.first?.hasPrefix("drive:") == true
+        let python = drive ? "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3" : "/usr/bin/python3"
+        if drive, let archive = prefs.string(forKey:"archive") {
+            var env = ProcessInfo.processInfo.environment
+            env["AVMAPPER_PREVIEW_ROOT"] = URL(fileURLWithPath:archive).deletingLastPathComponent().path
+            p.environment = env
+        }
+        p.executableURL=URL(fileURLWithPath:python)
+        p.arguments=[drive ? "-E" : "-I","-B",base.appendingPathComponent("core/snapshot.py").path]+(catalogOnly ? [] : ["--progress"])+paths
+        p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result:[String:Any]?
+            do {
+                try p.run()
+                DispatchQueue.main.async {
+                    if self.pending != ticket && p.isRunning { p.terminate() }
+                }
+                result=readSnapshot(out.fileHandleForReading) { update in
+                    DispatchQueue.main.async {
+                        guard self.pending==ticket else{return}
+                        self.emit("progress",update)
+                    }
+                }
+                p.waitUntilExit()
+            } catch { result=nil }
+            DispatchQueue.main.async {
+                guard self.pending==ticket else{return}
+                self.busy=false;self.operation=nil
+                guard var snapshot=result,snapshot["rows"] != nil else{
+                    self.emit(drive ? "driveError" : "error",result?["error"] as? String ?? "Project unavailable. Check your folders.")
+                    return
+                }
+                if paths.count==1,let title=self.prefs.string(forKey:"title"){snapshot["title"]=title}
+                // A background catalog refresh can finish after the entry was removed.
+                if catalogOnly && self.projects.catalogArchive != paths.first { return }
+                self.remember(paths,snapshot)
+                if catalogOnly { return }
+                self.prefs.set(paths,forKey:"last")
+                self.backdrop(true)
+                self.emit("data",snapshot)
+            }
+        }
+    }
+}
+let app=NSApplication.shared
+let host=Host()
+app.setActivationPolicy(.regular)
+app.delegate=host
+app.run()
