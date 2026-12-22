@@ -12,7 +12,7 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 from detection import track_key
-from storage import atomic_text
+from storage import atomic_text, staged_path
 
 PROJECT_FILES = {".logicx": "logic", ".rpp": "reaper", ".ptx": "protools", ".als": "ableton",
                  ".aup3": "audacity", ".cpr": "cubase", ".song": "studioone", ".bwproject": "bitwig"}
@@ -161,8 +161,7 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
         import aaf2
     except ImportError:  # pip install pyaaf2
         return False
-    tmp = Path(path).with_suffix(".aaf.part")
-    with tempfile.TemporaryDirectory() as d, aaf2.open(str(tmp), "w") as f:
+    with staged_path(path) as tmp, tempfile.TemporaryDirectory() as d, aaf2.open(str(tmp), "w") as f:
         comp = f.create.CompositionMob(title)
         f.content.mobs.append(comp)
         for name, items in _lanes(tracks).items():
@@ -184,7 +183,6 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
                     at = max(at, start) + clip.length
                     wav.unlink()
                 comp.create_sound_slot(edit_rate=rate).segment = seq
-    tmp.replace(path)
     return True
 
 
@@ -218,11 +216,9 @@ def dawproject(path: Path, title: str, tracks: list[dict], rate: int = 48000) ->
         f'    <Track contentType="audio" loaded="true" id="{nid()}" name="Master"><Channel audioChannels="2" role="master" id="{master}"/></Track>',
         "  </Structure>", f'  <Arrangement id="{nid()}">', f'    <Lanes timeUnit="seconds" id="{nid()}">', *lanes,
         "    </Lanes>", *_dp_markers(tracks, nid), "  </Arrangement>", "</Project>", ""])
-    tmp = path.with_suffix(".dawproject.part")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+    with staged_path(path) as tmp, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("project.xml", xml)
         z.writestr("metadata.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<MetaData><Title>{_esc(title)}</Title></MetaData>\n')
-    tmp.replace(path)
 
 
 def _dp_markers(tracks: list[dict], nid) -> list[str]:

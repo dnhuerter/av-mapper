@@ -22,6 +22,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import config
+from storage import atomic_text
 
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
 STEPS = ("script", "recording", "cut")  # the script comes before its recording
@@ -107,7 +108,7 @@ def plan(cache: Path, today: date | None = None, fetch: bool = True) -> dict | N
         with urllib.request.urlopen(feed_url(url), timeout=20) as r:
             xml = r.read().decode("utf-8", "replace")
         cache.mkdir(parents=True, exist_ok=True)
-        saved.write_text(xml, encoding="utf-8")
+        atomic_text(saved, xml)
     except Exception as e:  # noqa: BLE001 - no network must not stop the nightly run
         if fetch:
             print(f"Note: feed not reachable ({e!r}), using the last saved one.")

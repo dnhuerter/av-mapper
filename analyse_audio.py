@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 import urllib.request
 from pathlib import Path
 
@@ -190,12 +191,16 @@ def pitch(audio, sr: int, spans: list, max_s: float = 30) -> float | None:
 VOICE_SPLIT = 0.7  # cosine distance between 1.5 s windows; measured: same voice ~0.4, different ~1.0
 
 
-def _wav(source: str, ffmpeg: str) -> str:
+@contextmanager
+def _wav(source: str, ffmpeg: str):
     # uniform 16 kHz mono WAV, so all models can read M4A, Opus and the like
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     tmp.close()
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", source, "-ac", "1", "-ar", "16000", tmp.name], check=True)
-    return tmp.name
+    try:
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", source, "-ac", "1", "-ar", "16000", tmp.name], check=True)
+        yield tmp.name
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def envelope(audio_path: str):
@@ -242,11 +247,8 @@ def align(remote: str, local: str, chunk_s: float = 300) -> dict:
 
 
 def main(source: str, ffmpeg: str = "ffmpeg") -> dict:
-    wav = _wav(source, ffmpeg)
-    try:
+    with _wav(source, ffmpeg) as wav:
         return _analyse(wav, {"errors": {}})
-    finally:
-        Path(wav).unlink(missing_ok=True)
 
 
 def _analyse(audio_path: str, result: dict) -> dict:
@@ -271,11 +273,7 @@ def _analyse(audio_path: str, result: dict) -> dict:
 if __name__ == "__main__":
     if sys.argv[1] == "--align":
         ff = sys.argv[4] if len(sys.argv) > 4 else "ffmpeg"
-        a, b = _wav(sys.argv[2], ff), _wav(sys.argv[3], ff)
-        try:
+        with _wav(sys.argv[2], ff) as a, _wav(sys.argv[3], ff) as b:
             print(json.dumps(align(a, b)))
-        finally:
-            Path(a).unlink(missing_ok=True)
-            Path(b).unlink(missing_ok=True)
     else:
         print(json.dumps(main(*sys.argv[1:3])))

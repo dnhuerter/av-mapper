@@ -87,13 +87,14 @@ class ScriptTest(unittest.TestCase):
 class IntegrationTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.multiple(scan, CACHE_DIR=self.root/"cache", PROJECT_DIR=str(self.root),
+        self.enterContext(mock.patch.multiple(scan, CACHE_DIR=self.root/"cache", PROJECT_DIR=str(self.root/"source"),
                                               PROJECT_FOLDER_ID="", LANG="en", SHARED_FOLDER_ID=""))
+        Path(scan.PROJECT_DIR).mkdir()
         self.enterContext(mock.patch.object(scan, "walk", return_value=[]))
         self.sent = self.enterContext(mock.patch.object(scan, "send_email"))
 
     def test_quiet_rescan_after_script_change(self):
-        path = self.root/"S1E9 script.txt"
+        path = Path(scan.PROJECT_DIR)/"S1E9 script.txt"
         archive = {"S1E9.wav": {"transcript": START}}
         for text, gap in ((BODY, False), (BODY+"\n"+END, True)):
             path.write_text(text)
@@ -107,7 +108,7 @@ class IntegrationTest(unittest.TestCase):
         self.sent.assert_not_called()
 
     def test_main_with_no_new_audio(self):
-        (self.root/"S1E9 script.txt").write_text(START+"\n"+END)
+        (Path(scan.PROJECT_DIR)/"S1E9 script.txt").write_text(START+"\n"+END)
         archive = self.root/"archive.json"
         archive.write_text(json.dumps({"S1E9.wav": {"transcript": START}}))
         with mock.patch.multiple(scan, LOCAL_ONLY=True, WORKSPACE_DIR="", ARCHIVE_INDEX=archive,

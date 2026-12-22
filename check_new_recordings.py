@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import html
-import io
 import json
 import os
 import re
@@ -42,7 +41,7 @@ from project_docs import (build_index, match_by_name, match_plan, missed_recordi
 from report_mail import (LANG, TEXT, display_name, drives_text, feedback_digest, feedback_mail, headline,
                          mail_html, marks, missed_text, plain_html, session_text, status_text, story, subject,
                          update_summary)
-from storage import atomic_text
+from storage import atomic_text, staged_path
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -62,7 +61,7 @@ RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELP
 RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
 # More sources as local folders, separated by ";": Dropbox/OneDrive sync folders, folders on external drives,
 # or /Volumes for every external drive that is plugged in
-SOURCES = [s.strip() for s in _env_first("AVMAPPER_SOURCES").split(";") if s.strip()]
+SOURCES = config.source_folders()
 CACHE_DIR = config.cache_dir()  # local only, gitignored
 DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only
@@ -204,16 +203,27 @@ def walk(service, folder_id: str) -> list[dict]:
     return files
 
 
+def check_outputs(*paths: Path) -> None:
+    sources.check_outputs([*SOURCES, PROJECT_DIR, RECORDINGS_DIR], *paths)
+
+
+def document_path(item: dict, name: str) -> Path:
+    # Drive names may contain slashes, absolute paths and duplicate file names.
+    root = DOWNLOAD_DIR / "documents" / recording_key(item["id"])
+    path = root / re.sub(r"[\\/:]+", "_", name)
+    check_outputs(path)
+    return path
+
+
 def download_file(service, file_id: str, dest_path: Path) -> Path:
     dest_path = Path(dest_path)
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    check_outputs(dest_path)
     request = service.files().get_media(fileId=file_id)
-    fh = io.BytesIO()
-    downloader = MediaIoBaseDownload(fh, request)
-    done = False
-    while not done:
-        _, done = downloader.next_chunk(num_retries=RETRIES)
-    dest_path.write_bytes(fh.getvalue())
+    with staged_path(dest_path) as tmp, tmp.open("wb") as fh:
+        downloader = MediaIoBaseDownload(fh, request, chunksize=4 * 1024 * 1024)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk(num_retries=RETRIES)
     return dest_path
 
 
@@ -331,7 +341,7 @@ def _copy_script(ep_dir: Path, script_path: Path | None) -> str | None:
 
 def find_episode_dir(slug: str, code: str | None) -> Path | None:
     """Newest existing folder of the same episode: same name after the date prefix, or same episode code."""
-    dirs = [d for d in EDIT_DIR.glob("*_*") if d.is_dir()] if EDIT_DIR.exists() else []
+    dirs = [d for d in EDIT_DIR.glob("*_*") if d.is_dir() and not d.is_symlink()] if EDIT_DIR.exists() else []
     same = [d for d in dirs if d.name.split("_", 1)[1] == slug or (code and parse_name(d.name.split("_", 1)[1])["code"] == code)]
     return max(same, default=None)  # folder names start with the date
 
@@ -339,6 +349,7 @@ def find_episode_dir(slug: str, code: str | None) -> Path | None:
 def link_original(folder: Path, original: Path, name: str) -> Path | None:
     """Symlink named after the display name, pointing to the original. Never copies, never overwrites a real file."""
     target, safe = original.resolve(), re.sub(r'[/:]+', "-", name)
+    check_outputs(folder)
     folder.mkdir(parents=True, exist_ok=True)
     for link in (folder / f"{safe}{original.suffix}", folder / f"{safe} ({original.stem}){original.suffix}",
                  folder / f"{safe} ({recording_key(str(target))[:12]}){original.suffix}"):
@@ -698,7 +709,7 @@ def load_project_index(service, script_texts: list | None = None, scripts: list 
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
                 sources.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text, f))
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["folder"] / name)
+                local = download_file(service, f["id"], document_path(f, name))
                 sources.append((f["folder"] + name, read_text(local), f))
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
@@ -1099,13 +1110,13 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                 s_ext = Path(s_name).suffix.lower() or ".txt"
                 if (matched_script.get("mimeType") or "") == "application/vnd.google-apps.document":
                     safe = re.sub(r'[\\/:]+', "_", s_name)
-                    target_script = DOWNLOAD_DIR / f"{safe}.txt"
+                    target_script = document_path(matched_script, f"{safe}.txt")
                     target_script.parent.mkdir(parents=True, exist_ok=True)
                     data = service.files().export(fileId=matched_script["id"], mimeType="text/plain").execute(num_retries=RETRIES)
-                    target_script.write_bytes(data if isinstance(data, bytes) else str(data).encode("utf-8"))
+                    atomic_text(target_script, data.decode("utf-8") if isinstance(data, bytes) else str(data))
                     local_script = target_script
                 else:
-                    target_script = DOWNLOAD_DIR / (s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
+                    target_script = document_path(matched_script, s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
                     local_script = download_file(service, matched_script["id"], target_script)
             except (HttpError, HttpLib2Error, OSError) as exc:
                 print(f"Drive script download failed ({type(exc).__name__}). Retrying on the next scan.")
@@ -1376,6 +1387,10 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
 
 
 def main() -> None:
+    check_outputs(*(Path(os.environ[key]) for key in ("TMPDIR", "TMP", "TEMP") if os.environ.get(key)))
+    check_outputs(CACHE_DIR, CACHE_DIR / "transcripts/by-id", CACHE_DIR / "pending_edits",
+                  ARCHIVE_INDEX, TIMELINE, DRIVES_FILE, STATE_FILE, FEEDBACK_STATE_FILE,
+                  DOWNLOAD_DIR, EDIT_DIR, RECORDINGS_LINKS_DIR)
     service = None if LOCAL_ONLY else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     state = load_seen_state()

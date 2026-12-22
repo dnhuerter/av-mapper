@@ -22,6 +22,7 @@ from pathlib import Path
 import config
 import recall_delivery
 import rendering
+import sources
 from storage import atomic_text
 from report_mail import LANG
 
@@ -33,12 +34,14 @@ RECALL = {
            "none": "Recall: nothing in the archive matches „{q}“ yet.",
            "found": "Recall: here is what I found for „{q}“.", "close": " Nothing matches every word, these come closest.",
            "undated": "no date", "offline": "on the external drive „{drive}“, not connected right now",
+           "missing": "File missing at this location.", "unavailable": "File inaccessible.",
            "request": "That is a job I can't do by mail yet. I can find recordings and tell you where each "
                       "episode stands or when the next cut is due, e.g. „which episodes are mastered?“"},
     "de": {"footer": "Recall: Du suchst eine Aufnahme oder hast eine Frage? Antworte einfach auf diese Mail.",
            "none": "Recall: Zu „{q}“ habe ich im Archiv noch nichts gefunden.",
            "found": "Recall: Das habe ich zu „{q}“ gefunden.", "close": " Nichts passt zu allen Wörtern, das hier kommt am nächsten.",
            "undated": "ohne Datum", "offline": "auf der externen Platte „{drive}“, gerade nicht angeschlossen",
+           "missing": "Datei fehlt an diesem Ort.", "unavailable": "Datei nicht zugänglich.",
            "request": "Diesen Auftrag kann ich per Mail noch nicht erledigen. Ich kann dir Aufnahmen suchen und "
                       "sagen, wo jede Folge steht und wann der nächste Schnitt fällig ist, z. B. „Welche Folgen sind gemastert?“"},
 }
@@ -98,7 +101,7 @@ def search(archive: dict, question: str, limit: int = 10) -> list[dict]:
         found = [w for w in ws if " " + w in hay]
         if found:
             hits.append({"name": a.get("display_name") or Path(original).name, "original": original,
-                         "drive_link": a.get("drive_link"), "drive": a.get("drive"), "recorded_at": a.get("recorded_at"),
+                         "drive_link": a.get("drive_link"), "drive": a.get("drive"), "drive_id": a.get("drive_id"), "recorded_at": a.get("recorded_at"),
                          "matched": found, "all": len(found) == len(ws), "meta": sum(" " + w in meta for w in ws)})
     # most words first; then words in name and tags (person, place, source) over transcript words; then newest
     hits.sort(key=lambda h: h["recorded_at"] or "", reverse=True)
@@ -121,8 +124,10 @@ def answer_text(question: str, hits: list[dict], paths: bool = True, lang: str =
         if paths and not h["drive_link"]:  # a Drive file's local copy is only avmapper's download cache: the link counts
             lines.append(h["original"])
         lines += [f"Link: {h['drive_link']}"] if h["drive_link"] else []  # the mail shows it as the word "Link"
-        if paths and h.get("drive") and not Path(h["original"]).exists():
-            lines.append(t["offline"].format(drive=h["drive"]))
+        if paths and not h["drive_link"]:
+            state = sources.availability(Path(h["original"]), h.get("drive_id"))
+            if state != "available":
+                lines.append(t[state].format(drive=h.get("drive") or sources.mount_of(Path(h["original"]))))
         lines.append("")
     return "\n".join(lines)
 
@@ -244,6 +249,7 @@ def answer_mail(archive: dict, receivers: list[str] | None = None, project: str 
         print("Note: mail search skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return 0
     folder = cache / "recall-outbox"
+    c.check_outputs(cache, folder, folder / "lock")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / "lock").open("a") as lock:
         try:

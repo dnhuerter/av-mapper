@@ -21,6 +21,8 @@ from collections import Counter
 from pathlib import Path
 
 import config
+import sources
+from storage import atomic_text
 
 BASE = Path(__file__).resolve().parent
 CONFIG = config.file()
@@ -116,7 +118,8 @@ def find_drive(arg: str | None) -> Path | None:
         drive = vols[0] if vols else None
     if drive and drive.is_dir():
         config["AVMAPPER_TEST_DRIVE"] = str(drive)  # next time no question
-        CONFIG.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+        sources.check_outputs([drive], CONFIG, CACHE, OUT)
+        atomic_text(CONFIG, json.dumps(config, ensure_ascii=False, indent=2))
     return drive
 
 
@@ -129,6 +132,7 @@ def projects(drive: Path) -> list[Path]:
 def run(project: Path, c) -> str:
     """One fresh, isolated check_new_recordings.py run. Returns its log."""
     cache, edit = CACHE / project.name, OUT / project.name
+    sources.check_outputs([project.parent], cache, edit, destructive=True)
     shutil.rmtree(cache, ignore_errors=True)
     shutil.rmtree(edit, ignore_errors=True)
     cache.mkdir(parents=True)

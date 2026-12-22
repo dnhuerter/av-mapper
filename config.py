@@ -34,5 +34,9 @@ def get(*names: str, default: str = "") -> str:
     return next((saved[n] for n in names if saved.get(n)), default)
 
 
+def source_folders() -> list[str]:
+    return [p.strip() for p in get("AVMAPPER_SOURCES").split(";") if p.strip()]
+
+
 def cache_dir() -> Path:
     return Path(get("AVMAPPER_CACHE_DIR") or Path(__file__).resolve().parent / ".cache").expanduser()

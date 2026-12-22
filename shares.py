@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 
 import config
+import sources
+from storage import atomic_text
 
 BASE_DIR = Path(__file__).resolve().parent
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # read only: avmapper never changes a customer's folder
@@ -38,6 +40,11 @@ WELCOME = {
 }
 
 
+def check_paths(*paths: Path) -> None:
+    sources.check_outputs([*config.source_folders(), config.get("AVMAPPER_PROJECT_DIR"),
+                           config.get("AVMAPPER_RECORDINGS_DIR")], *paths)
+
+
 def credentials():
     """The avmapper account's saved sign-in, refreshed when it has expired."""
     from google.auth.transport.requests import Request
@@ -45,15 +52,16 @@ def credentials():
     creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
     if not creds.valid:
         creds.refresh(Request())
-        TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        check_paths(TOKEN_FILE)
+        atomic_text(TOKEN_FILE, creds.to_json())
     return creds
 
 
 def login() -> None:
     from google_auth_oauthlib.flow import InstalledAppFlow
     creds = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES).run_local_server(port=0)
-    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-    TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+    check_paths(TOKEN_FILE)
+    atomic_text(TOKEN_FILE, creds.to_json())
     print(f"Signed in. Token saved to {TOKEN_FILE}")
 
 
@@ -93,7 +101,7 @@ def discover(folders: list[dict], projects: dict) -> list[str]:
             known[f["id"]] = mine
             continue
         # the name goes into mail subjects: plain characters only, unique, so Recall can tell projects apart
-        base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip() or "Project"
+        base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip(" .") or "Project"
         name, i = base, 2
         while name in names:
             name, i = f"{base} {i}", i + 1
@@ -111,6 +119,10 @@ def cache_dir(folder_id: str) -> Path:
 def env_for(folder_id: str, p: dict, edit_dir: Path) -> dict:
     """Settings for one project's check_new_recordings.py run: everything it writes stays in its own folders."""
     d = cache_dir(folder_id)
+    name = p["name"]
+    if not name or Path(name).name != name or name == "..":
+        raise ValueError("Invalid shared project folder name.")
+    check_paths(d, Path(edit_dir) / name)
     return {"AVMAPPER_SHARED_FOLDER_ID": ",".join(p.get("folders") or [folder_id]), "AVMAPPER_PROJECT_NAME": p["name"],
             "AVMAPPER_EMAIL_RECEIVER": ", ".join(p["recipients"]), "AVMAPPER_CACHE_DIR": str(d),
             "AVMAPPER_STATE_FILE": str(d / "seen_recordings.json"),
@@ -123,8 +135,8 @@ def load() -> dict:
 
 
 def save(projects: dict) -> None:
-    PROJECTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PROJECTS_FILE.write_text(json.dumps(projects, ensure_ascii=False, indent=2), encoding="utf-8")
+    check_paths(PROJECTS_FILE)
+    atomic_text(PROJECTS_FILE, json.dumps(projects, ensure_ascii=False, indent=2))
 
 
 def main() -> None:

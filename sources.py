@@ -38,6 +38,29 @@ def volume_uuid(mount: Path) -> str:
         return f"name:{mount.name}"
 
 
+def check_outputs(inputs, *outputs: Path, destructive: bool = False) -> None:
+    """Reject overlaps before creating directories or staging any files."""
+    roots = [Path(p).expanduser().resolve() for p in inputs if p]
+    for output in outputs:
+        path = output.expanduser().resolve()
+        for root in roots:
+            if path.is_relative_to(root) or (destructive and root.is_relative_to(path)):
+                raise ValueError("Output overlaps a read-only source. Choose a separate cache and edit folder.")
+
+
+def availability(path: Path, drive_id: str | None = None) -> str:
+    mount = mount_of(path)
+    if mount and (not mount.is_dir() or (drive_id and volume_uuid(mount) != drive_id)):
+        return "offline"
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unavailable"
+    return "available"
+
+
 def scan(folders: list[str], extensions: set[str], now: datetime | None = None) -> tuple[list[dict], dict]:
     """Audio files in the folders as items shaped like Drive files (id, name, createdTime) plus their local path.
     A folder may be /Volumes itself: then every mounted external drive is read. Returns (items, mounted drives)."""
@@ -51,7 +74,13 @@ def scan(folders: list[str], extensions: set[str], now: datetime | None = None) 
         elif p.is_dir():
             roots.append(p)
         else:
-            print(f"Note: source folder not found (unplugged or not synced yet): {p}")
+            mount = mount_of(p)
+            if mount and not mount.is_dir():
+                print(f"Note: drive not connected: {mount.name}")
+            else:
+                if mount:
+                    drives[str(mount)] = {"id": volume_uuid(mount), "name": mount.name, "mount": str(mount)}
+                print(f"Note: source folder missing or inaccessible: {p}")
     for root in roots:
         mount = mount_of(root)
         if mount and str(mount) not in drives:
@@ -60,7 +89,11 @@ def scan(folders: list[str], extensions: set[str], now: datetime | None = None) 
         for path in root.rglob("*"):
             if path.suffix.lower() not in extensions or path.name.startswith(".") or not path.is_file():
                 continue
-            st = path.stat()
+            try:
+                st = path.stat()
+            except OSError:
+                print(f"Note: source unavailable during scan ({availability(path)}).")
+                continue
             if now - datetime.fromtimestamp(st.st_mtime, timezone.utc) < SETTLE:
                 continue
             item = {"id": f"file:{path}", "name": path.name, "path": path,
