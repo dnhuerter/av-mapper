@@ -29,6 +29,9 @@ class RecordingIdentityTest(unittest.TestCase):
         legacy.parent.mkdir(parents=True)
         legacy.write_text('[{"text":"unattributed"}]')
         paths = [self.root / item["folder"] / item["name"] for item in self.items]
+        for path in paths:
+            path.parent.mkdir()
+            path.write_bytes(b"audio")
         outputs = [Mock(stdout=json.dumps([{"text": p.parent.name}])) for p in paths]
         with patch.object(c.subprocess, "run", side_effect=outputs) as run:
             texts = [c.transcribe_with_segments(p)[0]["text"] for p in paths + paths[::-1]]
@@ -131,3 +134,27 @@ class RecordingIdentityTest(unittest.TestCase):
             entry = archive[str(item["path"])]
             self.assertEqual(entry["transcript"], item["path"].read_text())
             self.assertEqual(entry["recording_id"], c.recording_key(item["id"]))
+
+
+    def test_revision_and_model_invalidate_segments(self):
+        import os
+        path = self.root / "take.wav"
+        path.write_bytes(b"one")
+        key = c.recording_key("fixed")
+        old = c.CACHE_DIR / "transcripts/by-id" / f"{key}.segments.json"
+        old.parent.mkdir(parents=True)
+        old.write_text('[{"text":"stale"}]')
+        with patch.object(c.subprocess, "run", return_value=Mock(stdout='[{"text":"new"}]')) as run:
+            self.assertEqual(c.transcribe_with_segments(path, key)[0]["text"], "new")
+            c.transcribe_with_segments(path, key)
+            run.assert_called_once()
+            stamp = path.stat().st_mtime_ns
+            path.write_bytes(b"two")
+            os.utime(path, ns=(stamp, stamp + 1000000000))
+            c.transcribe_with_segments(path, key)
+            path.write_bytes(b"longer")
+            os.utime(path, ns=(stamp, stamp + 1000000000))
+            c.transcribe_with_segments(path, key)
+            with patch.object(c, "WHISPER_MODEL", "different"):
+                c.transcribe_with_segments(path, key)
+            self.assertEqual(run.call_count, 4)

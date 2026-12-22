@@ -46,6 +46,36 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(len(list(scan.EDIT_DIR.rglob("avmapper_report*.json"))), 1)
         self.assertFalse(list((scan.CACHE_DIR / "pending_edits").glob("*.json")))
 
+    def test_changed_original_refreshes_analysis_without_repeating_edit_or_mail(self):
+        item = self.items[0]
+        item["local_version"] = scan.sources.file_version(self.audio.stat())
+        scan.main()
+        edit = next(scan.EDIT_DIR.rglob("*.rpp"))
+        edit.write_text("manual edit")
+        self.audio.write_bytes(b"replacement")
+        item["local_version"] = scan.sources.file_version(self.audio.stat())
+        scan.transcribe_with_segments.return_value = [{"text": "replacement"}]
+        scan.main()
+        scan.main()
+        entry = json.loads(scan.ARCHIVE_INDEX.read_text())[str(self.audio)]
+        self.assertEqual(entry["transcript"], "replacement")
+        self.assertEqual(entry["source_version"], item["local_version"])
+        self.assertEqual(self.described.call_count, 2)
+        scan.report.assert_called_once()
+        self.assertEqual(list(scan.EDIT_DIR.rglob("*.rpp")), [edit])
+        self.assertEqual(edit.read_text(), "manual edit")
+
+    def test_drive_revision_is_not_confused_with_another_upload(self):
+        item = self.items[0]
+        item.update(size="9", modifiedTime="day1", md5Checksum="one")
+        scan.main()
+        scan.main()
+        self.described.assert_called_once()
+        item.update(md5Checksum="two")
+        scan.main()
+        self.assertEqual(self.described.call_count, 2)
+        self.assert_complete()
+
     def test_interruption_before_session_assignment_retries(self):
         with patch.object(scan, "assign_sessions", side_effect=RuntimeError("stop")):
             with self.assertRaises(RuntimeError):

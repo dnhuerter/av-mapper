@@ -61,6 +61,20 @@ def availability(path: Path, drive_id: str | None = None) -> str:
     return "available"
 
 
+def file_version(st) -> dict:
+    # Nanosecond timestamps avoid treating quick same-size edits as unchanged.
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "inode": st.st_ino}
+
+
+def version(item: dict) -> dict:
+    if item.get("local_version"):
+        return item["local_version"]
+    revision = {k: item[k] for k in ("modifiedTime", "size", "md5Checksum") if item.get(k) is not None}
+    if item.get("mirror_version"):
+        revision["mirror"] = item["mirror_version"]
+    return revision
+
+
 def scan(folders: list[str], extensions: set[str], now: datetime | None = None) -> tuple[list[dict], dict]:
     """Audio files in the folders as items shaped like Drive files (id, name, createdTime) plus their local path.
     A folder may be /Volumes itself: then every mounted external drive is read. Returns (items, mounted drives)."""
@@ -96,7 +110,7 @@ def scan(folders: list[str], extensions: set[str], now: datetime | None = None) 
                 continue
             if now - datetime.fromtimestamp(st.st_mtime, timezone.utc) < SETTLE:
                 continue
-            item = {"id": f"file:{path}", "name": path.name, "path": path,
+            item = {"local_version": file_version(st), "id": f"file:{path}", "name": path.name, "path": path,
                     "createdTime": _iso(getattr(st, "st_birthtime", st.st_mtime))}
             if drive:  # on a drive the id survives renaming it, so nothing is analysed twice
                 item.update(id=f"vol:{drive['id']}:{path.relative_to(mount)}", drive=drive)

@@ -176,7 +176,7 @@ def list_files(service, folder_id: str) -> list[dict]:
                 q=f"'{folder_id}' in parents and trashed = false",
                 pageSize=100,
                 pageToken=page_token,
-                fields="nextPageToken, files(id, name, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
+                fields="nextPageToken, files(id, name, mimeType, createdTime, modifiedTime, size, md5Checksum, webViewLink, owners(emailAddress, displayName))",
             )
             .execute(num_retries=RETRIES)
         )
@@ -369,15 +369,17 @@ def recording_key(source_id: str) -> str:
 def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict]:
     # Old stem-only entries cannot reliably be attributed to an original. Leave them untouched.
     key = recording_id or recording_key(f"file:{audio_path.resolve()}")
+    version = {"file": sources.file_version(audio_path.stat()), "model": WHISPER_MODEL, "language": "de"}
     cache_dir = CACHE_DIR / "transcripts" / "by-id"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{key}.segments.json"
     if cache_file.exists():
         try:
             data = json.loads(cache_file.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                return data
-        except Exception:
+            if isinstance(data, dict) and data.get("version") == version and isinstance(data.get("segments"), list):
+                if all(isinstance(s, dict) for s in data["segments"]):
+                    return data["segments"]
+        except (OSError, ValueError):
             pass
 
     if not WHISPER_VENV_PYTHON.exists():
@@ -417,7 +419,10 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
         last_line = (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else "[]"
         segments = json.loads(last_line)
         if isinstance(segments, list):
-            atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
+            if sources.file_version(audio_path.stat()) != version["file"]:
+                print("Note: audio changed during transcription. Discarding result.")
+                return []
+            atomic_text(cache_file, json.dumps({"version": version, "segments": segments}, ensure_ascii=False))
             return segments
     except Exception:
         return []
@@ -1056,14 +1061,17 @@ def resolve_mirrors(items: list[dict]) -> None:
         if item.get("path"):
             continue
         item["mirror"] = None
+        item.pop("mirror_version", None)
         candidate = (root / item.get("folder", "") / item["name"]).resolve()
         if candidate.is_relative_to(root) and candidate.is_file():
             st = candidate.stat()
-            candidates.setdefault((st.st_dev, st.st_ino), []).append((item, candidate))
+            if item.get("size") is not None and str(st.st_size) != str(item["size"]):
+                continue
+            candidates.setdefault((st.st_dev, st.st_ino), []).append((item, candidate, sources.file_version(st)))
     for matches in candidates.values():
-        if len({item["id"] for item, _ in matches}) == 1:
-            for item, path in matches:
-                item["mirror"] = path
+        if len({item["id"] for item, _, _ in matches}) == 1:
+            for item, path, version in matches:
+                item["mirror"], item["mirror_version"] = path, version
 
 
 def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: set) -> list[dict]:
@@ -1094,8 +1102,18 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                 print(f"Drive download failed ({type(exc).__name__}). Retrying on the next scan.")
                 failed.append(name)
                 continue
-        segments = transcribe_with_segments(local_audio, key)
-        report = describe(local_audio, scripts, segments)
+        expected = item.get("local_version") or item.get("mirror_version")
+        try:
+            segments = transcribe_with_segments(local_audio, key)
+            report = describe(local_audio, scripts, segments)
+            if expected and sources.file_version(local_audio.stat()) != expected:
+                print("Note: audio changed during analysis. Retrying next scan.")
+                continue
+        except (FileNotFoundError, PermissionError):
+            if sources.availability(local_audio) == "available":
+                raise
+            print(f"Note: recording {sources.availability(local_audio)}. Retrying next scan.")
+            continue
         report["recording_id"] = key
         report["_source_folder"] = str(local_audio.parent) if item.get("path") else item.get("parent_id") or item.get("folder", "")
         if not report.get("recorded_at") and item.get("createdTime"):  # no date in the file or its name: the upload day
@@ -1252,6 +1270,55 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
     return sessions, library, daw_name
 
 
+def analysis_fields(item: dict) -> dict:
+    """Derived values only. Keep editorial corrections and session links on refresh."""
+    rep, source = item["report"], item["file"]
+    drive = source.get("drive") or {}
+    room = (rep.get("room") or {}).get("place")
+    return {
+        "recording_id": rep.get("recording_id"), "source_version": sources.version(source),
+        "drive_link": source.get("webViewLink"), "drive": drive.get("name"), "drive_id": drive.get("id"),
+        "folder": source.get("folder"), "recorded_at": rep.get("recorded_at"), "duration_s": rep.get("duration_s"),
+        "kind": timeline_kind(rep), "outdoors": (room or "").startswith("outdoors"),
+        "score": (rep.get("quality") or {}).get("score"), "script": rep.get("script"), "transcript": item["transcript"],
+        "source": rep.get("source_type"), "source_app": rep.get("source_app"), "device": rep.get("device"),
+        "sounds": [lb for lb, _ in rep.get("sounds") or []], "places": rep.get("places") or [room],
+        "story": story(rep, TEXT[LANG])}
+
+
+def refresh_versions(service, audio_items, scripts, archive, indexed, planned):
+    """Refresh changed originals without re-exporting edits, learning voices or sending new-recording mail."""
+    changed, baseline = [], False
+    for item in audio_items:
+        if not item.get("id") or not (version := sources.version(item)):
+            continue
+        old = indexed.get(recording_key(item["id"]))
+        if old is None:
+            continue
+        entry = archive[old]
+        if not entry.get("source_version"):
+            # Avoid a one-off full archive transcription on upgrade.
+            entry["source_version"] = version
+            baseline = True
+        elif entry["source_version"] != version:
+            changed.append(item)
+    updates = process_new(service, changed, scripts, set()) if changed else []
+    for item in updates:
+        old = indexed[item["report"]["recording_id"]]
+        entry = archive.pop(old)
+        fields = analysis_fields(item)
+        if entry.get("kind") == "interview" and entry.get("session"):
+            fields["kind"] = "interview"
+        entry.update(fields)
+        archive[str(item["original"])] = entry
+    if updates or baseline:
+        atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
+    if updates:
+        rendering.page(TIMELINE, lambda: timeline.html(archive, planned))
+        print(f"Updated analysis for {len(updates)} changed recording(s).")
+    return updates
+
+
 def write_index(processed: list[dict], sessions: list[dict], archive: dict, planned: list[dict], daw_name: str | None) -> bool:
     """Step 5: display names, links to the originals, reports, archive index, rough cuts and timeline page."""
     # Resolve labels before writing any report. Separate simultaneous same-name tracks
@@ -1282,27 +1349,12 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
             atomic_text(target, json.dumps({k: v for k, v in rep.items() if not k.startswith("_")},
                                            ensure_ascii=False, indent=2))
         named = ((p.get("plan") or {}).get("names") or {}).get(track_key(rep))
-        archive[str(original)] = {"recording_id": rep.get("recording_id"),
-                                  "display_name": rep["display_name"], "drive_link": rep["drive_link"],
-                                  "recorded_at": rep.get("recorded_at"), "session": (rep.get("session") or {}).get("id"),
-                                  "episode_dir": str(p["episode_dir"]), "duration_s": rep.get("duration_s"),
-                                  "kind": timeline_kind(rep), "outdoors": ((rep.get("room") or {}).get("place") or "").startswith("outdoors"),
-                                  "score": (rep.get("quality") or {}).get("score"), "script": rep.get("script"),
-                                  "transcript": p["transcript"],
-                                  # external drive: the index still knows it while the drive is unplugged
-                                  "drive": (p["file"].get("drive") or {}).get("name"),
-                                  "drive_id": (p["file"].get("drive") or {}).get("id"),
-                                  "folder": p["file"].get("folder"),  # Drive subfolder, e.g. "done/"
-                                  # for Recall (search.py): source, sounds, places and known voices
-                                  "source": rep.get("source_type"), "source_app": rep.get("source_app"),
-                                  "sounds": [lb for lb, _ in rep.get("sounds") or []],
-                                  "places": rep.get("places") or [(rep.get("room") or {}).get("place")],
-                                  "device": rep.get("device"),
-                                  "people": sorted({v["name"] for v in rep.get("speakers") or [] if v.get("name")}
-                                                   | ({named["name"]} if (named or {}).get("name") else set())),
-                                  # no script and no plan person: a dashed strand on the timeline
-                                  "unassigned": not rep.get("script") and not named,
-                                  "story": story(rep, TEXT[LANG])}
+        archive[str(original)] = {
+            **analysis_fields(p), "display_name": rep["display_name"], "session": (rep.get("session") or {}).get("id"),
+            "episode_dir": str(p["episode_dir"]),
+            "people": sorted({v["name"] for v in rep.get("speakers") or [] if v.get("name")}
+                             | ({named["name"]} if (named or {}).get("name") else set())),
+            "unassigned": not rep.get("script") and not named}
     # rough cut: every track of a session in place, in the editor's DAW, plus an AAF to share
     by_track = {track_key(p["report"]): p for p in processed}
     for g in sessions:
@@ -1399,7 +1451,7 @@ def main() -> None:
     project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
     # An interrupted state save must not cause another DAW export or voice sample.
     # Older archive entries have no recording_id. Never guess from a file name.
-    indexed = {a["recording_id"] for a in archive.values() if a.get("recording_id")}
+    indexed = {a["recording_id"]: path for path, a in archive.items() if a.get("recording_id")}
     recovered = {f["id"] for f in audio_items if f.get("id") and f["id"] not in seen_ids
                  and recording_key(f["id"]) in indexed}
     if recovered:
@@ -1407,20 +1459,21 @@ def main() -> None:
         state["seen_ids"] = sorted(seen_ids)
         save_seen_state(state)
         print(f"Recovered {len(recovered)} already indexed recording(s).")
+    updates = refresh_versions(service, audio_items, scripts, archive, indexed, planned)
     is_initial_run = not seen_ids
     missed = send_heads_ups(state, plan, archive, audio_items, mounted)
 
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
-    if not new_items:
-        review_scripts(script_texts, archive, [])
+    processed = process_new(service, new_items, scripts, seen_ids) if new_items else []
+    if not processed:
+        review_scripts(script_texts, archive, updates)
+        if updates:
+            rendering.page(CACHE_DIR / "map.html", lambda: projectmap.html(archive, project))
         print("No new audio recordings found.")
-        return
-    processed = process_new(service, new_items, scripts, seen_ids)
-    if not processed:  # e.g. a video still waiting for its local mirror
         return
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
-    review_scripts(script_texts, archive, processed)
+    review_scripts(script_texts, archive, updates + processed)
     timeline_ready = write_index(processed, sessions, archive, planned, daw_name)
     if library:
         atomic_text(CACHE_DIR / "voices.json", json.dumps(library))
