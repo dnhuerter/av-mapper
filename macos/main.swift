@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import WebKit
 
 // Progress and the final snapshot are separate JSON lines, independent of pipe boundaries.
@@ -34,6 +35,9 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var runningKeys=[[String]:String]()
     var updates=[[String]:[String:Any]]()
     var failures=Set<[String]>()
+    var audioPaths=[String:String]()
+    var player:(id:String,audio:AVAudioPlayer)?
+    var playerTimer:Timer?
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -166,6 +170,12 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
                   let paths=prefs.stringArray(forKey:"last") else{return}
             detail(id,paths)
+        case let choice where choice.hasPrefix("play:"):
+            let parts=choice.split(separator:":")
+            guard parts.count==3,let seconds=Double(parts[2]),seconds.isFinite else{return}
+            play(String(parts[1]),from:seconds)
+        case "pause":
+            pause()
         case "docs","audio":
             let panel=NSOpenPanel()
             panel.canChooseDirectories=true; panel.canChooseFiles=false
@@ -220,9 +230,43 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 p.waitUntilExit()
             }
             DispatchQueue.main.async {
+                if let path=result?.removeValue(forKey:"path") as? String {
+                    self.audioPaths[id]=path
+                    result?["playable"]=true
+                }
                 self.emit("detail",result ?? ["id":id,"error":"Details could not be read. Refresh the project."])
             }
         }
+    }
+    // Native playback, so the web view needs neither the path nor access to the audio folders.
+    func play(_ id:String,from seconds:Double){
+        if player?.id != id {
+            pause()
+            player=nil
+            if let path=audioPaths[id],let audio=try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:path)) { player=(id,audio) }
+        }
+        guard let audio=player?.audio else {
+            emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
+            return
+        }
+        audio.currentTime=min(max(0,seconds),audio.duration)
+        guard audio.play() else {
+            emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
+            return
+        }
+        playerTimer?.invalidate()
+        playerTimer=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true){ [weak self] _ in self?.reportPlayback() }
+        reportPlayback()
+    }
+    func reportPlayback(){
+        guard let current=player else{return}
+        if !current.audio.isPlaying { playerTimer?.invalidate() }
+        emit("playback",["id":current.id,"playing":current.audio.isPlaying,"time":current.audio.currentTime])
+    }
+    func pause(){
+        guard let audio=player?.audio,audio.isPlaying else{return}
+        audio.pause()
+        reportPlayback()
     }
     func run(_ paths:[String], catalogOnly:Bool=false){
         guard paths.count==1 || paths.count==2 else{return}

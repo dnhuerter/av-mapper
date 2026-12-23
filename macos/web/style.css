@@ -313,6 +313,10 @@ button.file:hover{background:#16161409}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}
 #story p+p{color:var(--soft)}
+#player{display:flex;align-items:center;gap:11px;color:var(--soft)}
+#play{width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center}
+#play:hover{background:var(--red)}
+#play svg{width:16px;fill:currentColor}
 #wave{flex:1;display:flex;flex-direction:column;min-height:200px}
 .takes,.lane{display:flex}
 .take-tab,.part{flex:1 1 0;min-width:0}

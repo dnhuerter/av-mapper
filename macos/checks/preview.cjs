@@ -33,7 +33,9 @@ await page.evaluate(()=>{
      window.accept('projects',list);window.accept('removed',true);
    }
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
-   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),match:.94,voices:['Person A'],
+   else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
+   else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
+   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,match:.94,voices:['Person A'],
      facts:[['Sound',[['Quality','4/5'],['Room','Dry']]]],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
      segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
    else if(a==='project:1')window.accept('data',sample);
@@ -174,6 +176,12 @@ const position=page.getByRole('slider');
 assert.equal(await position.getAttribute('aria-valuenow'),'400');
 await position.press('ArrowRight');
 assert.equal(await position.getAttribute('aria-valuenow'),'405');
+await page.keyboard.press(' ');
+await page.getByRole('button',{name:'Pause'}).click();
+assert.equal(await page.locator('#playTime').textContent(),'06:50 / 15:10');
+await page.getByRole('button',{name:'Play',exact:true}).click();
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:true,time:2}));
+assert.equal(await page.locator('#transcript [aria-current]').getByText('We start with the harbour.').count(),1);
 await page.keyboard.press('Escape');
 await page.waitForTimeout(240);
 const rail=page.locator('.rail');
@@ -241,6 +249,7 @@ await page.locator('#time').click();await page.waitForSelector('.rail');
 await page.locator('#types').click();
 await page.locator('.episode-row').nth(5).click();await page.locator('#episode').getByText('Another version continues here.',{exact:false}).waitFor();
 await page.keyboard.press('Escape');assert(await page.locator('#episode').isHidden());assert(await page.locator('#board.dark').isVisible());
+assert.equal(await page.evaluate(()=>window.paused),2);
 await page.locator('#reset').click();await page.waitForTimeout(250);assert(await page.locator('#start').isVisible());
 assert(await page.locator('#drawer').isVisible());
 await page.locator('.project').first().click();await page.waitForTimeout(250);

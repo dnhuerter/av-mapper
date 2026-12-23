@@ -171,6 +171,7 @@ def detail(key, folders):
     if not Path(path).is_file():
         result['error'] = 'The original is not connected right now.'
         return result
+    result['path'] = str(path)  # for the native player only, the app never passes it to the view
     try:
         result['peaks'] = waveform(path)
     except (OSError,subprocess.SubprocessError,wave.Error,EOFError):

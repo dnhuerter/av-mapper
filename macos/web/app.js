@@ -375,6 +375,7 @@ function receiveDetail(info){
 
 function closeEpisode(){
   if(episode.hidden)return;
+  stopPlayback();
   slide?.cancel();
   board.classList.remove('single');
   for(const area of [byId('overview'),plot,listing])area.inert=false;
@@ -395,7 +396,8 @@ function openEpisode(row,track,origin){
       {duration:205,easing:'cubic-bezier(.16,.85,.23,1)'});
     byId('all').focus({preventScroll:true});
   }
-  opened={row,track,time:0};
+  stopPlayback();
+  opened={row,track,time:0,playing:false};
   episode.scrollTop=0;
   byId('episodeMeta').textContent=[current.title,row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
   byId('episodeTitle').textContent=row.name;
@@ -418,9 +420,11 @@ function fillFile(){
   byId('story').replaceChildren(...[describe(row,track,info),row.note].filter(Boolean).map(t=>element('p',t)));
   drawFacts(info);
   drawFiles(info);
+  byId('player').hidden=!info.playable;
   drawWave();
   drawTracks();
   drawTranscript(info);
+  showPlaying();
 }
 function drawFacts(info){
   const {row,track}=opened,area=byId('facts');
@@ -511,11 +515,39 @@ function makeSeekable(part,track){
     seek(opened.time+step);
   };
 }
+// The Mac app plays the original. It reports the position, the view only follows.
+function stopPlayback(){
+  if(opened?.playing)send('pause');
+}
+function togglePlayback(){
+  const {track,time,playing}=opened;
+  if(!details.get(track?.id)?.playable)return;
+  if(playing)send('pause');
+  else send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
+}
+function showPlaying(){
+  byId('play').setAttribute('aria-label',opened.playing?'Pause':'Play');
+  byId('play').querySelector('path').setAttribute('d',opened.playing?'M7 4h4v16H7zM14 4h4v16h-4z':'M7 3.5v17L20 12z');
+}
+function receivePlayback(info){
+  if(info.id!==opened?.track?.id)return;
+  if(info.error)notice(info.error,4000);
+  if(opened.playing!==info.playing){
+    opened.playing=info.playing;
+    showPlaying();
+  }
+  if(info.time!==undefined)moveTo(info.time);
+}
 function seek(time){
+  moveTo(time);
+  if(opened.playing)send('play:'+opened.track.id+':'+opened.time);
+}
+function moveTo(time){
   opened.time=Math.max(0,Math.min(opened.track.seconds,time));
   placeCursor();
   const lines=[...byId('transcript').querySelectorAll('.line')];
   const line=lines.findLast(l=>l.start<=opened.time);
+  if(line?.hasAttribute('aria-current'))return;
   for(const l of lines)l.toggleAttribute('aria-current',l===line);
   const list=byId('transcript').querySelector('.lines');
   if(line)list.scrollTo({top:line.offsetTop-list.offsetTop-list.clientHeight/3,behavior:reduce.matches?'instant':'smooth'});
@@ -523,6 +555,7 @@ function seek(time){
 function placeCursor(){
   const {track,time}=opened,share=track?.seconds?time/track.seconds:0;
   episode.style.setProperty('--at',share*100+'%');
+  byId('playTime').textContent=clock(time)+' / '+clock(track?.seconds||0);
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
@@ -618,6 +651,8 @@ function drawTranscript(info){
   area.append(lines);
 }
 byId('all').onclick=()=>{closeEpisode();if(view!=='time')showPlot('time')};
+
+byId('play').onclick=togglePlayback;
 
 function changeRecording(direction){
   const next=opened?.track&&ordered[ordered.indexOf(opened.track)+direction];
@@ -856,6 +891,11 @@ window.addEventListener('keydown',e=>{
     changeRecording(e.key==='ArrowLeft'?-1:1);
     return;
   }
+  if(!episode.hidden&&e.key===' '&&!e.target.closest('button')){
+    e.preventDefault();
+    togglePlayback();
+    return;
+  }
   if(e.key!=='Escape')return;
   if(!byId('driveError').hidden){notice('');return}
   if(!start.hidden&&byId('photo').classList.contains('show'))toggleDrawer(false);
@@ -876,6 +916,7 @@ window.accept=(event,payload)=>{
   if(event==='cancelled')busy(false);
   if(event==='progress'&&!checking.hidden)showProgress(payload);
   if(event==='detail')receiveDetail(payload);
+  if(event==='playback')receivePlayback(payload);
   if(event==='data'){busy(false);render(payload)}
   if(event==='driveError'){
     busy(false);

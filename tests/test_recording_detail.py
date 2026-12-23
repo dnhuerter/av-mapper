@@ -44,4 +44,4 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
 
     audio.unlink()  # unplugged drive: everything but the waveform still shows
     gone = recording.detail(key, [str(cache)])
-    assert gone["peaks"] == [] and "not connected" in gone["error"] and gone["facts"]
+    assert "path" not in gone and gone["peaks"] == [] and "not connected" in gone["error"] and gone["facts"]
