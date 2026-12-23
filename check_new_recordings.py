@@ -1395,9 +1395,9 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
         return
     results = editorial.review(docs, recordings)
     for key, result in results.items():
-        note = editorial.notice(result, LANG)
-        if note:
+        if note := editorial.notice(result, LANG):
             print(f"{key} · {note}")
+    editorial.keep_texts(results, DOWNLOAD_DIR)
     atomic_text(CACHE_DIR / "script_review.json", json.dumps(results, indent=2))
     for item in processed:
         rep = item["report"]

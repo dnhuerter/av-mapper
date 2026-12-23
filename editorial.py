@@ -1,4 +1,4 @@
-"""Local end-of-script checks. Work on one project at a time, never persist source passages."""
+"""Local end-of-script checks. Work on one project at a time. Script texts stay in the local downloads folder."""
 from __future__ import annotations
 
 import re
@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from detection import CODE, SHORT, code, script_rank
+from storage import atomic_text
 
 _EPISODE = re.compile(f"{CODE.pattern}|{SHORT.pattern}", re.I)
 
@@ -187,10 +188,20 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
     results, history = {}, defaultdict(list)
     for key in sorted(versions, key=lambda k: tuple(map(int, k[1:].split("E")))):
         choices = sorted(versions[key], key=lambda v: script_rank(v[0]), reverse=True)
-        name, text = choices[0]
-        if any(script_rank(other) == script_rank(name) and t.strip() != text.strip() for other, t in choices[1:]):
+        tied = {t.strip(): (n, t) for n, t in reversed(choices) if script_rank(n) == script_rank(choices[0][0])}
+        if len(tied) > 1:  # two versions of the same rank: the recording tells which one was read
+            heard = {g for take in takes[key] for g in _grams(_words(take))}
+            fit = {t: len(heard & set(_grams(_words(t)))) for t in tied}
+            tied = {t: v for t, v in tied.items() if fit[t] == max(fit.values())}
+        if len(tied) > 1:
             results[key] = {"status": "ambiguous"}
+            bodies = [split_script(t)[0] for t in tied]
+            spoken = [[_words(p) for p in b[:coverage(b, takes[key])["last"]]] for b in bodies]
+            if spoken[0] and all(s == spoken[0] for s in spoken):  # same up to where the recording ends: either one will do
+                name, text = [*tied.values()][-1]
+                results[key].update(script=Path(name).name, text=text)
             continue
+        (name, text), = tied.values()
         body, markers = split_script(text)
         if not body:
             continue
@@ -206,10 +217,19 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
             status = "insufficient"
         else:
             status = "matched" if match["last"] else "unverified"
-        longer = any(_continues(body, split_script(t)[0]) for _, t in choices[1:] if t != text)
+        longer = any(_continues(body, split_script(t)[0]) for _, t in choices if t != text)
         results[key] = {**match, "script": Path(name).name, "status": status, "read": read_share(body, takes[key]),
                         "longer_version": longer, "missing": missing, "closure": closure(body, takes[key])}
+        if takes[key]:
+            results[key]["text"] = text
     return results
+
+
+def keep_texts(results: dict, folder: Path) -> None:
+    """Move the script text of every recorded episode out of the results into a local file, for the comparison in the app."""
+    for row in results.values():
+        if text := row.pop("text", None):
+            atomic_text(folder / (row["script"].removesuffix(".txt") + ".txt"), text)
 
 
 def notice(result: dict, lang: str) -> str:
