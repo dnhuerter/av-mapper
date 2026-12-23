@@ -336,15 +336,16 @@ function icon(name){
 }
 // One smooth shape for the loudness between two moments, given as shares of the recording.
 function envelope(levels,points,from=0,to=1){
-  const sorted=levels.toSorted((a,b)=>a-b),top=sorted[Math.floor(sorted.length*.98)]||1;
-  const at=[];
+  const means=[];
   for(let i=0;i<=points;i++){
     const share=from+(to-from)*(i-.5)/points,next=share+(to-from)/points;
     const part=levels.slice(Math.max(0,Math.floor(share*levels.length)),Math.max(0,Math.floor(share*levels.length)+1,Math.floor(next*levels.length)));
-    const mean=part.length?part.reduce((a,b)=>a+b,0)/part.length:0;
-    // Squared, because small differences in loudness are what makes speech readable.
-    at.push(Math.max(.7,Math.min(1,mean/top)**2*38));
+    means.push(part.length?part.reduce((a,b)=>a+b,0)/part.length:0);
   }
+  // Scaled to what is drawn, averages of speech are far below its peaks. A quiet stretch keeps a floor, so zooming in never blows up noise.
+  const top=Math.max(means.toSorted((a,b)=>a-b)[Math.floor(points*.98)],.12);
+  // Cubed, because leveled speech differs little in loudness and would be a solid block.
+  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**3*40));
   const edge=(list,sign)=>list.map(([x,h],i)=>{
     const [nx,nh]=list[i+1]||[x,h],y=v=>(50+sign*v).toFixed(1);
     return 'Q'+x+' '+y(h)+' '+(x+nx)/2+' '+y((h+nh)/2);
@@ -641,6 +642,7 @@ function placeCursor(){
   part.setAttribute('aria-valuetext',clock(time));
   const cursor=part.querySelector('.cursor');
   cursor.dataset.time=clock(time);
+  cursor.hidden=!share;
   cursor.classList.toggle('left',share>.8);
 }
 // The lanes share the session's time axis, so late starts, early stops and dropouts show at a glance.
@@ -808,8 +810,8 @@ const runs=segments=>segments.reduce((out,[a,b])=>{
 const offScript=info=>runs((info.segments||[]).filter(s=>s[3]===false));
 function drawTranscript(info){
   const {row,track}=opened,area=byId('transcript');
-  const match=info.match!=null?Math.round(info.match*100)+'%':'';
-  area.replaceChildren(heading(match||row.script?'Transcript & script match':'Transcript',match,info.match<.5));
+  // No percentage here: the script line in the middle already says how much is read.
+  area.replaceChildren(heading(info.match!=null||row.script?'Transcript & script match':'Transcript'));
   if(row.script){
     const open=openDocument(row,row.script),name=element(open?'button':'p',row.script+(open?' ↗':''),'quiet script-name');
     if(open)name.onclick=open;

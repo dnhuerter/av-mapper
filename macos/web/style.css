@@ -290,7 +290,7 @@ body:has(#board.single){overflow:hidden}
   grid-template-areas:"facts stage transcript" "files lanes transcript"}
 #facts{grid-area:facts}#files{grid-area:files}#stage{grid-area:stage}#lanes{grid-area:lanes}#transcript{grid-area:transcript}
 #episodeContent>section{min-width:0;min-height:0}
-#facts,#files,#lanes{overflow:auto;scrollbar-width:none}
+#facts,#files,#lanes{overflow:auto;scrollbar-width:thin;scrollbar-color:#99978e transparent}
 #episodeContent::before,#episodeContent::after{content:'';grid-row:1/-1;width:1px;background:var(--line);pointer-events:none}
 #episodeContent::before{grid-column:1;justify-self:end;margin-right:-20px}
 #episodeContent::after{grid-column:3;margin-left:-20px}

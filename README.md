@@ -18,7 +18,7 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 - **Tells you the story in one short mail.** Only when something new arrived: *"Person A recorded a new studio interview with Person B on Saturday."* What is missing, cut off or poor, and at most three questions.
 - **Knows where each episode stands.** It finds your own show folder by itself and reads it only as context: which episode or chapter has a session, which is mastered, what is music or SFX, with or without episode codes. None of it is mistaken for new recordings.
 - **Knows the deadlines before you do.** It reads when episodes actually came out from the show's public podcast feed, spots the rhythm (say, every two weeks on Fridays) and works back from the next releases: when the recording, the script and the final cut are due. The timeline shows them ahead as dashed marks, and a reply like *"when is the next cut due?"* gets one line back.
-- **Shows a recording at a glance.** In the Mac app preview, one page per recording: sound values and related files on the left, the takes as waveforms and all parallel tracks in the middle, the transcript with its script match on the right, including every passage that leaves the script. It says what the recording is for and what of the script is still missing, tells an edited studio voice from a raw one full of retakes, shows dropouts of every device on one time axis and exports the synced tracks as an AAF.
+- **Shows a recording at a glance.** In the [Mac app](macos/README.md), one page per recording: sound values, device, location and related files on the left, the takes as waveforms and all parallel tracks in the middle, the transcript with its script match on the right, including every passage that leaves the script. It says what the recording is for and what of the script is still missing, tells an edited studio voice from a raw one full of retakes, shows dropouts of every device on one time axis and exports the synced tracks as an AAF.
 - **Finds anything later: Recall.** Reply to any mail with *"the voice memo of Person A in the car"* and get the hits back, including *"on drive B2, not connected right now."* Or ask *"is S5E1 mastered?"*
 
 Sound comes first: video files are read for their sound only. Every capability in detail: [docs/features.md](docs/features.md).
@@ -65,7 +65,7 @@ Your steps, once: allow drive access when macOS asks, the mail app password ([se
 
 ## Roadmap
 
-- **avmapper on the team's own Mac:** a Mac app with the team's own Google login, everything local, for confidential material. Today it runs on the operator's Mac.
+- **avmapper on the team's own Mac:** the Mac app exists and reads the archive on the operator's Mac. Next are trials with real projects, then the team's own Google login, everything local, for confidential material.
 - **Project communication:** read Gmail, then Slack and Linear (read-only, filtered) to catch changes like "interview moved to Tuesday".
 - **Smarter search and timeline:** semantic search ("wind at the dike"), the script with its gaps under the timeline.
 - **Deeper analysis:** iXML, duplicate detection across drives and clouds, overlapping speech, markers in AAF and Pro Tools.
