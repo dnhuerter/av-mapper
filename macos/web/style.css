@@ -280,8 +280,6 @@ body:has(#board.single){overflow:hidden}
 #episode .file-head .brand{margin:0}
 #episodeMeta{color:var(--soft);margin-top:7px!important;font-size:13px}
 #episodeTitle{font-size:clamp(26px,2.9vw,46px);line-height:1.08;letter-spacing:-.05em;text-wrap:balance}
-#episodeStatus:empty{display:none}
-#episodeStatus{font-size:clamp(15px,1.3vw,20px);letter-spacing:-.02em;margin-top:4px!important}
 #episode nav{justify-self:end;border:0;gap:10px;white-space:nowrap;padding-bottom:1px}
 #episode nav button{font-size:15px;padding:0;margin:0;border:0;opacity:1}
 #episode nav button:hover{color:var(--red);opacity:1}
@@ -318,6 +316,7 @@ button.file:hover{background:#1616141f}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}
 #story p+p{color:var(--soft);font-size:.9em;margin-top:3px}
+#story p+p.accent{color:var(--red)}
 #wave{flex:1 0 120px;display:flex;flex-direction:column;max-height:260px}
 .takes,.lane{display:flex}
 .take-tab,.part{flex:1 1 0;min-width:0}

@@ -453,7 +453,7 @@ const detailOf=track=>track&&details.get(track.id)||{};
 // One statement per line: purpose, script, takes, state of the edit. Lines without evidence are left out.
 function describe(row,info,number,total){
   const {track}=opened,lines=[...(info.about||[])];
-  if(row.code&&number){
+  if(number&&(row.code||total>1)){
     const off=offScript(info).length,compared=info.segments?.some(s=>s[3]!=null);
     lines.push((total>1?'Take '+number+' of '+total:'Only take')+(!compared?'':off?', '+off+(off===1?' passage leaves':' passages leave')+' the script':', follows the script')+'.');
   }
@@ -465,19 +465,20 @@ function describe(row,info,number,total){
   // The script line already says where the reading ended.
   const ended=info.about?.some(line=>line.includes('Ended after'));
   const note=ended&&row.status==='Check takes'?'':row.note;
-  return lines.concat([row.status==='Mastered'?'':info.state,check?note:stage].filter(Boolean)).map((line,i)=>i?line.replace(/\.$/,''):line);
+  const said=lines.concat([row.status==='Mastered'?'':info.state,check?note:stage].filter(Boolean)).map((line,i)=>i?line.replace(/\.$/,''):line);
+  // Mastered and in edit have their own sentence, the number of takes is there as well.
+  if(!/^(Mastered|In edit|\d+ recordings?)$/.test(row.status))said.splice(1,0,row.status);
+  return said;
 }
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
   const takes=track?takesAround(track):[];
   const total=track?takesOf(track).length:0;
   const number=takes.find(t=>t.track===track)?.number;
-  byId('episodeStatus').classList.toggle('accent',/^Check /.test(row.status));
-  // Only what the text below does not say.
-  byId('episodeStatus').textContent=[/^(Mastered|In edit|\d+ recordings?)$/.test(row.status)?'':row.status,total>1&&!row.code?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
   byId('story').replaceChildren(...describe(row,info,number,total).map(t=>{
     const [,start,title]=/^(.* of )script: (?:S\d+E\d+ )?(.+)$/.exec(t)||[];
     const line=element('p',title===row.name?start+'the script':t);
+    if(t===row.status&&/^Check /.test(t))line.className='accent';
     if(info.hint&&/ of script: |^Full recording/.test(t))line.title=info.hint;
     return line;
   }));
