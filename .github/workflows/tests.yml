@@ -5,11 +5,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 2}  # on a pull request HEAD^1 is the target branch
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest
       - run: pytest -q
+      - name: Recognition cases
+        if: ${{ !cancelled() }}
+        run: python benchmarks/run.py
+      - name: Main file must not grow
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          before=$(git show HEAD^1:check_new_recordings.py | wc -l)
+          after=$(wc -l < check_new_recordings.py)
+          echo "check_new_recordings.py: $before -> $after lines"
+          if [ "$after" -gt "$before" ]; then
+            echo "::error file=check_new_recordings.py::Grew by $((after - before)) lines. Put new code in the module that owns it, see AGENTS.md."
+            exit 1
+          fi
   mac-app:
     if: github.event_name == 'pull_request'  # one Mac per change is enough, they are scarce
     runs-on: macos-latest
