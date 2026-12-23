@@ -755,29 +755,23 @@ function windowAt(start,size){
     placeCursor();
   }else zoomTo([start,start+size]);
 }
-function zoomAt(factor,time,share){
-  const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(2,(b-a)/factor);
-  windowAt(time-size*share,size);
+// Zooming aims at the line, wherever the pointer is: it moves to the middle and comes back into view after scrolling away.
+function zoomAt(factor){
+  const {start,length}=axisOf(),[a,b]=opened.zoom||[0,length],size=Math.max(2,(b-a)/factor),now=start+opened.time;
+  const share=Math.max(.02,Math.min(.98,(now-a)/(b-a)));
+  opened.follow={};
+  windowAt(now-size*(.5+(share-.5)/Math.max(1,factor)),size);
+  showText(opened.time);
 }
 // Browsers report a trackpad pinch as a wheel event with ctrlKey, the Mac shell sends the same.
 function enableZoom(area){
-  const share=(box,x)=>Math.max(0,Math.min(1,(x-box.left)/box.width));
-  // The moment under the pointer stays where it is.
-  function pinch(e,factor){
-    e.preventDefault();
-    e.stopPropagation();
-    if(!opened?.track?.seconds)return;
-    const {start,length}=axisOf(),[a,b]=opened.zoom||[0,length];
-    const lane=area.querySelector('.lane,.track-body')?.getBoundingClientRect();
-    if(!lane)return;
-    const part=area.querySelector('.part.active');
-    const time=part&&!opened.zoom?start+share(part.getBoundingClientRect(),e.clientX)*opened.track.seconds:a+share(lane,e.clientX)*(b-a);
-    zoomAt(factor,time,share(lane,e.clientX));
-    showText(time-start);
-  }
   area.addEventListener('wheel',e=>{
-    if(e.ctrlKey)return pinch(e,Math.exp(-e.deltaY/100));
+    if(e.ctrlKey){
+      e.preventDefault();
+      e.stopPropagation();
+    }
     if(!opened?.track?.seconds)return;
+    if(e.ctrlKey)return zoomAt(Math.exp(-e.deltaY/100));
     // The track list and narrow pages scroll up and down themselves.
     const sideways=e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY);
     if(!sideways&&(area.id!=='wave'||innerWidth<=1000))return;
@@ -1168,8 +1162,7 @@ window.addEventListener('keydown',e=>{
   const zoom={'+':1.5,'=':1.5,'-':1/1.5,'0':0}[e.key];
   if(!episode.hidden&&zoom!==undefined&&opened.track?.seconds&&!e.metaKey){
     e.preventDefault();
-    const now=axisOf().start+opened.time,[a,b]=opened.zoom||[0,axisOf().length];
-    if(zoom)zoomAt(zoom,now,(now-a)/(b-a));
+    if(zoom)zoomAt(zoom);
     else zoomTo(null);
     return;
   }

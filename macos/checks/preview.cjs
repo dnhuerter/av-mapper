@@ -191,7 +191,7 @@ if(width>1000){
     assert.deepEqual(fits,[true,true,true],'fits '+width+' x '+height);
   }
 }
-// Pinching zooms waveform, tracks and time scale around the pointer.
+// Pinching zooms waveform, tracks and time scale.
 const scaleText=()=>page.locator('#lanes .scale').textContent(),whole=await scaleText();
 const body=await page.locator('#lanes .track-body').first().boundingBox();
 await page.mouse.move(body.x+body.width*.25,body.y+body.height/2);
@@ -254,6 +254,20 @@ const middle=await page.evaluate(async()=>{
   await wait(60);
   return [centered,same,away];
 });
+// Pinching at the far edge still aims at the line, also when it was scrolled out of view.
+const aimed=await page.evaluate(async()=>{
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),share=()=>+byId('wave').style.getPropertyValue('--at'),out=[];
+  const pinch=async n=>{for(let i=0;i<n;i++)byId('wave').querySelector('.active').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-30,clientX:9999,bubbles:true,cancelable:true}));await wait(60);out.push(share())};
+  window.accept('playback',{id:'0000000000000005',playing:false,time:700});
+  await pinch(12);
+  windowAt(opened.zoom[1]+100,opened.zoom[1]-opened.zoom[0]);
+  await pinch(1);
+  await pinch(6);
+  zoomTo(null);
+  await wait(60);
+  return out;
+});
+assert(Math.abs(aimed[0]-.5)<.05&&aimed[1]>0&&aimed[1]<1&&Math.abs(aimed[2]-.5)<.1,'zoom aims at the line '+aimed);
 assert(Math.abs(middle[0]-.5)<.02&&middle[1]&&middle[2]<.48,'line in the middle '+middle);
 await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:false,time:2}));
 const stopped=await glide();
