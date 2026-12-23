@@ -131,7 +131,10 @@ def test_new_reading_or_edited_copy(tmp_path, monkeypatch):
     assert say(True, True) == "Complete new recording for season 2, episode 5."
     assert say(True, None) == "Complete corrected recording for season 2, episode 5."
     assert say(False, None) == "Corrected recording for season 2, episode 5."
-    assert say(True, False) == "Corrected recording for season 2, episode 5, edited from an earlier version."
+    assert say(True, False) == "Corrected recording for season 2, episode 5."
+    assert recording.purpose("S02E05 b.wav", {"source": "studio"}, [], 1800, True, False) == \
+        "Recording for season 2, episode 5, a later version."
+    assert [recording.detection.part_number(n) for n in ("S02E05_Teil2", "S02E05 Part 01", "S02E05")] == [2, 1, None]
 
 
 def test_condition_edited_raw_or_unknown():

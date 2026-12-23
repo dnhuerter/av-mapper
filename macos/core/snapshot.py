@@ -200,7 +200,7 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=(), plan
         row=row_for_track[path]
         date=project_groups.timestamp(t.get('recorded_at')) if t.get('time_source')!='upload' else ''
         sessions.append(dict(id=ident(path),session=ident(t['session']) if t.get('session') else '',row=row,date=date,seconds=round(t.get("duration_s") or 0),
-                             code=result[row]["code"],name=Path(path).name,
+                             code=result[row]["code"],name=Path(path).name,part=detection.part_number(Path(path).stem),
                              video=Path(path).suffix.lower() in VIDEO or t.get('source')=='camera',outside=bool(t.get("outdoors")),
                              kind=timeline.CATEGORIES[timeline.recording_kind(t)][2]))
     progress('overview', done=75, total=100)

@@ -228,6 +228,13 @@ await page.getByRole('button',{name:/^06:40 – said/}).focus();
 assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
+// A click on a word jumps there while the recording plays on. A pause inside the passage must not push the word away.
+await page.evaluate(()=>accept('playback',{id:opened.track.id,playing:true,time:100}));
+await page.locator('#transcript .word',{hasText:'take'}).click();
+const jumped=await page.evaluate(()=>[opened.playing,opened.time]);
+assert(jumped[0]&&jumped[1]>401&&jumped[1]<405,'word '+jumped);
+assert.equal(await page.evaluate(()=>wordTime({peaks:Uint8Array.from({length:400},(_,i)=>i<100||i>=300?200:1)},0,4,.5)),3);
+await page.evaluate(()=>{accept('playback',{id:opened.track.id,playing:false,time:400});seek(400)});
 const position=page.getByRole('slider');
 assert.equal(await position.getAttribute('aria-valuenow'),'400');
 await position.press('ArrowRight');
@@ -299,6 +306,7 @@ if(width>1000){
   assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
 }
 assert.equal(await page.locator('#files .file,#heads .file').count(),2);
+assert.match(await page.locator('#facts dl').textContent(),/^Length(\d+:)?\d\d:\d\dQuality/);
 const note=page.locator('#story');
 await note.hover();
 await page.mouse.wheel(80,0);
@@ -316,7 +324,8 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'On the coast');
 await page.keyboard.press('Escape');
 await moments.nth(4).click();
 assert.equal(await active.textContent(),'Take 1.wav');
-await page.locator('.take-tab').nth(1).click();
+assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 · 30:00','Take 2 · 20:50']);
+await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
 await page.locator('#all').click();

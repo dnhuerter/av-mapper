@@ -373,7 +373,7 @@ function envelope(levels,points,from=0,to=1){
 }
 // When zoomed in, one window more on each side is drawn, so that moving only has to push the picture.
 function windowed(levels,points,seconds,start){
-  if(!opened.zoom)return envelope(levels,points,-start/seconds,(axisOf().length-start)/seconds);
+  if(!opened.zoom)return envelope(levels,points,-start/seconds,(axisOf().full-start)/seconds);
   const [a,b]=opened.zoom,pic=envelope(levels,points*3,(2*a-b-start)/seconds,(2*b-a-start)/seconds);
   pic.classList.add('wide');
   return pic;
@@ -396,17 +396,38 @@ function takesOf(track){
     return true;
   });
 }
+// Each take reads the script from the start. Only parts of one recording continue each other and count as one take.
+function readingsOf(track){
+  const all=[];
+  for(const t of takesOf(track)){
+    const before=t.part>1&&all.findLast(parts=>parts.at(-1).part===t.part-1);
+    if(before)before.push(t);
+    else all.push([t]);
+  }
+  return all;
+}
 function takesAround(track){
-  const all=takesOf(track);
-  const at=all.indexOf(track),first=Math.max(0,Math.min(at-1,all.length-4));
-  return all.slice(first,first+4).map((t,i)=>({track:t,number:first+i+1}));
+  const all=readingsOf(track);
+  const at=all.findIndex(parts=>parts.includes(track)),first=Math.max(0,Math.min(at-1,all.length-4));
+  return all.slice(first,first+4).map((tracks,i)=>({tracks,number:first+i+1}));
 }
 function parallelTracks(track){return ordered.filter(t=>sameSession(t,track)).slice(0,6)}
+// Other takes get lanes below too, as long as there is room. The rest stays in the list of files.
+function otherTakes(track){
+  const own=1+parallelTracks(track).length;
+  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,Math.max(1,4-own));
+}
+// The first line of the description already knows whether a take corrects an earlier one.
+const kindOfTake=info=>/^(?:Complete )?(corrected|new)\b|^Short (correction)/i.exec(info.about?.[0]||'')?.slice(1).find(Boolean)?.toLowerCase().replace('new','new reading');
+function takeName(track){
+  const all=readingsOf(opened.track),at=all.findIndex(tracks=>tracks.some(t=>t===track||sameSession(t,track)));
+  return [all.length>1&&at>=0&&'Take '+(at+1),track.part&&'Part '+track.part,kindOfTake(detailOf(track))].filter(Boolean).join(' · ');
+}
 
 // One request at a time. The next one is chosen from what is on screen, so quick swiping leaves no backlog.
 function requestDetails(){
   if(waiting||!opened?.track)return;
-  const needed=[opened.track,...parallelTracks(opened.track),...takesAround(opened.track).map(t=>t.track)];
+  const needed=[opened.track,...parallelTracks(opened.track),...otherTakes(opened.track)];
   const next=needed.find(t=>t.id&&!details.has(t.id));
   if(!next)return;
   waiting=next.id;
@@ -479,8 +500,8 @@ function describe(row,info,number,total){
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
   const takes=track?takesAround(track):[];
-  const total=track?takesOf(track).length:0;
-  const number=takes.find(t=>t.track===track)?.number;
+  const total=track?readingsOf(track).length:0;
+  const number=takes.find(t=>t.tracks.includes(track))?.number;
   byId('story').replaceChildren(...describe(row,info,number,total).map(t=>{
     const [,start,title]=/^(.* of )script: (?:S\d+E\d+ )?(.+)$/.exec(t)||[];
     const line=element('p',title===row.name?start+'the script':t);
@@ -498,8 +519,9 @@ function drawFacts(info){
   const {row,track}=opened,area=byId('facts');
   area.replaceChildren(heading('Metadata & context'));
   // Until the details arrive, or for a view saved before they existed, show what the overview knows.
-  const known=[['Recorded',day(track?.date||row.date)],['Duration',fmt(track?track.seconds:row.seconds)],['Type',track?.kind]].filter(([,v])=>v&&v!=='–');
-  const rows=info.facts?.length?info.facts:known;
+  const known=[['Recorded',day(track?.date||row.date)],['Type',track?.kind]];
+  const length=['Length',track?track.seconds&&clock(track.seconds):fmt(row.seconds)];
+  const rows=[length,...info.facts?.length?info.facts:known].filter(([,v])=>v&&v!=='–');
   if(!rows.length){area.append(element('p','No recording details yet.','quiet'));return}
   const list=element('dl');
   for(const [k,v] of rows){
@@ -513,17 +535,20 @@ function openDocument(row,name){
   const id=row.links?.[name];
   return id&&(()=>send('open:'+id));
 }
-// Video above audio, like in an editor. The files on the left are the heads of their lanes, so both share this order,
-// and other takes can follow at the end of the audio files without a gap in the lanes.
-const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!b.video-!!a.video):[];
+// Video above audio, like in an editor, the first take on top. The files on the left are the heads of their lanes,
+// so both share this order, and files without a lane follow below.
+function laneTracks(track){
+  if(!track?.seconds)return [];
+  const shown=new Set([track,...parallelTracks(track),...otherTakes(track)]);
+  return ordered.filter(t=>shown.has(t)).sort((a,b)=>!!b.video-!!a.video);
+}
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
-const otherTakes=(row,tracks)=>row.recordings.filter(t=>!tracks.includes(t));
 // What the head of a lane says below the name: when the device ran, where it dropped out, how sure the position is.
-function trackState({track:t,start,end,by,part},info,length){
+function trackState({track:t,start,end,by,part,other},info,base,length){
   const silent=detailOf(t).silent||[],synced=info.session&&opened.track.session;
-  if(!synced)return clock(t.seconds);
-  return [part&&'part '+part,start>=1||length-end>=1?clock(start)+'–'+clock(end):clock(t.seconds),
-    silent.length&&'no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''),
+  if(!synced||other)return [takeName(t),clock(t.seconds)].filter(Boolean).join(' · ');
+  return [takeName(t),part&&'part '+part,start-base>=1||length-end>=1?clock(start-base)+'–'+clock(end-base):clock(t.seconds),
+    silent.length&&'no signal '+silent.slice(0,2).map(([a,b])=>clock(start-base+a)+'–'+clock(start-base+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''),
     signs[by]].filter(Boolean).join(' · ');
 }
 function drawFiles(info){
@@ -561,10 +586,11 @@ function drawFiles(info){
     const open=openDocument(row,name);
     add(documents,'Related files','document',name,type+(open?' ↗':''),open);
   };
-  for(const t of [...tracks,...otherTakes(row,tracks)].sort((a,b)=>!!b.video-!!a.video)){
-    const place=t.seconds&&axis?.tracks.find(x=>x.track===t);
-    add(recordings,t.video?'Video':'Audio',t.video?'video':'audio',t.name,place||!t.seconds?'':clock(t.seconds),
-      ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track,place&&trackState(place,info,axis.length));
+  const rest=row.recordings.filter(t=>!tracks.includes(t)).sort((a,b)=>!!b.video-!!a.video);
+  for(const t of [...tracks,...rest]){
+    const place=tracks.includes(t)&&axis.tracks.find(x=>x.track===t);
+    add(recordings,!place&&tracks.length?'More files':t.video?'Video':'Audio',t.video?'video':'audio',t.name,place||!t.seconds?'':clock(t.seconds),
+      ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track,place&&trackState(place,info,axis.base,axis.length));
   }
   const scripts=row.kind==='documents'?[]:[...new Set([row.script,...row.documents||[]])].filter(Boolean);
   for(const name of scripts)addDocument('Script',name);
@@ -578,30 +604,19 @@ function drawFiles(info){
 }
 function drawWave(){
   opened.drawn=opened.zoom;
-  const {row,track}=opened,area=byId('wave');
+  const {track}=opened,area=byId('wave');
   const focused=area.contains(document.activeElement)&&document.activeElement.classList.contains('active');
   area.replaceChildren();
   if(!track){area.append(element('p','No recording yet.','quiet'));return}
-  const zoomed=opened.zoom,takes=takesAround(track).filter(x=>!zoomed||x.track===track),longest=Math.max(...takes.map(x=>x.track.seconds)),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
-  for(const {track:t,number} of takes){
-    const active=t===track,info=detailOf(t);
-    const tab=element('button',[takesAround(track).length>1&&'Take '+number,t.seconds&&clock(t.seconds)].filter(Boolean).join(' · ')||'Take','take-tab');
-    tab.setAttribute('aria-pressed',String(active));
-    tab.onclick=()=>{if(!active)openEpisode(row,t)};
-    // A short pickup next to a long take still needs room for its label.
-    const width=x=>Math.max(x.seconds,longest*.36)||1,share=width(t);
-    const part=element('div',undefined,'part'+(active?' active':''));
-    for(const node of [tab,part]){node.style.flexGrow=share}
-    strip.append(tab);
-    part.append(element('span',active?t.name:'','part-name'));
-    if(info.peaks?.length)part.append(zoomed?windowed(info.peaks,260,t.seconds,sessionAxis(t,info).tracks[0].start):
-      envelope(info.peaks,Math.max(2,Math.round(260*share/takes.reduce((a,x)=>a+width(x.track),0)))));
-    else part.append(element('p',info.error||(!t.id?'Refresh the project to load the waveform.':active?'Reading the waveform…':''),'quiet'));
-    if(active)makeSeekable(part,t);
-    else part.onclick=()=>openEpisode(row,t);
-    lane.append(part);
-  }
-  if(zoomed){
+  const info=detailOf(track),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
+  const part=element('div',undefined,'part active');
+  strip.append(element('div',[takeName(track),clock(track.seconds)].filter(Boolean).join(' · '),'take-tab'));
+  part.append(element('span',track.name,'part-name'));
+  if(info.peaks?.length)part.append(opened.zoom?windowed(info.peaks,260,track.seconds,axisOf().start):envelope(info.peaks,260));
+  else part.append(element('p',info.error||(!track.id?'Refresh the project to load the waveform.':'Reading the waveform…'),'quiet'));
+  makeSeekable(part,track);
+  lane.append(part);
+  if(opened.zoom){
     const all=element('button','Show all','take-tab reset');
     all.onclick=()=>zoomTo(null);
     strip.append(all);
@@ -721,7 +736,7 @@ function showText(time,behavior='instant'){
 function placeCursor(){
   const {track,time,zoom}=opened;
   if(!track?.seconds)return;
-  const {start,length}=axisOf(),[a,b]=zoom||[0,length],line=(start+time-a)/(b-a),share=zoom?line:time/track.seconds;
+  const {start,full}=axisOf(),[a,b]=zoom||[0,full],line=(start+time-a)/(b-a),share=zoom?line:time/track.seconds;
   // Set where they are used, a change on the whole page would restyle every transcript line on each frame.
   byId('wave').style.setProperty('--at',share);
   byId('lanes').style.setProperty('--now',line);
@@ -743,15 +758,24 @@ function placeCursor(){
 // The lanes share the session's time axis, so late starts, early stops and dropouts show at a glance.
 function sessionAxis(track,info){
   const places=new Map((info.session||[]).map(p=>[p.id,p]));
+  // Every take starts at 0. Only a part starts where the part before it ends.
+  const readings=readingsOf(track);
+  const startOf=t=>{
+    const parts=readings.find(tracks=>tracks.includes(t));
+    return parts.slice(0,parts.indexOf(t)).reduce((sum,x)=>sum+x.seconds,0);
+  };
+  const base=startOf(track);
   const tracks=[track,...parallelTracks(track)].map(t=>{
     const {offset=0,by='',part}=places.get(t.id)||{};
-    return {track:t,start:offset,end:offset+t.seconds,by,part};
+    return {track:t,start:base+offset,end:base+offset+t.seconds,by,part};
   });
-  return {tracks,length:Math.max(...tracks.map(t=>t.end))};
+  const length=Math.max(...tracks.map(t=>t.end));
+  for(const t of otherTakes(track))tracks.push({track:t,start:startOf(t),end:startOf(t)+t.seconds,other:true});
+  return {tracks,base,length,full:Math.max(...tracks.map(t=>t.end))};
 }
 function axisOf(){
-  const {tracks,length}=sessionAxis(opened.track,detailOf(opened.track));
-  return {start:tracks[0].start,length};
+  const {tracks,length,full}=sessionAxis(opened.track,detailOf(opened.track));
+  return {start:tracks[0].start,length,full};
 }
 // Zoom shows the same stretch in the waveform, the tracks, the markers and the time scale.
 let redraw;
@@ -820,18 +844,19 @@ function drawTracks(){
   const {row,track}=opened,area=byId('lanes'),head=heading('Tracks');
   area.replaceChildren(head);
   if(!track?.seconds){area.append(element('p',track?'The duration is unknown.':'No recording yet.','quiet'));return}
-  const info=detailOf(track),{tracks,length}=sessionAxis(track,info),[from,to]=opened.zoom||[0,length],scale=element('div',undefined,'scale mono');
+  const info=detailOf(track),{tracks,base,length,full}=sessionAxis(track,info),[from,to]=opened.zoom||[0,full],scale=element('div',undefined,'scale mono');
   if(info.playable&&current.indexed){
-    const save=element('button','Export '+tracks.length+(tracks.length===1?' track':' tracks')+' (AAF) ↗');
+    const take=/^Take \d+/.exec(takeName(track))?.[0],count=tracks.filter(t=>!t.other).length,number=count+(count===1?' track':' tracks');
+    const save=element('button','Export '+(!take?number:take+(count>1?', '+number:''))+' (AAF) ↗');
     save.id='aaf';
-    save.title='Save the tracks below in sync as one file, with their audio';
+    save.title='Save the tracks of the selected take in sync as one file, with their audio';
     save.disabled=exporting;
     save.onclick=()=>send('aaf:'+track.id);
     head.append(save);
   }
   for(let i=0;i<5;i++)scale.append(element('span',exact(from+(to-from)*i/4)));
   area.append(scale);
-  function lane(name,fill,cls=''){
+  function lane(name,fill,cls='',other){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
     line.setAttribute('role','group');
     line.setAttribute('aria-label',name);
@@ -840,8 +865,9 @@ function drawTracks(){
     fill(slide,body);
     body.onclick=e=>{
       if(e.target.closest('button'))return;
-      const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,length];
-      seek(a+(e.clientX-box.left)/box.width*(b-a)-tracks[0].start);
+      const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,full],time=a+(e.clientX-box.left)/box.width*(b-a);
+      if(other)openEpisode(row,other.track);
+      seek(time-(other||tracks[0]).start);
     };
     line.append(element('div',name,'track-head'),body);
     area.append(line);
@@ -853,8 +879,8 @@ function drawTracks(){
   };
   const own=tracks[0].start,order=laneTracks(track);
   let video=false;
-  for(const {track:t,start,end} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
-    const several=tracks.length>1,d=detailOf(t);
+  for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
+    const {track:t,start,end,other}=x,d=detailOf(t);
     lane(t.name,slide=>{
       const clip=element('div',undefined,'clip');
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
@@ -864,12 +890,12 @@ function drawTracks(){
         gap.title=text;
         slide.append(gap);
       };
-      if(!several||!info.session)return;
-      if(start>=1)missing(0,start,'Not recording');
+      if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
+      if(start-base>=1)missing(base,start,'Not recording');
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
-      for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start+a)+' to '+clock(start+b));
+      for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
       if(length-end>=1)missing(end,length,'Not recording');
-    },(t===track?'active':'')+(video&&!t.video?' group':''));
+    },(t===track?'active':'')+(video&&!t.video?' group':''),other&&x);
     video=!!t.video;
   }
   if(row.script){
@@ -912,6 +938,16 @@ const runs=segments=>segments.reduce((out,[a,b])=>{
   return out;
 },[]);
 const offScript=info=>runs((info.segments||[]).filter(s=>s[3]===false));
+// The transcript only stores when a passage of a few seconds starts and ends. Inside it a word is placed by its share
+// of the letters, counted over the stretches with sound, so that pauses do not push it away.
+// shortcut: about half a second off, store Whisper's word times in the nightly run if that is not close enough
+function wordTime({peaks},start,end,share){
+  const heard=peaks instanceof Uint8Array?peaks.subarray(Math.round(start*100),Math.round(end*100)):[];
+  const floor=heard.reduce((a,b)=>Math.max(a,b),0)*.08,sound=heard.reduce((n,p)=>n+(p>floor),0);
+  if(!sound||!share)return start+(end-start)*share;
+  let passed=0;
+  return start+heard.findIndex(p=>p>floor&&passed++>=share*sound)/100;
+}
 function drawTranscript(info){
   const {row,track}=opened,area=byId('transcript');
   // No percentage here: the script line in the middle already says how much is read.
@@ -935,8 +971,8 @@ function drawTranscript(info){
     if(last&&start-last.end<3&&(last.text.length<140||!/[.!?…]["“”»«]?$/.test(last.text))&&last.text.length<420){
       last.text+=' '+text;
       last.end=end;
-      last.parts.push([start,text,match]);
-    }else paragraphs.push({start,end,text,parts:[[start,text,match]]});
+      last.parts.push([start,end,text,match]);
+    }else paragraphs.push({start,end,text,parts:[[start,end,text,match]]});
   }
   for(const p of paragraphs){
     const line=element('button',undefined,'line'),head=element('span',undefined,'line-head');
@@ -945,17 +981,18 @@ function drawTranscript(info){
     if(voices.length===1)head.append(element('b',voices[0]),' ');
     head.append(element('span',clock(p.start),'time'));
     const words=element('span');
-    for(const [start,text,match] of p.parts){
-      if(words.childNodes.length)words.append(' ');
-      if(match===false){
-        const off=element('span',text,'off');
-        off.start=start;
-        off.title='Not in the script';
-        words.append(off);
-      }else words.append(text);
+    for(const [start,end,text,match] of p.parts){
+      const passage=element('span',undefined,match===false?'off':'');
+      if(match===false)passage.title='Not in the script';
+      for(const {0:said,index} of text.matchAll(/\S+/g)){
+        const word=element('span',said,'word');
+        word.time=()=>wordTime(info,start,end,index/text.length);
+        passage.append(index?' ':'',word);
+      }
+      words.append(words.childNodes.length?' ':'',passage);
     }
     line.append(head,words);
-    line.onclick=e=>seek(e.target.start??p.start);
+    line.onclick=e=>seek(e.target.time?.()??p.start);
     lines.append(line);
   }
   if(!paragraphs.length)lines.append(element('p',!track?'No recording yet.':!track.id?'Refresh the project to load the transcript.':
