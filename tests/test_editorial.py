@@ -39,6 +39,9 @@ class ScriptTest(unittest.TestCase):
         self.assertFalse(editorial.review(docs, {})["S1E7"]["longer_version"])
         docs.append(("S1E7 other.txt", END))
         self.assertEqual(editorial.review(docs, {})["S1E7"], {"status": "ambiguous"})
+        self.assertEqual(editorial.review(docs, {"S1E7.wav": {"transcript": paragraph("ending")}})["S1E7"]["script"], "S1E7 other.txt")
+        docs.append(("S1E7 third.txt", END+"\n"+BODY))  # fits the recording just as well
+        self.assertEqual(editorial.review(docs, {"S1E7.wav": {"transcript": paragraph("ending")}})["S1E7"], {"status": "ambiguous"})
 
     def test_conflicting_episode_numbers_and_tiny_correction(self):
         self.assertIsNone(editorial.episode("S1E7.wav", "S2E7.txt"))
@@ -87,7 +90,8 @@ class ScriptTest(unittest.TestCase):
 class IntegrationTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.multiple(scan, CACHE_DIR=self.root/"cache", PROJECT_DIR=str(self.root),
+        downloads = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.multiple(scan, CACHE_DIR=self.root/"cache", DOWNLOAD_DIR=downloads, PROJECT_DIR=str(self.root),
                                               PROJECT_FOLDER_ID="", LANG="en", SHARED_FOLDER_ID=""))
         self.enterContext(mock.patch.object(scan, "walk", return_value=[]))
         self.sent = self.enterContext(mock.patch.object(scan, "send_email"))
@@ -104,6 +108,7 @@ class IntegrationTest(unittest.TestCase):
             report = (scan.CACHE_DIR/"script_review.json").read_text()
             self.assertNotIn(START, report)
             self.assertEqual(json.loads(report)["S1E9"]["gap"], gap)
+            self.assertEqual((scan.DOWNLOAD_DIR/"S1E9 script.txt").read_text(), text)  # known recordings get it as well
         self.sent.assert_not_called()
 
     def test_main_with_no_new_audio(self):
