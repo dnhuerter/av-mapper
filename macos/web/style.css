@@ -402,8 +402,6 @@ button.script-name:hover{color:var(--red)!important}
 .line-head .time{display:inline;font:12px Mono;color:var(--soft);margin-left:4px}
 .line:hover{background:#16161409}
 .line[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
-#keys{display:flex;gap:20px;justify-content:center;color:var(--soft);font-size:12px;margin-top:12px!important}
-#keys kbd{font:11px Mono;color:var(--ink);background:#1616140d;border-radius:4px;padding:2px 6px;margin-right:3px}
 /* In a low window the facts and other takes scroll, so that the documents above stay in view. */
 @media(min-width:1001px) and (max-height:860px){#heads{contain:size}#episodeContent{grid-template-rows:minmax(0,1fr) fit-content(22%) auto}}
 @media(max-width:1000px){
@@ -418,7 +416,6 @@ button.script-name:hover{color:var(--red)!important}
   #episode{padding:0 4.1vw 20px}
   #board header{flex-wrap:wrap;gap:4px 14px;padding-block:12px}
   #episodeMeta{order:1;flex-basis:100%}
-  #keys{display:none}
   .track-head{display:block}
   #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "heads" "files" "facts"}
   .lines{flex:none;max-height:60vh}
