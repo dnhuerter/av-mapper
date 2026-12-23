@@ -317,7 +317,7 @@ function showPlot(which){
   }else showTimeline(timelineOffset);
 }
 const episode=byId('episode'), listing=byId('listing');
-let details=new Map(), waiting, opened, returnTarget, slide;
+let details=new Map(), exporting=false, waiting, opened, returnTarget, slide;
 
 const clock=s=>{
   s=Math.max(0,Math.floor(s));
@@ -326,6 +326,7 @@ const clock=s=>{
 };
 const icons={
   audio:'M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14M22 10v4',
+  video:'M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5',
   document:'M6 2.5h8l4 4v15H6zM14 2.5v4h4M9 12h6M9 16h6'
 };
 function icon(name){
@@ -338,17 +339,26 @@ function bars(peaks){
   pic.append(svg('path',{d:peaks.map((p,i)=>'M'+(i+.5)+' '+(50-Math.max(.6,p*48))+'V'+(50+Math.max(.6,p*48))).join('')}));
   return pic;
 }
-function heading(text,side){
+function heading(text,side,alert){
   const row=element('div',undefined,'part-head');
   row.append(element('h3',text));
-  if(side)row.append(element('span',side,'accent'));
+  if(side)row.append(element('span',side,alert?'accent':''));
   return row;
 }
 
 // Other files of the same session run in parallel. Everything else in the group is another take.
 const sameSession=(a,b)=>a!==b&&!!a.session&&a.session===b.session;
-function takesAround(row,track){
-  const all=ordered.filter(t=>t.row===track.row&&!sameSession(t,track));
+// One entry per session, the shown track stands for its own.
+function takesOf(track){
+  const seen=new Set();
+  return ordered.filter(t=>{
+    if(t.row!==track.row||sameSession(t,track)||seen.has(t.session))return false;
+    if(t.session)seen.add(t.session);
+    return true;
+  });
+}
+function takesAround(track){
+  const all=takesOf(track);
   const at=all.indexOf(track),first=Math.max(0,Math.min(at-1,all.length-4));
   return all.slice(first,first+4).map((t,i)=>({track:t,number:first+i+1}));
 }
@@ -357,7 +367,7 @@ function parallelTracks(track){return ordered.filter(t=>sameSession(t,track)).sl
 // One request at a time. The next one is chosen from what is on screen, so quick swiping leaves no backlog.
 function requestDetails(){
   if(waiting||!opened?.track)return;
-  const needed=[opened.track,...parallelTracks(opened.track),...takesAround(opened.row,opened.track).map(t=>t.track)];
+  const needed=[opened.track,...parallelTracks(opened.track),...takesAround(opened.track).map(t=>t.track)];
   const next=needed.find(t=>t.id&&!details.has(t.id));
   if(!next)return;
   waiting=next.id;
@@ -412,6 +422,8 @@ function describe(row,info,number,total){
     const off=offScript(info).length,compared=info.segments?.some(s=>s[3]!=null);
     lines.push((total>1?'Take '+number+' of '+total:'Only take')+(!compared?'':off?', '+off+(off===1?' passage leaves':' passages leave')+' the script':', follows the script')+'.');
   }
+  const together=parallelTracks(track||{}).length+1;
+  if(together>1)lines[0]=(lines[0]||'Recording.').replace(/\.$/,'')+', one of '+together+' tracks recorded together.';
   const check=/^Check /.test(row.status)||!track;
   const state=check?row.note:row.status==='Mastered'?'Already mastered.':
     [row.status==='In edit'?'In edit':info.ready?'Ready to edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
@@ -420,9 +432,10 @@ function describe(row,info,number,total){
 }
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
-  const takes=track?takesAround(row,track):[];
-  const total=track?ordered.filter(t=>t.row===track.row&&!sameSession(t,track)).length:0;
+  const takes=track?takesAround(track):[];
+  const total=track?takesOf(track).length:0;
   const number=takes.find(t=>t.track===track)?.number;
+  byId('episodeStatus').classList.toggle('accent',/^Check /.test(row.status));
   byId('episodeStatus').textContent=[row.status,total>1?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
   byId('story').replaceChildren(...describe(row,info,number,total).map(t=>element('p',t)));
   drawFacts(info);
@@ -436,17 +449,15 @@ function drawFacts(info){
   area.replaceChildren(heading('Metadata & context'));
   // Until the details arrive, or for a view saved before they existed, show what the overview knows.
   const known=[['Recorded',day(track?.date||row.date)],['Duration',fmt(track?track.seconds:row.seconds)],['Type',track?.kind]].filter(([,v])=>v&&v!=='–');
-  const groups=info.facts?.length?info.facts:known.length?[['Recording',known]]:[];
-  for(const [title,rows] of groups){
-    const list=element('dl');
-    for(const [k,v] of rows){
-      const value=element('dd',v);
-      if(k==='Quality')value.className='accent';
-      list.append(element('dt',k),value);
-    }
-    area.append(element('h4',title,'mono'),list);
+  const rows=info.facts?.length?info.facts:known;
+  if(!rows.length){area.append(element('p','No recording details yet.','quiet'));return}
+  const list=element('dl');
+  for(const [k,v] of rows){
+    const value=element('dd',v);
+    if(k==='Quality'&&parseInt(v)<=3)value.className='accent';
+    list.append(element('dt',k),value);
   }
-  if(!groups.length)area.append(element('p','No recording details yet.','quiet'));
+  area.append(list);
 }
 function openDocument(row,name){
   const id=row.links?.[name];
@@ -467,7 +478,7 @@ function drawFiles(info){
     item.append(line);
     list.append(item);
   }
-  const addRecording=(list,t)=>add(list,'audio',t.name,[t.kind,fmt(t.seconds)].filter(v=>v&&v!=='–').join(', ')||'Recording',
+  const addRecording=(list,t)=>add(list,t.video?'video':'audio',t.name,[t.video?'Camera sound':t.kind,fmt(t.seconds)].filter(v=>v&&v!=='–').join(', ')||'Recording',
     ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track);
   const addDocument=(list,name,about)=>{
     const open=openDocument(row,name);
@@ -494,7 +505,7 @@ function drawWave(){
   const focused=area.contains(document.activeElement)&&document.activeElement.classList.contains('active');
   area.replaceChildren();
   if(!track){area.append(element('p','No recording yet.','quiet'));return}
-  const takes=takesAround(row,track),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
+  const takes=takesAround(track),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
   for(const {track:t,number} of takes){
     const active=t===track,info=detailOf(t);
     const tab=element('button','Take '+number+(t.seconds?': '+fmt(t.seconds):''),'take-tab');
@@ -536,6 +547,13 @@ function makeSeekable(part,track){
     seek(opened.time+step);
   };
 }
+function receiveExport(info){
+  exporting=!!info.busy;
+  if(byId('aaf'))byId('aaf').disabled=exporting;
+  if(info.busy)notice('Writing the AAF…');
+  else if(info.error)notice(info.error,6000);
+  else notice('AAF saved, '+info.saved+(info.saved===1?' track.':' tracks in sync.')+(info.clock?' Some positions are only estimated by clock.':''),6000);
+}
 // The Mac app plays the original. It reports the position, the view only follows.
 function stopPlayback(){
   if(opened?.playing)send('pause');
@@ -572,7 +590,7 @@ function moveTo(time){
 }
 function placeCursor(){
   const {track,time}=opened,share=track?.seconds?time/track.seconds:0;
-  episode.style.setProperty('--at',share*100+'%');
+  episode.style.setProperty('--at',share);
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
@@ -581,11 +599,29 @@ function placeCursor(){
   cursor.dataset.time=clock(time);
   cursor.classList.toggle('left',share>.8);
 }
+// The lanes share the session's time axis, so late starts, early stops and dropouts show at a glance.
+function sessionAxis(track,info){
+  const places=new Map((info.session||[]).map(p=>[p.id,p]));
+  const tracks=[track,...parallelTracks(track)].map(t=>{
+    const {offset=0,by='',part}=places.get(t.id)||{};
+    return {track:t,start:offset,end:offset+t.seconds,by,part};
+  });
+  return {tracks,length:Math.max(...tracks.map(t=>t.end))};
+}
+const signs={sound:'',reference:'',device:'',clock:'≈ by clock','':'not synced'};
 function drawTracks(){
-  const {row,track}=opened,area=byId('lanes');
-  area.replaceChildren(heading('Tracks'));
+  const {row,track}=opened,area=byId('lanes'),head=heading('Tracks');
+  area.replaceChildren(head);
   if(!track?.seconds){area.append(element('p',track?'The duration is unknown.':'No recording yet.','quiet'));return}
-  const info=detailOf(track),length=track.seconds,scale=element('div',undefined,'scale mono');
+  const info=detailOf(track),{tracks,length}=sessionAxis(track,info),scale=element('div',undefined,'scale mono');
+  if(info.playable&&current.indexed){
+    const save=element('button','Export AAF ↗');
+    save.id='aaf';
+    save.title='Save all tracks of this recording in sync';
+    save.disabled=exporting;
+    save.onclick=()=>send('aaf:'+track.id);
+    head.append(save);
+  }
   for(let i=0;i<5;i++)scale.append(element('span',clock(length*i/4)));
   area.append(scale);
   function lane(name,fill,cls=''){
@@ -601,20 +637,48 @@ function drawTracks(){
     node.style.width=(end-start)/length*100+'%';
     return node;
   };
-  const audio=(t,cls)=>lane(t.name,body=>{
-    const d=detailOf(t),start=t===track?0:(d.offset||0)-(info.offset||0);
-    const clip=place(element('div',undefined,'clip'),start,start+t.seconds);
-    if(d.peaks?.length)clip.append(bars(d.peaks));
-    body.append(clip);
-  },cls);
-  audio(track,'active');
-  for(const t of parallelTracks(track))audio(t);
-  if(!row.script)return;
+  const own=tracks[0].start,notes=[];
+  episode.style.setProperty('--own',own/length);
+  episode.style.setProperty('--share',track.seconds/length);
+  for(const {track:t,start,end,by,part} of tracks){
+    const several=tracks.length>1,d=detailOf(t),events=[];
+    lane(t.name,body=>{
+      const clip=place(element('div',undefined,'clip'),start,end);
+      if(d.peaks?.length)clip.append(bars(d.peaks));
+      body.append(clip);
+      const missing=(a,b,text)=>{
+        const gap=place(element('div',undefined,'missing'),a,b);
+        gap.title=text;
+        body.append(gap);
+      };
+      if(!several||!info.session)return;
+      if(start>=1){missing(0,start,'Not recording');events.push('starts at '+clock(start))}
+      // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
+      const silent=d.silent||[];
+      for(const [a,b] of silent)missing(start+a,start+b,'No signal '+clock(start+a)+' to '+clock(start+b));
+      if(silent.length)events.push('no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''));
+      if(length-end>=1){missing(end,length,'Not recording');events.push('stops at '+clock(end))}
+      if(signs[by])body.append(element('span',signs[by],'sync-sign mono'));
+    },t===track?'active':'');
+    if(events.length)notes.push([t.name+(part?' (part '+part+')':''),events.join(', ')]);
+  }
+  if(row.script)drawScriptLane(row,track,info,own,lane,place);
+  if(notes.length){
+    const list=element('ul',undefined,'gaps');
+    for(const [name,text] of notes){
+      const item=element('li');
+      item.append(element('b',name),' '+text);
+      list.append(item);
+    }
+    area.append(list);
+  }
+}
+function drawScriptLane(row,track,info,own,lane,place){
   const spoken=info.segments||[];
   lane(row.script,body=>{
-    for(const [a,b] of runs(spoken.filter(s=>s[3])))body.append(place(element('i'),a,b));
+    for(const [a,b] of runs(spoken.filter(s=>s[3])))body.append(place(element('i'),own+a,own+b));
     for(const [a] of offScript(info)){
-      const node=place(element('button',undefined,'node'),a,a);
+      const node=place(element('button',undefined,'node'),own+a,own+a);
       node.setAttribute('aria-label','Off script at '+clock(a));
       node.title='Off script at '+clock(a);
       node.onclick=()=>seek(a);
@@ -633,7 +697,7 @@ const offScript=info=>runs((info.segments||[]).filter(s=>s[3]===false));
 function drawTranscript(info){
   const {row,track}=opened,area=byId('transcript');
   const match=info.match!=null?Math.round(info.match*100)+'%':'';
-  area.replaceChildren(heading(match||row.script?'Transcript & script match':'Transcript',match));
+  area.replaceChildren(heading(match||row.script?'Transcript & script match':'Transcript',match,info.match<.5));
   if(row.script){
     const open=openDocument(row,row.script),name=element(open?'button':'p',row.script+(open?' ↗':''),'quiet script-name');
     if(open)name.onclick=open;
@@ -935,6 +999,7 @@ window.accept=(event,payload)=>{
   if(event==='progress'&&!checking.hidden)showProgress(payload);
   if(event==='detail')receiveDetail(payload);
   if(event==='playback')receivePlayback(payload);
+  if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
   if(event==='driveError'){
     busy(false);

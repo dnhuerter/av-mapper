@@ -2,10 +2,12 @@
 
 recording.py <id> <cache>            a recording from the linked archive
 recording.py <id> <docs> <audio>     a recording from a folder preview
+recording.py --aaf <file> <id> <cache>  all tracks of its session in sync as one AAF
 """
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,11 +17,12 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import daw
 import detection
 import editorial
 import releases
 import timeline
-from snapshot import AUDIO, files, ident, load
+from snapshot import AUDIO, VIDEO, files, ident, load
 
 BINS = 480
 RATE = 8000
@@ -33,8 +36,24 @@ def convert(source, target):
                    check=True,timeout=240,capture_output=True)
 
 
+def silences(audio):
+    """Stretches of at least 3 s without any signal (below -80 dBFS), as [start, end] in seconds.
+    Room tone is louder than that, so this is a muted, gated or dropped channel, not a pause in speech."""
+    audio.rewind()
+    out, at = [], 0.0
+    while part := array('h',audio.readframes(RATE//4)):
+        end = at+len(part)/RATE
+        if max(max(part),-min(part))<=3:
+            if out and out[-1][1]==at:
+                out[-1][1] = end
+            else:
+                out.append([at,end])
+        at = end
+    return [[a,b] for a,b in out if b-a>=3]
+
+
 def waveform(path):
-    """Loudest sample per slice, 0 to 1 relative to the peak of the file."""
+    """Loudest sample per slice, 0 to 1 relative to the peak of the file, and the stretches without signal."""
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder)/'mono.wav'
         convert(path, target)
@@ -44,8 +63,9 @@ def waveform(path):
             for i in range(min(BINS,total)):
                 part = array('h',audio.readframes((i+1)*total//BINS-i*total//BINS if total>BINS else 1))
                 peaks.append(max(max(part),-min(part)) if part else 0)
+            quiet = silences(audio)
     top = max(peaks,default=0) or 1
-    return [round(p/top,3) for p in peaks]
+    return [round(p/top,3) for p in peaks], quiet
 
 
 def report_for(path, track):
@@ -57,6 +77,52 @@ def report_for(path, track):
         if not report.get('original') and report.get('file')==Path(path).name:
             return report
     return {}
+
+
+def session_tracks(archive, path):
+    """Every track of the same session with its report, and the session itself."""
+    key = archive[path].get('session')
+    members = [(p,t,report_for(p,t)) for p,t in archive.items() if p==path or key and t.get('session')==key]
+    group = next((r['session'] for p,_,r in members if p==path and r.get('session')),{})
+    return members, group
+
+
+def in_sync(archive, path):
+    """Place of every track on the session's time axis, and how it got there: by sound, by the devices' clocks,
+    on the same device, or unknown (then it is shown at the start and marked)."""
+    members, group = session_tracks(archive,path)
+    sync = group.get('sync') or {}
+    out = []
+    for p,_,report in members:
+        found = sync.get(detection.track_key(report)) if report.get('file') else None
+        if found:
+            out.append(dict(id=ident(p),offset=found.get('offset_s') or 0,by=found.get('by') or '',part=found.get('part')))
+        else:  # no sync at all means one device with one clock, see detection.group_sessions
+            out.append(dict(id=ident(p),offset=0,by='' if sync or not report else 'device'))
+    start = min(t['offset'] for t in out)
+    return [dict(t,offset=round(t['offset']-start,2)) for t in out]
+
+
+def export_aaf(target, key, cache):
+    """The session as one AAF with the audio embedded. Originals are only read."""
+    archive = load(cache/'archive_index.json')
+    path = next(p for p in archive if ident(p)==key)
+    members, group = session_tracks(archive,path)
+    if any(not Path(p).is_file() for p,_,_ in members):
+        return dict(error='Connect the drive with all originals of this recording first.')
+    if len(members)>1 and any(not t['by'] for t in in_sync(archive,path)):
+        return dict(error='These tracks have no sync yet, so an AAF would line them up wrongly.')
+    ffmpeg = next((f for f in (shutil.which('ffmpeg'),'/opt/homebrew/bin/ffmpeg','/usr/local/bin/ffmpeg',
+                               str(Path.home()/'.local/ffmpeg/bin/ffmpeg')) if f and Path(f).is_file()),None)
+    if not ffmpeg:
+        return dict(error='The AAF export needs ffmpeg.')
+    reports = [dict(r or {'file':Path(p).name},original=p,display_name=Path(p).stem,duration_s=t.get('duration_s')) for p,t,r in members]
+    group = dict(group,files=[detection.track_key(r) for r in reports])
+    tracks = daw.layout(group,reports)
+    if not daw.aaf(Path(target),Path(target).stem,tracks,ffmpeg):
+        return dict(error='The AAF export needs the Python package pyaaf2.')
+    clock = any(s.get('by')=='clock' for s in (group.get('sync') or {}).values())
+    return dict(saved=len(tracks),clock=clock)
 
 
 def transcript(cache, path, track):
@@ -88,10 +154,16 @@ def on_script(segments, text):
     return [None if n<4 else f*2>=n for n,f in zip(size,found)]
 
 
-def script_text(cache, name):
+def script_text(cache, name, code=None):
     # shortcut: only scripts exported to the default downloads folder, read AVMAPPER_DOWNLOAD_DIR if someone moves it
-    file = cache.parent/'downloads'/(re.sub(r'[\\/:]+','_',name)+'.txt')
-    return file.read_text(encoding='utf-8',errors='ignore') if file.is_file() else ''
+    file = cache.parent/'downloads'/(re.sub(r'[\\/:]+','_',name or '')+'.txt')
+    if not name or not file.is_file():
+        # The index may lack the script although a single export carries the episode's code.
+        same = [f for f in file.parent.glob('*.txt') if code and editorial.episode(f.name)==code]
+        if len(same)!=1:
+            return '',name
+        file = same[0]
+    return file.read_text(encoding='utf-8',errors='ignore'),name or file.stem
 
 
 def facts(track, report):
@@ -100,22 +172,26 @@ def facts(track, report):
     speakers = [s['name'] for s in report.get('speakers') or [] if s.get('name')] or track.get('people') or []
     score = quality.get('score') or track.get('score')
     rate, channels = report.get('sample_rate'), report.get('channels')
-    form = [f'{rate/1000:g} kHz' if rate else '', {1:'Mono',2:'Stereo'}.get(channels,f'{channels} channels' if channels else ''),
-            (report.get('codec') or '').upper().replace('_',' ')]
+    codec = report.get('codec') or ''
+    bits = re.match(r'pcm_[sf](\d+)',codec)
+    form = [f'{rate/1000:g} kHz' if rate else '', bits[1]+'-bit' if bits else codec.upper(),
+            {1:'Mono',2:'Stereo'}.get(channels,f'{channels} channels' if channels else '')]
     def number(key, unit):
         return '' if quality.get(key) is None else f'{quality[key]:g} {unit}'
-    groups = [
-        ('Sound',[('Quality',f'{score}/5' if score else ''),('Noise floor',number('noise_floor_dbfs','dBFS')),
-                  ('Speech to noise',number('snr_db','dB')),('Level spread',number('level_spread_db','dB')),
-                  ('Room',REVERB.get(room.get('reverb'),'')),
-                  ('Speech',f"{report['speech_ratio']:.0%}" if report.get('speech_ratio') is not None else '')]),
-        ('Production',[('Voices',', '.join(speakers)),('Place',', '.join(dict.fromkeys(where))),
-                       ('Recorded',(track.get('recorded_at') or '').replace('T',' ')[:16]),
-                       ('Script',Path(track.get('script') or '').name)]),
-        ('Device & format',[('Device',track.get('device') or report.get('device') or ''),
-                            ('Source',(track.get('source_app') or track.get('source') or '').replace('_',' ').capitalize()),
-                            ('Format',' · '.join(f for f in form if f)),('Drive',track.get('drive') or '')])]
-    return [[title,[[k,v] for k,v in rows if v]] for title,rows in groups if any(v for _,v in rows)]
+    floor = quality.get('noise_floor_dbfs')
+    # Below 16-bit resolution there is no room tone left: a gate or an edit muted the pauses.
+    rows = [('Quality',f'{score}/5' if score else ''),
+            ('Noise floor','Pauses are muted' if floor is not None and floor<-96 else number('noise_floor_dbfs','dBFS')),
+            ('Speech to noise',number('snr_db','dB') if floor is None or floor>=-96 else ''),
+            ('Level spread',number('level_spread_db','dB')),
+            ('Room',REVERB.get(room.get('reverb'),'')),
+            ('Speech',f"{report['speech_ratio']:.0%}" if report.get('speech_ratio') is not None else ''),
+            ('Voices',', '.join(speakers)),('Place',', '.join(dict.fromkeys(where))),
+            ('Recorded',(track.get('recorded_at') or '').replace('T',' ')[:16]),
+            ('Device',track.get('device') or report.get('device') or ''),
+            ('Source',(track.get('source_app') or track.get('source') or '').replace('_',' ').capitalize()),
+            ('Format',' · '.join(f for f in form if f)),('Drive',track.get('drive') or '')]
+    return [[k,v] for k,v in rows if v]
 
 
 PURPOSE = {'interview':'Interview', 'ambience':'Ambience', 'field':'Field recording', 'memo':'Voice memo', 'whatsapp':'WhatsApp message'}
@@ -123,54 +199,99 @@ REDO = re.compile(r'korrek|correct|pickup|retake',re.I)
 PART = re.compile(r'(?:part|teil)[ _-]*0*(\d+)',re.I)
 
 
-def purpose(path, track, voices, seconds):
+def same_audio(one, two):
+    """True if two transcripts run in step: an edited copy keeps the timing between inserts, a new reading drifts."""
+    def starts(segments):
+        out = {}
+        for s in segments:
+            out.setdefault(tuple(editorial._words(s['text'])[:4]),[]).append(s['start'])
+        return {k:v[0] for k,v in out.items() if len(k)==4 and len(v)==1}
+    a,b = starts(one),starts(two)
+    shifts = [b[k]-a[k] for k in sorted(a.keys()&b.keys(),key=a.get)]
+    steps = [abs(y-x)<.5 for x,y in zip(shifts,shifts[1:])]
+    return sum(steps)*4>=len(steps)*3 if len(steps)>=10 else None
+
+
+def read_before(cache, archive, path, track, code):
+    """Is this a new reading of an earlier recording of the episode? None if there is no evidence either way."""
+    said, when = track.get('transcript'), track.get('recorded_at') or ''
+    for other,t in archive.items():
+        if not said or not code or other==path or not '' < (t.get('recorded_at') or '')[:10] < when[:10]:
+            continue
+        words = editorial._words(t.get('transcript') or '')
+        if len(words)<300 or editorial.episode(other,t.get('script'))!=code:
+            continue
+        parts = [' '.join(words[i:i+30]) for i in range(0,len(words),30)]
+        same = same_audio(transcript(cache,other,t),transcript(cache,path,track))
+        if same is not None and editorial.read_share(parts,[said])>=.9:
+            return not same
+
+
+def purpose(path, track, voices, seconds, full=False, again=None):
     """What the recording is for in the project. Only says what names, voices and the index support."""
     name = Path(path).stem
     kind = timeline.recording_kind(track)
     code = editorial.episode(path,track.get('script'),*Path(track.get('relative_folder') or '').parts)
     who = ' and '.join(voices) if len(voices)<3 else ', '.join(voices[:-1])+' and '+voices[-1]
-    if REDO.search(name) and seconds and seconds<300:
+    if Path(path).suffix.lower() in VIDEO or track.get('source')=='camera':
+        what = 'Camera sound'
+    elif REDO.search(name) and seconds and seconds<300:
         what = 'Short correction'
     elif kind=='studio':
         # One voice in the studio for an episode is its host track. Without an episode the role stays open.
         what = 'Host recording' if code and len(voices)==1 else 'Studio recording'
-        if REDO.search(name):
-            what = 'Corrected '+what.lower()
+        if again:
+            what = 'Complete new '+what.lower()
+        elif REDO.search(name):
+            what = ('Complete corrected ' if full and again is None else 'Corrected ')+what.lower()
     else:
         what = PURPOSE.get(kind,'Recording')
     if who:
         what += (' with ' if kind in ('interview','field') or len(voices)>1 else ' by ')+who
     if code:
-        what += ' for episode '+code.split('E')[1]
+        what += ' for season '+code[1:].replace('E',', episode ')
     part = PART.search(name)
     return what+(', part '+part[1] if part else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
-COMPLETE = 'Complete script of the episode read.'
-
-
-def completeness(share, remaining):
+def script_line(title, share, remaining, body=(), said=()):
+    """How much of the script is on the recording. Passages can only be named while the script text is here."""
+    title = re.sub(r'\.(txt|md|docx?|pdf)$','',title,flags=re.I)
     if share>=.9 and not remaining:
-        return COMPLETE
-    return f'Covers about {share:.0%} of the script.' if share>=.1 else ''
-
-
-def script_status(cache, path, track, text):
-    """Interviews are never compared with a script. The review covers all takes of an episode together."""
-    if timeline.recording_kind(track)=='interview' or not track.get('transcript'):
+        return 'Full recording of script: '+title
+    if share<.1:
         return ''
+    line = f'{share:.0%} of script: {title}.'
+    open_ = editorial.gaps(body,said)
+    last = editorial.coverage(body,said)['last'] if body else 0
+    missing = [g for g in open_ if g[0]<last]
+    if missing:
+        size = lambda g: sum(len(p.split()) for p in body[g[0]:g[1]+1])  # noqa: E731
+        shown = sorted(sorted(missing,key=size,reverse=True)[:2])
+        line += ' Missing: '+', '.join('“'+' '.join(body[a].split()[:5])+' …”' for a,_ in shown)
+        line += f' and {len(missing)-2} more.' if len(missing)>2 else '.'
+    if remaining and last:
+        line += ' Ended after “… '+' '.join(body[last-1].split()[-5:])+'”.'
+    return line
+
+
+def script_status(cache, path, track, text, title):
+    """The line about the script and whether all of it is read. Interviews are never compared with a script."""
+    share, remaining, body, said = 0, 0, (), [track.get('transcript') or '']
+    if timeline.recording_kind(track)=='interview' or not said[0]:
+        return '', False
     if text:
         body = editorial.split_script(text)[0]
-        said = [track['transcript']]
-        return completeness(editorial.read_share(body,said),editorial.coverage(body,said)['remaining'])
-    code = editorial.episode(path,track.get('script'))
-    review = load(cache/'script_review.json',{}).get(code) or {}
-    takes = [p for p,t in load(cache/'archive_index.json').items() if editorial.episode(p,t.get('script'))==code]
-    if len(takes)!=1 or review.get('status')!='matched':
-        return ''
-    if 'read' in review:
-        return completeness(review['read'],review.get('remaining'))
-    return 'Script read through to the end.' if review.get('remaining')==0 else ''
+        share, remaining = editorial.read_share(body,said), editorial.coverage(body,said)['remaining']
+    else:
+        # The review covers all takes of an episode together, so it only speaks for a single one.
+        code = editorial.episode(path,track.get('script'))
+        review = load(cache/'script_review.json',{}).get(code) or {}
+        takes = [p for p,t in load(cache/'archive_index.json').items() if editorial.episode(p,t.get('script'))==code]
+        if len(takes)==1 and review.get('status')=='matched':
+            title = title or review.get('script')
+            share, remaining = review.get('read') or 0, review.get('remaining')
+    return script_line(title,share,remaining,body,said) if title else '', share>=.9 and not remaining
 
 
 def cut_due(cache, code, today=None):
@@ -230,7 +351,9 @@ def detail(key, folders):
         track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,{})[0])
     result = dict(id=key,facts=facts(track,report),assignment=assignment(track,report),peaks=[],segments=[])
     segments = transcript(cache,path,track) if cache else []
-    text = script_text(cache,track['script']) if segments and track.get('script') else ''
+    interview = timeline.recording_kind(track)=='interview'  # never compared with a script
+    code = editorial.episode(path,track.get('script'))
+    text, title = script_text(cache,track.get('script'),code) if segments and not interview else ('',track.get('script'))
     marks = on_script(segments,text) if text else [None]*len(segments)
     match = report.get('script_fidelity')
     if match is None and text:
@@ -240,29 +363,33 @@ def detail(key, folders):
     voices = sorted(report.get('speakers') or [],key=lambda s:-(s.get('share') or 0))
     result['voices'] = [v.get('name') or 'Voice '+str(n) for n,v in enumerate(voices,1)] or track.get('people') or []
     names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []
-    result['about'] = [line for line in (purpose(path,track,names,track.get('duration_s') or 0),
-                                         script_status(cache,path,track,text) if cache else '') if line]
-    done = result['about'][1:]==[COMPLETE]
+    line, done = script_status(cache,path,track,text,title) if cache else ('',False)
+    again = read_before(cache,archive,path,track,code) if cache else None
+    result['about'] = [t for t in (purpose(path,track,names,track.get('duration_s') or 0,done,again),line) if t]
     quality = (report.get('quality') or {}).get('score') or track.get('score') or 0
     result['ready'] = done and quality>=4 and report.get('cut_off') is False
-    result['due'] = cut_due(cache,editorial.episode(path,track.get('script'))) if cache else ''
-    session = report.get('session') or {}
-    own = (session.get('sync') or {}).get(detection.track_key(report)) if report.get('file') else None
-    result['offset'] = (own or {}).get('offset_s',0)
+    result['due'] = cut_due(cache,code) if cache else ''
+    result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():
         result['error'] = 'The original is not connected right now.'
         return result
     result['path'] = str(path)  # for the native player only, the app never passes it to the view
     try:
-        result['peaks'] = waveform(path)
+        result['peaks'],result['silent'] = waveform(path)
     except (OSError,subprocess.SubprocessError,wave.Error,EOFError):
         result['error'] = 'The waveform could not be read.'
     return result
 
 
 if __name__=='__main__':
-    try:
-        info = detail(sys.argv[1],sys.argv[2:])
-    except (OSError,ValueError,TypeError,KeyError):
-        info = dict(id=sys.argv[1],error='Details could not be read. Refresh the project.')
+    if sys.argv[1]=='--aaf':
+        try:
+            info = export_aaf(sys.argv[2],sys.argv[3],Path(sys.argv[4]))
+        except (OSError,ValueError,TypeError,KeyError,StopIteration,subprocess.SubprocessError):
+            info = dict(error='The AAF could not be written.')
+    else:
+        try:
+            info = detail(sys.argv[1],sys.argv[2:])
+        except (OSError,ValueError,TypeError,KeyError):
+            info = dict(id=sys.argv[1],error='Details could not be read. Refresh the project.')
     print(json.dumps(info,ensure_ascii=False,allow_nan=False))

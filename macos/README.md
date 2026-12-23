@@ -16,9 +16,13 @@ The overview progress line follows four equally weighted steps. These group the 
 
 Up to twelve recordings appear individually. Larger timelines group older recordings by date, keeping the latest dated recording directly accessible. Takes from the same day or without dates can be browsed by number. Choose a group to narrow the timeline and list. Use the back arrow or Escape for one level, or select Project again to see the whole project. Today marks the current local date.
 
-Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. The selected take is red.
+Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. The selected take is black, red only marks what needs attention: dropouts, passages off script, open checks.
 
-The text at the top says what the recording is for, how much of the script it covers, which take it is and where the edit stands. Lines without evidence are left out. The files on the left sit level with their lanes, and a click on the script opens it in Google Drive.
+The text at the top says what the recording is for, how much of the script it covers, which take it is and where the edit stands. Lines without evidence are left out. A script is named as fully recorded, or with its share, the largest missing passages and where the reading ended. A correction counts as a complete new recording only if an earlier recording of the episode is read again in full and the timing shows it is not an edited copy. The files on the left sit level with their lanes, and a click on the script opens it in Google Drive.
+
+Tracks of one session share a time axis: several microphones of a recorder, a second device, a camera. Hatched parts show where a device starts late, stops early or has no signal for at least 3 seconds, and a line below names them. Positions come from the nightly run, by sound where possible. A badge marks tracks placed only by the devices' clocks or not synced at all. Folder previews do not group sessions.
+
+Export AAF saves these tracks in sync as one file with embedded 24-bit audio. It needs ffmpeg and the pyaaf2 package in Python 3.11. Clock drift between devices is not corrected in the AAF.
 
 Click the waveform, a transcript paragraph or a red point marked off script to move the position in all three. With the waveform focused, the arrow keys move it by five seconds. The space bar plays the recording from there and stops it again, all three follow. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
 

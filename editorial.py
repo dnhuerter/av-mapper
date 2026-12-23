@@ -39,12 +39,28 @@ def coverage(paragraphs: list[str], takes: list[str]) -> dict:
             "gap": last > 0 and substantial >= 2 and remaining >= 100}
 
 
+def _read(paragraphs, takes):
+    """Per paragraph: True if at least half of its word sequences are heard, None if it is too short to tell."""
+    heard = {g for take in takes for g in _grams(_words(take))}
+    grams = [set(_grams(_words(p))) if len(_words(p)) >= 12 else None for p in paragraphs]
+    return [g and len(g & heard) * 2 >= len(g) for g in grams]
+
+
 def read_share(paragraphs: list[str], takes: list[str]) -> float:
     """Share of the substantial paragraphs heard in the takes, 0 to 1. A gap in the middle counts too."""
-    heard = {g for take in takes for g in _grams(_words(take))}
-    long = [grams for p in paragraphs if len(_words(p)) >= 12 and (grams := set(_grams(_words(p))))]
-    # Half of the word sequences allows for small changes while reading.
-    return round(sum(len(g & heard) * 2 >= len(g) for g in long) / len(long), 2) if long else 0.0
+    long = [r for r in _read(paragraphs, takes) if r is not None]
+    return round(sum(long) / len(long), 2) if long else 0.0
+
+
+def gaps(paragraphs: list[str], takes: list[str]) -> list[tuple[int, int]]:
+    """First and last index of every run of substantial paragraphs that is not heard."""
+    out, open_run = [], False
+    for i, read in enumerate(_read(paragraphs, takes)):
+        if read is False:
+            out.append((out.pop()[0], i) if open_run else (i, i))
+        if read is not None:
+            open_run = not read
+    return out
 
 
 _END = re.compile(r"\b(abspann|outro|credits|verabschiedung|closing credits)\b", re.I)
@@ -192,7 +208,7 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
         else:
             status = "matched" if match["last"] else "unverified"
         longer = any(_continues(body, split_script(t)[0]) for _, t in choices[1:] if t != text)
-        results[key] = {**match, "status": status, "read": read_share(body, takes[key]),
+        results[key] = {**match, "script": Path(name).name, "status": status, "read": read_share(body, takes[key]),
                         "longer_version": longer, "missing": missing, "closure": closure(body, takes[key])}
     return results
 

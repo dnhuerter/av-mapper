@@ -21,7 +21,8 @@ import timeline
 import project_groups
 from drive_preview import DriveError, read_folder
 
-AUDIO = {'.mp3','.m4a','.opus','.ogg','.flac','.wav','.aiff','.aif','.aac','.caf','.bwf','.wma'}
+VIDEO = {'.mp4','.mov','.m4v'}  # read for their sound only
+AUDIO = VIDEO | {'.mp3','.m4a','.opus','.ogg','.flac','.wav','.aiff','.aif','.aac','.caf','.bwf','.wma'}
 DOC = {'.docx','.txt','.doc','.pages','.gdoc','.md','.rtf','.pdf','.odt'}
 
 def progress(phase, **values):
@@ -188,7 +189,8 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=()):
         row=row_for_track[path]
         date=project_groups.timestamp(t.get('recorded_at')) if t.get('time_source')!='upload' else ''
         sessions.append(dict(id=ident(path),session=ident(t['session']) if t.get('session') else '',row=row,date=date,seconds=round(t.get("duration_s") or 0),
-                             code=result[row]["code"],name=Path(path).name,outside=bool(t.get("outdoors")),
+                             code=result[row]["code"],name=Path(path).name,
+                             video=Path(path).suffix.lower() in VIDEO or t.get('source')=='camera',outside=bool(t.get("outdoors")),
                              kind=timeline.CATEGORIES[timeline.recording_kind(t)][2]))
     progress('overview', done=75, total=100)
     result_data=dict(title=title,timeline=sessions,stamp=datetime.fromtimestamp(when).strftime('%d %b %Y · %H:%M'),

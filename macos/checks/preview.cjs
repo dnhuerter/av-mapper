@@ -35,10 +35,11 @@ await page.evaluate(()=>{
    }
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
    else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
+   else if(a.startsWith('aaf:'))window.accept('aaf',{saved:2,clock:true});
    else if(a.startsWith('open:'))window.openedDocument=a;
    else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
-   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Complete script of the episode read.'],match:.94,voices:['Person A'],
-     facts:[['Sound',[['Quality','4/5'],['Room','Dry']]]],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
+   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry'],match:.94,voices:['Person A'],
+     facts:[['Quality','4/5'],['Room','Dry']],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
      segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
    else if(a==='project:1')window.accept('data',sample);
  }}}};
@@ -173,12 +174,14 @@ await page.locator('.part.active .bars').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
 await page.locator('#files .heads .file').last().click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
+await page.getByRole('button',{name:/Export AAF/}).click();
+await page.getByText('AAF saved, 2 tracks in sync. Some positions are only estimated by clock.').waitFor();
 if(width>670){
   const tops=await page.evaluate(()=>['#files .heads .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].map(n=>Math.round(n.getBoundingClientRect().top))));
   assert.equal(tops[0].length,2);
   assert.deepEqual(tops[0],tops[1],'files level with their lanes');
 }
-assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Complete script of the episode read.','Only take, 1 passage leaves the script.','Another version continues here. Check whether a second part is planned.']);
+assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script.','Another version continues here. Check whether a second part is planned.']);
 await page.getByRole('button',{name:'Off script at 06:40'}).focus();
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);

@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import UniformTypeIdentifiers
 import WebKit
 
 // Progress and the final snapshot are separate JSON lines, independent of pipe boundaries.
@@ -174,6 +175,11 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             let parts=choice.split(separator:":")
             guard parts.count==3,let seconds=Double(parts[2]),seconds.isFinite else{return}
             play(String(parts[1]),from:seconds)
+        case let choice where choice.hasPrefix("aaf:"):
+            let id=String(choice.dropFirst(4))
+            guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
+                  let paths=prefs.stringArray(forKey:"last"),paths.count==1 else{return}
+            exportAAF(id,paths[0])
         case let choice where choice.hasPrefix("open:"):
             let id=String(choice.dropFirst(5))
             guard id.range(of:"^[A-Za-z0-9_-]{10,256}$",options:.regularExpression) != nil,
@@ -240,6 +246,29 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                     result?["playable"]=true
                 }
                 self.emit("detail",result ?? ["id":id,"error":"Details could not be read. Refresh the project."])
+            }
+        }
+    }
+    func exportAAF(_ id:String,_ cache:String){
+        let panel=NSSavePanel()
+        panel.allowedContentTypes=[UTType(filenameExtension:"aaf") ?? .data]
+        panel.nameFieldStringValue=URL(fileURLWithPath:audioPaths[id] ?? "Session").deletingPathExtension().lastPathComponent+".aaf"
+        panel.message="Save all tracks of this recording in sync"
+        panel.beginSheetModal(for:window) { answer in
+            guard answer == .OK,let target=panel.url else{return}
+            self.emit("aaf",["busy":true])
+            let p=Process(), out=Pipe()
+            // pyaaf2 is installed next to the nightly run's packages.
+            p.executableURL=URL(fileURLWithPath:"/Library/Frameworks/Python.framework/Versions/3.11/bin/python3")
+            p.arguments=["-E","-B",self.base.appendingPathComponent("core/recording.py").path,"--aaf",target.path,id,cache]
+            p.standardOutput=out;p.standardError=FileHandle.nullDevice
+            DispatchQueue.global(qos:.userInitiated).async {
+                var result:[String:Any]?
+                if (try? p.run()) != nil {
+                    result=readSnapshot(out.fileHandleForReading){ _ in }
+                    p.waitUntilExit()
+                }
+                DispatchQueue.main.async { self.emit("aaf",result ?? ["error":"The AAF could not be written."]) }
             }
         }
     }

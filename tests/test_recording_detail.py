@@ -6,6 +6,7 @@ from array import array
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos" / "core"))
+import pytest  # noqa: E402
 import recording  # noqa: E402
 
 
@@ -36,7 +37,7 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
     assert [s[3] for s in info["segments"]] == [True, False, None]
     assert info["match"] == 0.71 and info["voices"] == ["Person A"]
     assert info["assignment"] == "Matched by episode code S2E1."
-    assert ["Quality", "4/5"] in info["facts"][0][1]
+    assert ["Quality", "4/5"] in info["facts"] and ["Noise floor", "-62 dBFS"] in info["facts"]
 
     # A transcript that is only named alike belongs to another recording.
     index.write_text(json.dumps({str(audio): {**track, "transcript": "Something else."}}))
@@ -50,36 +51,68 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
 def test_purpose_only_claims_what_is_known():
     studio = {"source": "studio"}
     say = lambda name, track, voices, s=1800: recording.purpose(name, track, voices, s)  # noqa: E731
-    assert say("Show_S02E05.wav", studio, ["Person A"]) == "Host recording by Person A for episode 5."
-    assert say("Show_S02E05_Teil2.wav", studio, ["Person A"]) == "Host recording by Person A for episode 5, part 2."
-    assert say("Show_S2E3_Korrekturen.wav", studio, ["Person A"], 13) == "Short correction by Person A for episode 3."
-    assert say("Show_S2E3_Korrektur.wav", studio, ["Person A"]) == "Corrected host recording by Person A for episode 3."
+    assert say("Show_S02E05.wav", studio, ["Person A"]) == "Host recording by Person A for season 2, episode 5."
+    assert say("Show_S02E05_Teil2.wav", studio, ["Person A"]) == "Host recording by Person A for season 2, episode 5, part 2."
+    assert say("Show_S2E3_Korrekturen.wav", studio, ["Person A"], 13) == "Short correction by Person A for season 2, episode 3."
+    assert say("Show_S2E3_Korrektur.wav", studio, ["Person A"]) == "Corrected host recording by Person A for season 2, episode 3."
     assert say("Talk.wav", {"kind": "interview"}, ["Person A", "Person B"]) == \
         "Interview with Person A and Person B. Not assigned to an episode yet."
     assert say("Track 1.wav", studio, []) == "Studio recording. Not assigned to an episode yet."
 
 
-def test_complete_needs_the_middle_of_the_script_too():
+def test_script_line_names_what_is_missing():
     import editorial
     body = [" ".join(f"{part}{i}" for i in range(20)) for part in ("start", "middle", "end")]
-    full, gap = [" ".join(body)], [body[0] + " " + body[2]]
-    assert recording.completeness(editorial.read_share(body, full), 0) == "Complete script of the episode read."
-    assert recording.completeness(editorial.read_share(body, gap), 0) == "Covers about 67% of the script."
-    assert recording.completeness(editorial.read_share(body, ["something else"]), 60) == ""
+
+    def line(*heard):
+        said = [" ".join(heard)]
+        return recording.script_line("S02E05 Ferry.docx", editorial.read_share(body, said),
+                                     editorial.coverage(body, said)["remaining"], body, said)
+    assert line(*body) == "Full recording of script: S02E05 Ferry"
+    assert line(body[0], body[2]) == "67% of script: S02E05 Ferry. Missing: “middle0 middle1 middle2 middle3 middle4 …”."
+    assert line(*body[:2]) == "67% of script: S02E05 Ferry. Ended after “… middle15 middle16 middle17 middle18 middle19”."
+    assert line("something else") == ""
 
 
 def test_script_status_from_the_review(tmp_path):
     take = {"Show_S02E05.wav": {"transcript": "x", "source": "studio"}}
-    status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "")  # noqa: E731
-    review = {"status": "matched", "remaining": 0}
+    status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "", None)  # noqa: E731
+    review = {"status": "matched", "remaining": 0, "script": "S02E05 Ferry"}
     (tmp_path / "archive_index.json").write_text(json.dumps(take))
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": review}))
-    assert status() == "Script read through to the end."
+    assert status() == ("", False)  # reaching the end does not prove the middle
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": {**review, "read": 0.95}}))
-    assert status() == "Complete script of the episode read."
+    assert status() == ("Full recording of script: S02E05 Ferry", True)
     # Several takes: the review cannot say what this one holds.
     (tmp_path / "archive_index.json").write_text(json.dumps({**take, "Show_S02E05_2.wav": {}}))
-    assert status() == ""
+    assert status() == ("", False)
+
+
+def test_new_reading_or_edited_copy(tmp_path, monkeypatch):
+    lines = [" ".join(f"w{n}x{i}" for i in range(15)) for n in range(40)]
+    first = [{"start": n * 5.0, "text": t} for n, t in enumerate(lines)]
+    copy = [{"start": s["start"] + (8 if n > 20 else 0), "text": s["text"]} for n, s in enumerate(first)]
+    again = [{"start": s["start"] * 1.2, "text": s["text"]} for s in first]
+    text = " ".join(lines)
+    old = {"recorded_at": "2026-10-01T10:00", "transcript": text}
+    new = {"recorded_at": "2026-10-20T10:00", "transcript": text}
+    archive = {"S02E05.wav": old, "S02E05 new.wav": new}
+
+    def ask(segments):
+        monkeypatch.setattr(recording, "transcript", lambda c, p, t: first if t is old else segments)
+        return recording.read_before(tmp_path, archive, "S02E05 new.wav", new, "S2E5")
+    assert ask(again) is True and ask(copy) is False
+    assert recording.read_before(tmp_path, archive, "S02E05.wav", old, "S2E5") is None  # nothing earlier
+    say = lambda full, redo: recording.purpose("S02E05 Korrektur.wav", {"source": "studio"}, [], 1800, full, redo)  # noqa: E731
+    assert say(True, True) == "Complete new studio recording for season 2, episode 5."
+    assert say(True, None) == "Complete corrected studio recording for season 2, episode 5."
+    assert say(True, False) == say(False, None) == "Corrected studio recording for season 2, episode 5."
+
+
+def test_facts_name_muted_pauses_and_a_short_format():
+    rows = dict(recording.facts({}, {"quality": {"noise_floor_dbfs": -120.0, "snr_db": 98.0}, "codec": "pcm_s16le",
+                                     "sample_rate": 48000, "channels": 1}))
+    assert rows == {"Noise floor": "Pauses are muted", "Format": "48 kHz · 16-bit · Mono"}
 
 
 def test_cut_deadline_and_document_links(tmp_path):
@@ -93,3 +126,42 @@ def test_cut_deadline_and_document_links(tmp_path):
     assert recording.cut_due(tmp_path, "S2E3", date(2026, 12, 5)) == ""
     links = snapshot.document_links([("a/Script", "id-0123456789"), ("b/Script", "id-9876543210"), ("Plan", None)])
     assert links == {"a/Script": "id-0123456789", "b/Script": "id-9876543210"}  # two copies: the file name alone is no link
+
+
+def session(tmp_path, monkeypatch):
+    """A field recorder and a camera that starts 2 s later and loses its signal for 4 s."""
+    monkeypatch.setattr(recording, "convert", lambda a, b: recording.subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(a), "-ac", "1", "-ar", "8000", str(b)], check=True))
+    cache, archive = tmp_path / ".cache", {}
+    cache.mkdir()
+    sync = {"a": {"offset_s": 0.0, "by": "reference"}, "b": {"offset_s": 2.0, "by": "clock"}}
+    for key, name, seconds, dead in (("a", "ZOOM0001.wav", 12, ()), ("b", "MVI_0042.wav", 8, range(3, 7))):
+        audio, folder = tmp_path / name, tmp_path / key
+        folder.mkdir()
+        with wave.open(str(audio), "wb") as w:
+            w.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+            for s in range(seconds):
+                w.writeframes(array("h", [0 if s in dead else 9000, 0 if s in dead else -9000] * 24000).tobytes())
+        (folder / "avmapper_report.json").write_text(json.dumps({
+            "file": name, "original": str(audio), "recording_id": key, "channels": 1,
+            "session": {"id": "s", "files": ["a", "b"], "sync": sync}}))
+        archive[str(audio)] = {"episode_dir": str(folder), "session": "s", "duration_s": seconds}
+    (cache / "archive_index.json").write_text(json.dumps(archive))
+    return cache, list(archive)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_session_axis_dropout_and_aaf(tmp_path, monkeypatch):
+    aaf2 = pytest.importorskip("aaf2")
+    cache, paths = session(tmp_path, monkeypatch)
+    info = recording.detail(recording.ident(paths[1]), [str(cache)])
+    assert [(t["offset"], t["by"]) for t in info["session"]] == [(0.0, "reference"), (2.0, "clock")]
+    assert len(info["silent"]) == 1 and abs(info["silent"][0][0] - 3) < 0.3 and abs(info["silent"][0][1] - 7) < 0.3
+    target, before = tmp_path / "Session.aaf", Path(paths[0]).read_bytes()
+    assert recording.export_aaf(target, info["id"], cache) == {"saved": 2, "clock": True}
+    with aaf2.open(str(target)) as f:
+        slots = [list(s.segment.components) for s in next(f.content.compositionmobs()).slots]
+    assert [[c.length for c in parts] for parts in slots] == [[12 * 48000], [2 * 48000, 8 * 48000]]
+    assert Path(paths[0]).read_bytes() == before
+    Path(paths[0]).unlink()
+    assert "error" in recording.export_aaf(target, info["id"], cache)
