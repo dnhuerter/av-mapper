@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),path=require('path'), {pathToFileURL}=require('url'),assert=require('assert');
 (async()=>{
-const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
+const browser=await chromium.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
 try {
 for(const [width,height] of [[1500,917],[1200,780],[710,580],[390,810]]){
 const page=await browser.newPage({viewport:{width,height},offline:true,reducedMotion:width===710?'reduce':'no-preference'});
@@ -15,7 +15,9 @@ await page.evaluate(()=>{
  sample.rows[4].files=['Take 1.wav','Take 2.wav'];
  sample.timeline[4].seconds=1800;
  sample.timeline.push({...sample.timeline[4],name:'Take 2.wav',seconds:1250,date:'2026-11-23'});
+ sample.timeline.forEach((t,i)=>{t.id=String(i).padStart(16,'0')});
  sample.rows[5].note='Another version continues here. Check whether a second part is planned.';
+ sample.rows[5].links={'A longer version of the script with additional paragraphs and a sign-off.txt':'SampleScript123'};
  sample.rows[5].script='A longer version of the script with additional paragraphs and a sign-off.txt';
  const catalog={key:'1',title:sample.title,episodes:7,checks:2,tracks:8,stamp:sample.stamp,indexed:true};
  const titles=['Sound Atlas','Daybreak','At the harbour','Listening Room','Frequency','Deep Water','East & West','Night Shift'];
@@ -32,6 +34,13 @@ await page.evaluate(()=>{
      window.accept('projects',list);window.accept('removed',true);
    }
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
+   else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
+   else if(a.startsWith('aaf:'))window.accept('aaf',{saved:2,clock:true});
+   else if(a.startsWith('open:'))window.openedDocument=a;
+   else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
+   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry'],match:.94,voices:['Person A'],
+     facts:[['Quality','4/5'],['Room','Dry']],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
+     segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
    else if(a==='project:1')window.accept('data',sample);
  }}}};
  window.accept('projects',list);
@@ -156,12 +165,101 @@ const latest=await page.locator('.moment.latest').boundingBox();
 assert(Math.abs(latest.x+latest.width/2-width/2)<2,'latest position '+JSON.stringify(latest));
 assert(await page.locator('.today').isVisible());
 await page.locator('.episode-row').nth(4).click();
-await page.locator('#episode [aria-current]').getByText('Take 2.wav').waitFor();
+await page.locator('#files [aria-current]').getByText('Take 2.wav').waitFor();
 await page.keyboard.press('Escape');
 await page.locator('.episode-row').nth(5).click();await shot('detail');
-assert(await page.locator('#listing').isHidden());
-assert(await page.locator('#episode .sources').isVisible());
+assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
+await page.locator('.part.active .envelope').waitFor();
+assert.equal(await page.locator('#transcript .line').count(),2);
+await page.locator('#files .file').nth(1).click();
+assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
+await page.getByRole('button',{name:/Export AAF/}).click();
+await page.getByText('AAF saved, 2 tracks in sync. Some positions are only estimated by clock.').waitFor();
+if(width>670){
+  const tops=await page.evaluate(()=>['#files .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].slice(0,2).map(n=>Math.round(n.getBoundingClientRect().top))));
+  assert.equal(tops[0].length,2);
+  assert.deepEqual(tops[0],tops[1],'files level with their lanes');
+}
+assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Check version','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script','Another version continues here. Check whether a second part is planned']);
+assert.equal(await page.locator('#story .accent').textContent(),'Check version');
+if(width>1000){
+  // The page never scrolls, whatever the window height: the waveform gives way first.
+  for(const height of [620,760,1000]){
+    await page.setViewportSize({width,height});
+    const fits=await page.evaluate(()=>[episode.scrollHeight<=episode.clientHeight,document.querySelector('.part.active .envelope').getBoundingClientRect().height>30,lanes.getBoundingClientRect().bottom<=innerHeight&&stage.getBoundingClientRect().bottom<=lanes.getBoundingClientRect().top]);
+    assert.deepEqual(fits,[true,true,true],'fits '+width+' x '+height);
+  }
+}
+// Pinching zooms waveform, tracks and time scale around the pointer.
+const scaleText=()=>page.locator('#lanes .scale').textContent(),whole=await scaleText();
+const body=await page.locator('#lanes .track-body').first().boundingBox();
+await page.mouse.move(body.x+body.width*.25,body.y+body.height/2);
+await page.locator('#lanes .track-body').first().dispatchEvent('wheel',{ctrlKey:true,deltaY:-70,clientX:body.x+body.width*.25,bubbles:true,cancelable:true});
+await page.getByRole('button',{name:'Show all'}).waitFor();
+assert.notEqual(await scaleText(),whole);
+// Scrolling moves the zoomed stretch and takes the transcript along, not the position.
+if(width>1000){
+  const at=await page.getByRole('slider').getAttribute('aria-valuenow'),before=await scaleText();
+  await page.locator('#wave .active').hover();
+  await page.mouse.wheel(0,200);
+  await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent!==t,before);
+  assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),at);
+  assert(await page.locator('.cursor').isHidden(),'no line at the edge for a position outside');
+}
+await page.getByRole('button',{name:'Show all'}).click();
+await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent===t,whole);
+// A click on a track, the script bar or the note below goes to that moment, the transcript shows the passage in red.
+await page.locator('#lanes .track-body').last().click({position:{x:30,y:4}});
+assert.notEqual(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
+await page.getByRole('button',{name:/Click for the next one/}).click();
+assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
+assert.equal(await page.locator('#transcript [aria-current] .off').textContent(),'Let me take that again.');
+await page.getByRole('button',{name:/^06:40 – said/}).focus();
+assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
+await page.keyboard.press('Enter');
+assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
+const position=page.getByRole('slider');
+assert.equal(await position.getAttribute('aria-valuenow'),'400');
+await position.press('ArrowRight');
+assert.equal(await position.getAttribute('aria-valuenow'),'405');
+await page.keyboard.press(' ');
+await page.keyboard.press(' ');
+assert.equal(await position.getAttribute('aria-valuenow'),'410');
+await page.locator('#all').focus();
+await page.keyboard.press(' ');
+assert(await page.locator('#episode').isVisible(),'space plays instead of pressing a button');
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:true,time:2}));
+assert.equal(await page.locator('#transcript [aria-current]').getByText('We start with the harbour.').count(),1);
+// Between two reports the line keeps moving, and it stops with the playback.
+const glide=()=>page.evaluate(()=>+document.getElementById('wave').style.getPropertyValue('--at'));
+const reported=await glide();
+await page.waitForTimeout(120);
+const counted=await glide();
+assert(counted>reported,'smooth position');
+// Zoomed in, the line comes to the middle and the recording moves below it, without drawing it anew.
+const middle=await page.evaluate(async()=>{
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),say=(time,playing=true)=>window.accept('playback',{id:'0000000000000005',playing,time});
+  say(100,false);
+  windowAt(90,40);
+  await wait(60);
+  const body=document.querySelector('#lanes .track-body');
+  opened.follow={};
+  for(let i=0;i<8;i++){say(100+i/10);await wait(100)}
+  const share=()=>+byId('wave').style.getPropertyValue('--at'),centered=share(),same=body.isConnected;
+  byId('wave').querySelector('.active').dispatchEvent(new WheelEvent('wheel',{deltaX:60,bubbles:true,cancelable:true}));
+  await wait(60);
+  const away=share();
+  zoomTo(null);
+  await wait(60);
+  return [centered,same,away];
+});
+assert(Math.abs(middle[0]-.5)<.02&&middle[1]&&middle[2]<.48,'line in the middle '+middle);
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:false,time:2}));
+const stopped=await glide();
+await page.waitForTimeout(80);
+assert.equal(await glide(),stopped);
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:true,time:2}));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(240);
 const rail=page.locator('.rail');
@@ -172,44 +270,31 @@ await page.waitForFunction(x=>document.querySelector('.rail').scrollLeft<x,pos[0
 const moments=rail.locator('.moment');
 await moments.nth(6).click();
 await shot('episode');
-assert(await page.locator('#listing').isHidden());
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
-assert(await page.evaluate(()=>Math.abs(document.querySelector('.rail').getBoundingClientRect().top)<1));
-assert.equal(await page.locator('#episode .sources tbody tr').count(),2);
-assert(await page.locator('#episode .sources').isVisible());
-assert.deepEqual(await page.locator('#episode tbody td:first-of-type').evaluateAll(cells=>cells.map(c=>getComputedStyle(c).color)),['rgb(22, 22, 20)','rgb(190, 38, 22)']);
-const note=page.locator('#episode .finding p');
+if(width>1000){
+  const columns=await page.evaluate(()=>['facts','stage','transcript'].map(id=>document.getElementById(id).getBoundingClientRect().left));
+  assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
+}
+assert.equal(await page.locator('#files .file').count(),2);
+const note=page.locator('#story');
 await note.hover();
 await page.mouse.wheel(80,0);
-await page.locator('#episodeTitle').getByText('Off the map').waitFor();
-const active=page.locator('#episode [aria-current] td:first-of-type');
-assert.equal(await active.textContent(),'Take 2.wav');
-await page.waitForTimeout(185);
-await note.evaluate(el=>{
- for(const deltaX of [25,28,90,50])el.dispatchEvent(new WheelEvent('wheel',{deltaX,bubbles:true,cancelable:true}));
-});
-assert.equal(await active.textContent(),'Take 1.wav');
-await page.waitForTimeout(185);
-await note.dispatchEvent('wheel',{deltaX:56,deltaY:110});
-assert.equal(await active.textContent(),'Take 1.wav');
-const swipe=(start,end)=>note.evaluate((el,[start,end])=>{
- const finger=x=>new Touch({identifier:1,target:el,clientX:x,clientY:100});
- el.dispatchEvent(new TouchEvent('touchstart',{touches:[finger(start)],bubbles:true}));
- el.dispatchEvent(new TouchEvent('touchend',{changedTouches:[finger(end)],bubbles:true}));
-},[start,end]);
-await swipe(170,55);
-assert.equal(await page.locator('#episodeTitle').textContent(),'The long winter');
-await swipe(55,170);
-assert.equal(await active.textContent(),'Take 1.wav');
-await note.dispatchEvent('wheel',{deltaX:-75,deltaY:2});
+await page.waitForTimeout(60);
+assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt','swiping stays in the recording');
+const active=page.locator('#files [aria-current] b');
+await page.keyboard.press('ArrowLeft');
+assert.equal(await page.locator('#episodeTitle').textContent(),'Off the map');
 assert.equal(await active.textContent(),'Take 2.wav');
 await page.keyboard.press('ArrowRight');
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
 await page.keyboard.press('ArrowRight');
 await page.keyboard.press('ArrowRight');
 assert.equal(await page.locator('#episodeTitle').textContent(),'On the coast');
+await page.keyboard.press('Escape');
 await moments.nth(4).click();
 assert.equal(await active.textContent(),'Take 1.wav');
+await page.locator('.take-tab').nth(1).click();
+assert.equal(await active.textContent(),'Take 2.wav');
 
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
@@ -219,6 +304,9 @@ await page.keyboard.press('Enter');assert(await page.locator('#episode').isVisib
 await page.keyboard.press('Escape');assert(await page.locator('#episode').isHidden());
 await moments.nth(4).click();
 await page.keyboard.press('Escape');
+assert(await page.locator('#types').isHidden());assert(await page.locator('#fileTypes').isHidden());
+// The Material view is only switched off, so keep it working.
+await page.evaluate(()=>{document.querySelector('#types').hidden=false});
 await page.locator('#types').click();await shot('types');
 assert(await page.locator('#listing').isVisible());
 assert(await page.locator('#board').evaluate(b=>getComputedStyle(b).backgroundColor==='rgb(22, 22, 20)'));
@@ -226,6 +314,7 @@ await page.locator('#time').click();await page.waitForSelector('.rail');
 await page.locator('#types').click();
 await page.locator('.episode-row').nth(5).click();await page.locator('#episode').getByText('Another version continues here.',{exact:false}).waitFor();
 await page.keyboard.press('Escape');assert(await page.locator('#episode').isHidden());assert(await page.locator('#board.dark').isVisible());
+assert.equal(await page.evaluate(()=>window.paused),2);
 await page.locator('#reset').click();await page.waitForTimeout(250);assert(await page.locator('#start').isVisible());
 assert(await page.locator('#drawer').isVisible());
 await page.locator('.project').first().click();await page.waitForTimeout(250);

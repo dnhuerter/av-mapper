@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import UniformTypeIdentifiers
 import WebKit
 
 // Progress and the final snapshot are separate JSON lines, independent of pipe boundaries.
@@ -34,6 +36,9 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var runningKeys=[[String]:String]()
     var updates=[[String]:[String:Any]]()
     var failures=Set<[String]>()
+    var audioPaths=[String:String]()
+    var player:(id:String,audio:AVAudioPlayer)?
+    var playerTimer:Timer?
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -78,6 +83,17 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         window.backgroundColor = NSColor(red:0.956,green:0.944,blue:0.91,alpha:1)
         window.minSize=NSSize(width:710,height:590)
         window.contentView=view
+        // WebKit's own gesture events get lost when a redraw replaces the element under the pointer.
+        NSEvent.addLocalMonitorForEvents(matching:.magnify) { [weak self] event in
+            guard let self, event.window==self.window else { return event }
+            let point=self.view.convert(event.locationInWindow,from:nil)
+            let y=self.view.isFlipped ? point.y : self.view.bounds.height-point.y
+            self.view.callAsyncJavaScript("""
+                document.elementFromPoint(x,y)?.dispatchEvent(new WheelEvent('wheel',
+                  {ctrlKey:true,deltaY:-200*Math.log(Math.max(.1,1+by)),clientX:x,clientY:y,bubbles:true,cancelable:true}))
+                """,arguments:["x":point.x,"y":y,"by":event.magnification],in:nil,in:.page,completionHandler:nil)
+            return nil
+        }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
@@ -161,6 +177,27 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             }
             locations["docs"]=choice
             emit("picked",["field":"docs","value":"Google Drive · …"+String(choice.suffix(6))])
+        case let choice where choice.hasPrefix("detail:"):
+            let id=String(choice.dropFirst(7))
+            guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
+                  let paths=prefs.stringArray(forKey:"last") else{return}
+            detail(id,paths)
+        case let choice where choice.hasPrefix("play:"):
+            let parts=choice.split(separator:":")
+            guard parts.count==3,let seconds=Double(parts[2]),seconds.isFinite else{return}
+            play(String(parts[1]),from:seconds)
+        case let choice where choice.hasPrefix("aaf:"):
+            let id=String(choice.dropFirst(4))
+            guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
+                  let paths=prefs.stringArray(forKey:"last"),paths.count==1 else{return}
+            exportAAF(id,paths[0])
+        case let choice where choice.hasPrefix("open:"):
+            let id=String(choice.dropFirst(5))
+            guard id.range(of:"^[A-Za-z0-9_-]{10,256}$",options:.regularExpression) != nil,
+                  let url=URL(string:"https://drive.google.com/open?id="+id) else{return}
+            NSWorkspace.shared.open(url)
+        case "pause":
+            pause()
         case "docs","audio":
             let panel=NSOpenPanel()
             panel.canChooseDirectories=true; panel.canChooseFiles=false
@@ -201,6 +238,80 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             if action=="background" {emit("openProjects",true)}
         default: break
         }
+    }
+    // Waveform, facts and transcript of one recording. Read on request and never saved.
+    func detail(_ id:String,_ paths:[String]){
+        let p=Process(), out=Pipe()
+        p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        p.arguments=["-I","-B",base.appendingPathComponent("core/recording.py").path,id]+paths
+        p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        DispatchQueue.global(qos:.userInitiated).async {
+            var result:[String:Any]?
+            if (try? p.run()) != nil {
+                result=readSnapshot(out.fileHandleForReading){ _ in }
+                p.waitUntilExit()
+            }
+            DispatchQueue.main.async {
+                if let path=result?.removeValue(forKey:"path") as? String {
+                    self.audioPaths[id]=path
+                    result?["playable"]=true
+                }
+                self.emit("detail",result ?? ["id":id,"error":"Details could not be read. Refresh the project."])
+            }
+        }
+    }
+    func exportAAF(_ id:String,_ cache:String){
+        let panel=NSSavePanel()
+        panel.allowedContentTypes=[UTType(filenameExtension:"aaf") ?? .data]
+        panel.nameFieldStringValue=URL(fileURLWithPath:audioPaths[id] ?? "Session").deletingPathExtension().lastPathComponent+".aaf"
+        panel.message="Save all tracks of this recording in sync"
+        panel.beginSheetModal(for:window) { answer in
+            guard answer == .OK,let target=panel.url else{return}
+            self.emit("aaf",["busy":true])
+            let p=Process(), out=Pipe()
+            // pyaaf2 is installed next to the nightly run's packages.
+            p.executableURL=URL(fileURLWithPath:"/Library/Frameworks/Python.framework/Versions/3.11/bin/python3")
+            p.arguments=["-E","-B",self.base.appendingPathComponent("core/recording.py").path,"--aaf",target.path,id,cache]
+            p.standardOutput=out;p.standardError=FileHandle.nullDevice
+            DispatchQueue.global(qos:.userInitiated).async {
+                var result:[String:Any]?
+                if (try? p.run()) != nil {
+                    result=readSnapshot(out.fileHandleForReading){ _ in }
+                    p.waitUntilExit()
+                }
+                DispatchQueue.main.async { self.emit("aaf",result ?? ["error":"The AAF could not be written."]) }
+            }
+        }
+    }
+    // Native playback, so the web view needs neither the path nor access to the audio folders.
+    func play(_ id:String,from seconds:Double){
+        if player?.id != id {
+            pause()
+            player=nil
+            if let path=audioPaths[id],let audio=try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:path)) { player=(id,audio) }
+        }
+        guard let audio=player?.audio else {
+            emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
+            return
+        }
+        audio.currentTime=min(max(0,seconds),audio.duration)
+        guard audio.play() else {
+            emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
+            return
+        }
+        playerTimer?.invalidate()
+        playerTimer=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true){ [weak self] _ in self?.reportPlayback() }
+        reportPlayback()
+    }
+    func reportPlayback(){
+        guard let current=player else{return}
+        if !current.audio.isPlaying { playerTimer?.invalidate() }
+        emit("playback",["id":current.id,"playing":current.audio.isPlaying,"time":current.audio.currentTime])
+    }
+    func pause(){
+        guard let audio=player?.audio,audio.isPlaying else{return}
+        audio.pause()
+        reportPlayback()
     }
     func run(_ paths:[String], catalogOnly:Bool=false){
         guard paths.count==1 || paths.count==2 else{return}

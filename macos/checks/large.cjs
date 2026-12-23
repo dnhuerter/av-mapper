@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),path=require('path'), {pathToFileURL}=require('url'),assert=require('assert');
 (async()=>{
-const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
+const browser=await chromium.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
 try {
 const page=await browser.newPage({viewport:{width:1200,height:780},offline:true});
 const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log(e.stack)});
@@ -30,7 +30,7 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'Recording 985');
 await page.keyboard.press('Escape');
 assert.equal(await moments.count(),stats.items);
 await page.locator('.episode-row').nth(335).click();
-assert.equal(await page.locator('#episode [aria-current] td').first().textContent(),'Take 336.wav');
+assert.equal(await page.locator('#files [aria-current] b').textContent(),'Take 336.wav');
 await page.keyboard.press('Escape');
 for(const mode of ['dated','day','undated']){
  await measure(mode);
