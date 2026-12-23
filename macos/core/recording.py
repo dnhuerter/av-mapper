@@ -22,7 +22,7 @@ import detection
 import editorial
 import releases
 import timeline
-from snapshot import AUDIO, VIDEO, files, ident, load
+from snapshot import AUDIO, VIDEO, files, ident, load, pretty
 
 BINS = 480
 RATE = 8000
@@ -289,10 +289,6 @@ def purpose(path, track, voices, seconds, full=False, again=None):
     return what+(', part '+part[1] if part else '')+(', edited from an earlier version' if again is False else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
-def plain(title):
-    return re.sub(r'\.(txt|md|docx?|pdf)$','',title,flags=re.I)
-
-
 def episode_script(cache, archive, path, track):
     """The script of a recording, else the one its episode has: on another take or in the project documents."""
     code = editorial.episode(path,track.get('script'))
@@ -304,9 +300,28 @@ def episode_script(cache, archive, path, track):
     return max((Path(n).name for n in names),key=detection.script_rank,default=None)
 
 
+def fixed_parts(cache, archive, code, body):
+    """Paragraphs that another episode's script repeats and that its complete recording leaves out too, such as an
+    intro from the edit template. Without a complete recording to compare, nothing counts as fixed."""
+    out = set()
+    for file in (cache.parent/'downloads').glob('*.txt'):
+        other = editorial.episode(file.name)
+        said = [t['transcript'] for p,t in archive.items() if t.get('transcript') and editorial.episode(p,t.get('script'))==other]
+        if not other or other==code or not said:
+            continue
+        text = file.read_text(encoding='utf-8',errors='ignore')
+        if editorial.read_share(editorial.split_script(text)[0],said)<.9:
+            continue
+        repeated = editorial.gaps(body,[text])
+        spoken = editorial.gaps(body,said)
+        inside = lambda i,runs: any(a<=i<=b for a,b in runs)  # noqa: E731
+        out |= {i for i,p in enumerate(body) if len(editorial._words(p))>=12 and not inside(i,repeated) and inside(i,spoken)}
+    return out
+
+
 def script_line(title, share, remaining, body=(), said=()):
     """How much of the script is on the recording. Passages can only be named while the script text is here."""
-    title = plain(title)
+    title = pretty(title)
     if share>=.9 and not remaining:
         return 'Full recording of script: '+title
     if share<.1:
@@ -318,20 +333,29 @@ def script_line(title, share, remaining, body=(), said=()):
     if missing:
         size = lambda g: sum(len(p.split()) for p in body[g[0]:g[1]+1])  # noqa: E731
         shown = sorted(sorted(missing,key=size,reverse=True)[:2])
-        line += ' Missing: '+', '.join('“'+' '.join(body[a].split()[:5])+' …”' for a,_ in shown)
+        line += ' Missing: '+', '.join('“'+' '.join(body[a].split()[:5]).rstrip(',.:;–- ')+' …”' for a,_ in shown)
         line += f' and {len(missing)-2} more.' if len(missing)>2 else '.'
     if remaining and last:
-        line += ' Ended after “… '+' '.join(body[last-1].split()[-5:])+'”.'
+        line += ' Ended after “… '+' '.join(body[last-1].split()[-5:]).rstrip('.')+'”.'
     return line
 
 
 def script_status(cache, path, track, text, title):
     """The line about the script and whether all of it is read. Interviews are never compared with a script."""
-    share, remaining, body, said = 0, 0, (), [track.get('transcript') or '']
+    share, remaining, body, said, left_out = 0, 0, (), [track.get('transcript') or ''], ''
     if timeline.recording_kind(track)=='interview' or not said[0]:
         return '', False
     if text:
         body = editorial.split_script(text)[0]
+        fixed = fixed_parts(cache,load(cache/'archive_index.json'),editorial.episode(path,title),body)
+        missing = editorial.gaps(body,said)
+        fixed = {i for i in fixed if any(a<=i<=b for a,b in missing)}  # only what is missing here
+        if fixed:
+            start, end = missing[0], missing[-1]
+            names = [n for n,(a,b),edge in (('intro',start,start[0]*10<len(body)),('outro',end,end[1]*10>=len(body)*9))
+                     if edge and any(a<=i<=b for i in fixed)] or ['passages']
+            left_out = ' Recurring '+' and '.join(names)+' not counted.'
+        body = [p for i,p in enumerate(body) if i not in fixed]
         share, remaining = editorial.read_share(body,said), editorial.coverage(body,said)['remaining']
     else:
         # The review covers all takes of an episode together, so it only speaks for a single one.
@@ -342,8 +366,9 @@ def script_status(cache, path, track, text, title):
             title = title or review.get('script')
             share, remaining = review.get('read') or 0, review.get('remaining')
             if 'read' not in review and remaining==0 and title:  # reviews before `read` only know the ending
-                return 'Read to the end of script: '+plain(title), False
-    return script_line(title,share,remaining,body,said) if title else '', share>=.9 and not remaining
+                return 'Read to the end of script: '+pretty(title), False
+    line = script_line(title,share,remaining,body,said) if title else ''
+    return line and line+('' if line.endswith('.') or not left_out else '.')+left_out, share>=.9 and not remaining
 
 
 def latest_season(archive):
@@ -425,6 +450,11 @@ def detail(key, folders):
     line, done = script_status(cache,path,track,text,title) if cache else ('',False)
     again = read_before(cache,archive,path,track,code) if cache else None
     result['about'] = [t for t in (purpose(path,track,names,track.get('duration_s') or 0,done,again),line) if t]
+    part = PART.search(Path(path).stem)
+    if part and 'Ended after' in line and not any(
+            editorial.episode(p,t.get('script'))==code and (m := PART.search(Path(p).stem)) and int(m[1])==int(part[1])+1
+            for p,t in archive.items()):
+        result['next'] = f'Part {int(part[1])+1} is not in the index yet.'
     result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''
     result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():

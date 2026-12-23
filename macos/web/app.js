@@ -438,7 +438,10 @@ function describe(row,info,number,total){
   const check=/^Check /.test(row.status)||!track;
   const stage=row.status==='Mastered'?'The episode is already mastered.':
     [row.status==='In edit'?'the episode is in edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
-  const state=[info.state,check?row.note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
+  // The script line already says where the reading ended.
+  const ended=info.about?.some(line=>line.includes('Ended after'));
+  const note=info.next||(ended&&row.status==='Check takes'?'':row.note);
+  const state=[info.state,check?note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
   if(state)lines.push(state);
   return lines;
 }

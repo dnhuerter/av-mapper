@@ -74,6 +74,29 @@ def test_script_line_names_what_is_missing():
     assert line("something else") == ""
 
 
+def test_recurring_intro_and_outro_do_not_count_as_missing(tmp_path):
+    def words(name, n=15):
+        return " ".join(f"{name}{i}" for i in range(n))
+    downloads, cache = tmp_path / "downloads", tmp_path / ".cache"
+    downloads.mkdir()
+    cache.mkdir()
+    old = [words(f"old{i}x") for i in range(20)]
+    new = [words(f"new{i}x") for i in range(8)]
+    (downloads / "S02E04 A.txt").write_text("\n".join([words("intro"), *old, words("outro")]))
+    script = "\n".join([words("intro"), *new, words("outro")])
+    archive = {"S02E04.wav": {"transcript": " ".join(old)}, "S02E05.wav": {"transcript": " ".join(new), "source": "studio"}}
+
+    def ask():
+        (cache / "archive_index.json").write_text(json.dumps(archive))
+        return recording.script_status(cache, "S02E05.wav", archive["S02E05.wav"], script, "ABC S02E05 (Test): B")
+    assert ask() == ("Full recording of script: B. Recurring intro and outro not counted.", True)
+    archive["S02E05.wav"]["transcript"] = " ".join(new[:6])  # what is really missing still shows
+    assert ask()[0].startswith("75% of script: B. Ended after") and ask()[0].endswith("Recurring intro and outro not counted.")
+    archive["S02E05.wav"]["transcript"] = " ".join(new)
+    archive["S02E04.wav"]["transcript"] = " ".join([words("intro"), *old, words("outro")])  # the host reads them live
+    assert ask()[0].startswith("80% of script: B.")
+
+
 def test_script_status_from_the_review(tmp_path):
     take = {"Show_S02E05.wav": {"transcript": "x", "source": "studio"}}
     status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "", "S02E05 Ferry.docx")  # noqa: E731
