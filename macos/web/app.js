@@ -19,6 +19,12 @@ function element(tag,text,cls){
   const n=document.createElement(tag); if(cls)n.className=cls;
   if(text!==undefined)n.textContent=text; return n;
 }
+// The last word in italics is the house style, from the start page to the smallest heading.
+function accented(node,text){
+  const [,start,last]=/^(.*\s)?(\S+)\s*$/s.exec(text)||[,'',text];
+  node.replaceChildren(start||'',element('i',last));
+  return node;
+}
 function notice(text,timeout=0){
   clearTimeout(messageTimer);
   byId('driveError').hidden=true;
@@ -374,7 +380,7 @@ function windowed(levels,points,seconds,start){
 }
 function heading(text,side,alert){
   const row=element('div',undefined,'part-head');
-  row.append(element('h3',text));
+  row.append(accented(element('h3'),text));
   if(side)row.append(element('span',side,alert?'accent':''));
   return row;
 }
@@ -413,7 +419,7 @@ function receiveDetail(info){
   details.set(info.id,info);
   if(opened?.track){
     if(info.id===opened.track.id)fillFile();
-    else{drawWave();drawTracks()}
+    else{drawFiles(detailOf(opened.track));drawWave();drawTracks()}
   }
   requestDetails();
 }
@@ -445,7 +451,7 @@ function openEpisode(row,track,origin){
   opened={row,track,time:0,playing:false};
   episode.scrollTop=0;
   byId('episodeMeta').textContent=[current.title,row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
-  byId('episodeTitle').textContent=row.name;
+  accented(byId('episodeTitle'),row.name);
   fillFile();
   requestDetails();
 }
@@ -507,47 +513,67 @@ function openDocument(row,name){
   const id=row.links?.[name];
   return id&&(()=>send('open:'+id));
 }
-// The first files line up with the lanes in the middle column, like track heads in a DAW.
-// Audio before video, so the files on the left and their lanes share one order.
-const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!a.video-!!b.video):[];
+// Video above audio, like in an editor. The files on the left are the heads of their lanes, so both share this order,
+// and other takes can follow at the end of the audio files without a gap in the lanes.
+const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!b.video-!!a.video):[];
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
 const otherTakes=(row,tracks)=>row.recordings.filter(t=>!tracks.includes(t));
+// What the head of a lane says below the name: when the device ran, where it dropped out, how sure the position is.
+function trackState({track:t,start,end,by,part},info,length){
+  const silent=detailOf(t).silent||[],synced=info.session&&opened.track.session;
+  if(!synced)return clock(t.seconds);
+  return [part&&'part '+part,start>=1||length-end>=1?clock(start)+'–'+clock(end):clock(t.seconds),
+    silent.length&&'no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''),
+    signs[by]].filter(Boolean).join(' · ');
+}
 function drawFiles(info){
-  const {row,track}=opened,area=byId('files');
-  const tracks=laneTracks(track),groups=new Map();
-  let count=0;
-  function add(group,kind,name,detail,action,active){
-    if(!groups.has(group))groups.set(group,element('ul'));
-    count++;
+  const {row,track}=opened,documents=byId('files'),recordings=byId('heads');
+  const tracks=laneTracks(track),axis=track&&sessionAxis(track,info);
+  const counts=new Map([[documents,0],[recordings,0]]),groups=new Map();
+  documents.replaceChildren();
+  recordings.replaceChildren();
+  function add(area,group,kind,name,detail,action,active,state){
+    if(!groups.has(group)){
+      const list=element('ul');
+      list.setAttribute('aria-label',group);
+      groups.set(group,list);
+      if(area===recordings)area.append(element('h4',group,'group-name mono'));
+      area.append(list);
+    }
+    counts.set(area,counts.get(area)+1);
     const item=element('li'),line=element(action?'button':'div',undefined,'file');
     // Names often differ only at their end, so the middle is what gives way.
     const text=element('b'),cut=Math.max(0,name.length-14);
     text.append(element('span',name.slice(0,cut)),element('span',name.slice(cut)));
     line.append(icon(kind),text);
+    if(state){
+      line.classList.add('head');
+      line.append(element('span',state,'state'));
+    }
     if(detail)line.append(element('span',detail,'detail'));
-    line.title=name;
+    line.title=state?name+' · '+state:name;
     if(active)line.setAttribute('aria-current','true');
     if(action)line.onclick=action;
     item.append(line);
     groups.get(group).append(item);
   }
-  const addRecording=(group,t)=>add(group,t.video?'video':'audio',t.name,tracks.includes(t)||!t.seconds?'':clock(t.seconds),
-    ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track);
-  const addDocument=(group,name)=>{
+  const addDocument=(type,name)=>{
     const open=openDocument(row,name);
-    add(group,'document',name,open?'↗':'',open);
+    add(documents,'Related files','document',name,type+(open?' ↗':''),open);
   };
-  for(const video of [false,true])for(const t of [...tracks,...otherTakes(row,tracks)])if(!!t.video===video)addRecording(video?'Video':'Audio',t);
+  for(const t of [...tracks,...otherTakes(row,tracks)].sort((a,b)=>!!b.video-!!a.video)){
+    const place=t.seconds&&axis?.tracks.find(x=>x.track===t);
+    add(recordings,t.video?'Video':'Audio',t.video?'video':'audio',t.name,place||!t.seconds?'':clock(t.seconds),
+      ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track,place&&trackState(place,info,axis.length));
+  }
   const scripts=row.kind==='documents'?[]:[...new Set([row.script,...row.documents||[]])].filter(Boolean);
   for(const name of scripts)addDocument('Script',name);
-  if(!row.recordings.length)for(const name of row.files)add('Audio','audio',name,'');
+  if(!row.recordings.length)for(const name of row.files)add(recordings,'Audio','audio',name,'');
   if(row.kind==='documents')for(const name of row.documents||[])addDocument(isSheet(name)?'Sheet':'Doc',name);
-  for(const name of row.plans||[])addDocument('Production plan',name);
-  area.replaceChildren(heading('Related files',count+(count===1?' file':' files')));
-  for(const [name,list] of groups){
-    const label=element('h4',name,'group-name mono');
-    list.setAttribute('aria-label',name);
-    area.append(label,list);
+  for(const name of row.plans||[])addDocument('Plan',name);
+  for(const [area,title] of [[documents,'Related files'],[recordings,'Audio & video']]){
+    const count=counts.get(area);
+    if(count)area.prepend(heading(title,count+(count===1?' file':' files')));
   }
 }
 function drawWave(){
@@ -796,9 +822,9 @@ function drawTracks(){
   if(!track?.seconds){area.append(element('p',track?'The duration is unknown.':'No recording yet.','quiet'));return}
   const info=detailOf(track),{tracks,length}=sessionAxis(track,info),[from,to]=opened.zoom||[0,length],scale=element('div',undefined,'scale mono');
   if(info.playable&&current.indexed){
-    const save=element('button','Export AAF ↗');
+    const save=element('button','Export '+tracks.length+(tracks.length===1?' track':' tracks')+' (AAF) ↗');
     save.id='aaf';
-    save.title='Save all tracks of this recording in sync';
+    save.title='Save the tracks below in sync as one file, with their audio';
     save.disabled=exporting;
     save.onclick=()=>send('aaf:'+track.id);
     head.append(save);
@@ -817,7 +843,7 @@ function drawTracks(){
       const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,length];
       seek(a+(e.clientX-box.left)/box.width*(b-a)-tracks[0].start);
     };
-    line.append(element('span',name,'track-name'),body);
+    line.append(element('div',name,'track-head'),body);
     area.append(line);
   }
   const place=(node,start,end)=>{
@@ -825,16 +851,11 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,notes=[],order=laneTracks(track);
-  // Other takes stand in the file list but have no lane, so the lanes below them move down with their files.
-  const spare=video=>{
-    const count=otherTakes(row,order).filter(t=>!!t.video===video).length;
-    if(count<4)area.lastChild.style.setProperty('--spare',count);
-  };
-  let last;
-  for(const {track:t,start,end,by,part} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
-    const several=tracks.length>1,d=detailOf(t),events=[];
-    lane(t.name,(slide,body)=>{
+  const own=tracks[0].start,order=laneTracks(track);
+  let video=false;
+  for(const {track:t,start,end} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
+    const several=tracks.length>1,d=detailOf(t);
+    lane(t.name,slide=>{
       const clip=element('div',undefined,'clip');
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
       slide.append(clip);
@@ -844,32 +865,17 @@ function drawTracks(){
         slide.append(gap);
       };
       if(!several||!info.session)return;
-      if(start>=1){missing(0,start,'Not recording');events.push('starts at '+clock(start))}
+      if(start>=1)missing(0,start,'Not recording');
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
-      const silent=d.silent||[];
-      for(const [a,b] of silent)missing(start+a,start+b,'No signal '+clock(start+a)+' to '+clock(start+b));
-      if(silent.length)events.push('no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''));
-      if(length-end>=1){missing(end,length,'Not recording');events.push('stops at '+clock(end))}
-      if(signs[by])body.append(element('span',signs[by],'sync-sign mono'));
-    },(t===track?'active':'')+(last&&!last.video&&t.video?' group':''));
-    if(last&&!last.video&&t.video)spare(false);
-    last=t;
-    if(events.length)notes.push([t.name+(part?' (part '+part+')':''),events.join(', ')]);
+      for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start+a)+' to '+clock(start+b));
+      if(length-end>=1)missing(end,length,'Not recording');
+    },(t===track?'active':'')+(video&&!t.video?' group':''));
+    video=!!t.video;
   }
   if(row.script){
     drawScriptLane(row,track,info,own,lane,place);
-    spare(!!last.video);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
-  }
-  if(notes.length){
-    const list=element('ul',undefined,'gaps');
-    for(const [name,text] of notes){
-      const item=element('li');
-      item.append(element('b',name),' '+text);
-      list.append(item);
-    }
-    area.append(list);
   }
 }
 function drawScriptLane(row,track,info,own,lane,place){
@@ -887,7 +893,7 @@ function drawScriptLane(row,track,info,own,lane,place){
       slide.append(node);
     }
     if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
-  },'group');
+  },'script');
 }
 function offScriptNote(count,info){
   const note=element('button',undefined,'off-note');
@@ -1004,7 +1010,7 @@ function render(data){
     row.marker=unit==='group'?(row.kind||'group'):String(row.number||i+1).padStart(2,'0');
   }
   byId('mode').textContent=data.cached?'Saved view':data.indexed?'Project overview':'Folder preview';
-  byId('title').textContent=data.title;
+  accented(byId('title'),data.title);
   byId('total').textContent=count+' '+plural+'.';
   byId('stamp').textContent='Updated   '+data.stamp;
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));

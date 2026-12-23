@@ -30,7 +30,7 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'Recording 985');
 await page.keyboard.press('Escape');
 assert.equal(await moments.count(),stats.items);
 await page.locator('.episode-row').nth(335).click();
-assert.equal(await page.locator('#files [aria-current] b').textContent(),'Take 336.wav');
+assert.equal(await page.locator('#heads [aria-current] b').textContent(),'Take 336.wav');
 await page.keyboard.press('Escape');
 for(const mode of ['dated','day','undated']){
  await measure(mode);
