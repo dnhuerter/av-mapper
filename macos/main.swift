@@ -110,9 +110,9 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         view.callAsyncJavaScript("window.accept(eventName, payload)", arguments:["eventName":event,"payload":value],
                                  in:nil, in:.page, completionHandler:nil)
     }
-    func backdrop(_ red:Bool){
-        window.backgroundColor = red ? NSColor(srgbRed:179/255,green:4/255,blue:1/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
-        window.appearance=NSAppearance(named:red ? .darkAqua : .aqua)
+    func backdrop(_ project:Bool){
+        window.backgroundColor = project ? NSColor(srgbRed:230/255,green:225/255,blue:211/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
+        window.appearance=NSAppearance(named:.aqua)
     }
     var recent: [[String:Any]] { projects.entries }
     func remember(_ paths:[String], _ snapshot:[String:Any]){
@@ -231,6 +231,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             else { emit("folderNeeded",true) }
         case "ink":
             window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
+            window.appearance=NSAppearance(named:.darkAqua)
         case "red":
             backdrop(true)
         case "refresh":

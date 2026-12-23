@@ -2,7 +2,7 @@
 @font-face{font-family:Heavy;src:url(b.ttf)}
 @font-face{font-family:Italic;src:url(italic.ttf)}
 @font-face{font-family:Mono;src:url(mono.ttf)}
-:root{--ink:#161614;--red:#be2616;--deep:#b30401;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--soft:#625f58;--snap:cubic-bezier(.16,.85,.23,1)}
+:root{--ink:#161614;--red:#be2616;--sand:#e6e1d3;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--soft:#625f58;--snap:cubic-bezier(.16,.85,.23,1)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,p,h1{margin:0}
@@ -98,8 +98,8 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 /* Overview and file share one slim red bar, everything below it is paper. */
 #board{min-height:100vh;padding:0 4.1vw 36px;background:var(--paper);color:var(--ink)}
 #board:not(.dark){--thin:var(--line)}
-#board header{background:var(--deep);color:var(--paper);margin:0 -4.1vw;padding:0 4.1vw;min-height:60px;border:0;gap:20px;font-size:15px}
-#board header .brand{font-size:26px}
+#board header{background:var(--sand);margin:0 -4.1vw;padding:0 4.1vw;min-height:46px;border:0;gap:20px;font-size:15px}
+#board header .brand{font-size:21px}
 #board header .brand{margin-right:5vw}
 #mode,#episodeMeta{font-size:15px;letter-spacing:-.01em;opacity:.83}
 #mode{margin-right:auto}
@@ -298,7 +298,7 @@ body:has(#board.single){overflow:hidden}
 #episode nav button{font-size:15px;padding:0;margin:0;border:0;opacity:1}
 #episode nav button:hover{opacity:.7}
 #fileReset{border-left:1px solid var(--thin)!important;padding-left:14px!important;margin-left:6px!important}
-#episodeContent{flex:1;min-height:0;display:grid;gap:22px 40px;padding-top:20px;position:relative;
+#episodeContent{flex:1;min-height:0;display:grid;gap:22px 40px;padding-top:18px;position:relative;
   grid-template-columns:var(--left) minmax(0,53fr) var(--right);grid-template-rows:fit-content(45%) minmax(0,1fr) auto;
   grid-template-areas:"facts stage transcript" "files stage transcript" "heads lanes transcript"}
 #facts{grid-area:facts}#files{grid-area:files}#heads{grid-area:heads}#stage{grid-area:stage}#lanes{grid-area:lanes}#transcript{grid-area:transcript}
