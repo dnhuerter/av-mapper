@@ -4,6 +4,7 @@ recording.py <id> <cache>            a recording from the linked archive
 recording.py <id> <docs> <audio>     a recording from a folder preview
 recording.py --aaf <file> <id> <cache>  all tracks of its session in sync as one AAF
 """
+import base64
 import json
 import os
 import re
@@ -24,7 +25,6 @@ import releases
 import timeline
 from snapshot import AUDIO, VIDEO, files, ident, load, pretty
 
-BINS = 12000
 RATE = 8000
 PLACES = {'small_room':'Small room', 'hall':'Hall', 'public_space':'Public indoor space'}
 OUTDOORS = {'outdoors_urban':'street', 'outdoors_nature':'nature'}
@@ -80,21 +80,19 @@ def condition(track, report, share):
 
 
 def waveform(path):
-    """Loudness over time, 0 to 1, fine enough to zoom in, the stretches without signal and the share of muted
-    pauses. Averages the peaks of short slices, because the peaks of leveled speech alone are a solid block."""
+    """Peaks of every 10 ms as base64 bytes, fine enough to see single words when zoomed in, the stretches without
+    signal and the share of muted pauses."""
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder)/'mono.wav'
         convert(path, target)
         with wave.open(str(target),'rb') as audio:
-            loud = []
-            while part := array('h',audio.readframes(RATE//20)):
-                loud.append(max(max(part),-min(part)))
+            loud, step = [], RATE//100
+            while part := array('h',audio.readframes(RATE)):
+                loud += [max(max(s),-min(s)) for s in (part[i:i+step] for i in range(0,len(part),step))]
             quiet = silences(audio)
-    size = min(BINS,len(loud))
-    edges = [i*len(loud)//size for i in range(size+1)] if size else []
-    levels = [sum(loud[a:b])/(b-a) for a,b in zip(edges,edges[1:])]
-    top = max(levels,default=0) or 1
-    return [round(p/top,3) for p in levels], quiet, muted(loud,quiet)
+    top = max(sorted(loud)[int(len(loud)*.999)],1) if loud else 1  # a single knock must not flatten the speech
+    peaks = base64.b64encode(bytes(min(255,p*255//top) for p in loud)).decode()
+    return peaks, quiet, muted([max(loud[i:i+5]) for i in range(0,len(loud),5)],quiet)
 
 
 def report_for(path, track):
@@ -362,31 +360,31 @@ def fixed_parts(cache, archive, code, body):
 
 
 def script_line(title, share, remaining, body=(), said=()):
-    """How much of the script is on the recording. Passages can only be named while the script text is here."""
+    """How much of the script is on the recording, one statement per line. Naming passages needs the script text."""
     title = pretty(title)
     if share>=.9 and not remaining:
         return 'Full recording of script: '+title
     if share<.1:
         return ''
-    line = f'{share:.0%} of script: {title}.'
+    lines = [f'{share:.0%} of script: {title}']
     open_ = editorial.gaps(body,said)
     last = editorial.coverage(body,said)['last'] if body else 0
     missing = [g for g in open_ if g[0]<last]
     if missing:
         size = lambda g: sum(len(p.split()) for p in body[g[0]:g[1]+1])  # noqa: E731
         shown = sorted(sorted(missing,key=size,reverse=True)[:2])
-        line += ' Missing: '+', '.join('“'+' '.join(body[a].split()[:5]).rstrip(',.:;–- ')+' …”' for a,_ in shown)
-        line += f' and {len(missing)-2} more.' if len(missing)>2 else '.'
+        lines.append('Missing: '+', '.join('“'+' '.join(body[a].split()[:5]).rstrip(',.:;–- ')+' …”' for a,_ in shown)
+                     +(f' and {len(missing)-2} more' if len(missing)>2 else ''))
     if remaining and last:
-        line += ' Ended after “… '+' '.join(body[last-1].split()[-5:]).rstrip('.')+'”.'
-    return line
+        lines.insert(1,'Ended after “… '+' '.join(body[last-1].split()[-5:]).rstrip('.')+'”')
+    return '\n'.join(lines)
 
 
 def script_status(cache, path, track, text, title):
-    """The line about the script and whether all of it is read. Interviews are never compared with a script."""
+    """The lines about the script, whether all of it is read and what was not counted. Never for interviews."""
     share, remaining, body, said, left_out = 0, 0, (), [track.get('transcript') or ''], ''
     if timeline.recording_kind(track)=='interview' or not said[0]:
-        return '', False
+        return '', False, ''
     if text:
         body = editorial.split_script(text)[0]
         fixed = fixed_parts(cache,load(cache/'archive_index.json'),editorial.episode(path,title),body)
@@ -396,7 +394,7 @@ def script_status(cache, path, track, text, title):
             start, end = missing[0], missing[-1]
             names = [n for n,(a,b),edge in (('intro',start,start[0]*10<len(body)),('outro',end,end[1]*10>=len(body)*9))
                      if edge and any(a<=i<=b for i in fixed)] or ['passages']
-            left_out = ' Recurring '+' and '.join(names)+' not counted.'
+            left_out = 'Recurring '+' and '.join(names)+' not counted.'
         body = [p for i,p in enumerate(body) if i not in fixed]
         share, remaining = editorial.read_share(body,said), editorial.coverage(body,said)['remaining']
     else:
@@ -408,9 +406,9 @@ def script_status(cache, path, track, text, title):
             title = title or review.get('script')
             share, remaining = review.get('read') or 0, review.get('remaining')
             if 'read' not in review and remaining==0 and title:  # reviews before `read` only know the ending
-                return 'Read to the end of script: '+pretty(title), False
+                return 'Read to the end of script: '+pretty(title), False, ''
     line = script_line(title,share,remaining,body,said) if title else ''
-    return line and line+('' if line.endswith('.') or not left_out else '.')+left_out, share>=.9 and not remaining
+    return line, share>=.9 and not remaining, left_out if line else ''
 
 
 def latest_season(archive):
@@ -490,14 +488,15 @@ def detail(key, folders):
     voices = sorted(report.get('speakers') or [],key=lambda s:-(s.get('share') or 0))
     result['voices'] = [v.get('name') or 'Voice '+str(n) for n,v in enumerate(voices,1)] or track.get('people') or []
     names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []
-    line, done = script_status(cache,path,track,text,title) if cache else ('',False)
+    line, done, result['hint'] = script_status(cache,path,track,text,title) if cache else ('',False,'')
     again = read_before(cache,archive,path,track,code) if cache else None
-    result['about'] = [t for t in (purpose(path,track,names,track.get('duration_s') or 0,done,again),line) if t]
     part = PART.search(Path(path).stem)
     if part and 'Ended after' in line and not any(
             editorial.episode(p,t.get('script'))==code and (m := PART.search(Path(p).stem)) and int(m[1])==int(part[1])+1
             for p,t in archive.items()):
-        result['next'] = f'Part {int(part[1])+1} is not in the index yet.'
+        line = line.replace('Ended after',f'Part {int(part[1])+1} is missing. Ended after')
+    result['about'] = [purpose(path,track,names,track.get('duration_s') or 0,done,again),*line.split('\n')]
+    result['about'] = [t for t in result['about'] if t]
     result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''
     result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():
@@ -507,6 +506,8 @@ def detail(key, folders):
     try:
         result['peaks'],result['silent'],share = waveform(path)
         result['state'] = condition(track,report,share)
+        if '% of script' in line:  # a part of the script is no finished recording
+            result['state'] = result['state'].replace(', ready for production','')
     except (OSError,subprocess.SubprocessError,wave.Error,EOFError):
         result['error'] = 'The waveform could not be read.'
     return result

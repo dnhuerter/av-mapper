@@ -343,9 +343,10 @@ function envelope(levels,points,from=0,to=1){
     means.push(part.length?part.reduce((a,b)=>a+b,0)/part.length:0);
   }
   // Scaled to what is drawn, averages of speech are far below its peaks. A quiet stretch keeps a floor, so zooming in never blows up noise.
-  const top=Math.max(means.toSorted((a,b)=>a-b)[Math.floor(points*.98)],.12);
-  // Cubed, because leveled speech differs little in loudness and would be a solid block.
-  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**3*32));
+  const top=Math.max(means.toSorted((a,b)=>a-b)[Math.floor(points*.98)],levels instanceof Uint8Array?15:.06);
+  // Averages over seconds of leveled speech are a solid block, so they are cubed. Single words differ enough as they are.
+  const seconds=(to-from)*levels.length/points/100,power=1+2*Math.min(1,seconds/2);
+  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**power*32));
   const edge=(list,sign)=>list.map(([x,h],i)=>{
     const [nx,nh]=list[i+1]||[x,h],y=v=>(50+sign*v).toFixed(1);
     return 'Q'+x+' '+y(h)+' '+(x+nx)/2+' '+y((h+nh)/2);
@@ -391,6 +392,8 @@ function requestDetails(){
 }
 function receiveDetail(info){
   if(waiting===info.id)waiting=null;
+  // One byte for every 10 ms.
+  if(typeof info.peaks==='string')info.peaks=Uint8Array.from(atob(info.peaks),c=>c.charCodeAt(0));
   details.set(info.id,info);
   if(opened?.track){
     if(info.id===opened.track.id)fillFile();
@@ -431,7 +434,7 @@ function openEpisode(row,track,origin){
   requestDetails();
 }
 const detailOf=track=>track&&details.get(track.id)||{};
-// Four short lines at most: purpose, script, takes, state of the edit. Lines without evidence are left out.
+// One statement per line: purpose, script, takes, state of the edit. Lines without evidence are left out.
 function describe(row,info,number,total){
   const {track}=opened,lines=[...(info.about||[])];
   if(row.code&&number){
@@ -442,13 +445,11 @@ function describe(row,info,number,total){
   if(together>1)lines[0]=(lines[0]||'Recording.').replace(/\.$/,'')+', one of '+together+' tracks recorded together.';
   const check=/^Check /.test(row.status)||!track;
   const stage=row.status==='Mastered'?'The episode is already mastered.':
-    [row.status==='In edit'?'the episode is in edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
+    info.due?'Final cut due '+day(info.due):'';  // the header already says that it is in edit
   // The script line already says where the reading ended.
   const ended=info.about?.some(line=>line.includes('Ended after'));
-  const note=info.next||(ended&&row.status==='Check takes'?'':row.note);
-  const state=[row.status==='Mastered'?'':info.state,check?note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
-  if(state)lines.push(state);
-  return lines;
+  const note=ended&&row.status==='Check takes'?'':row.note;
+  return lines.concat([row.status==='Mastered'?'':info.state,check?note:stage].filter(Boolean)).map((line,i)=>i?line.replace(/\.$/,''):line);
 }
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
@@ -457,7 +458,11 @@ function fillFile(){
   const number=takes.find(t=>t.track===track)?.number;
   byId('episodeStatus').classList.toggle('accent',/^Check /.test(row.status));
   byId('episodeStatus').textContent=[row.status,total>1?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
-  byId('story').replaceChildren(...describe(row,info,number,total).map(t=>element('p',t)));
+  byId('story').replaceChildren(...describe(row,info,number,total).map(t=>{
+    const line=element('p',t);
+    if(info.hint&&/ of script: |^Full recording/.test(t))line.title=info.hint;
+    return line;
+  }));
   drawFacts(info);
   drawFiles(info);
   drawWave();
@@ -506,7 +511,7 @@ function drawFiles(info){
     item.append(line);
     groups.get(group).append(item);
   }
-  const addRecording=(group,t)=>add(group,t.video?'video':'audio',t.name,tracks.includes(t)||!t.seconds?'':fmt(t.seconds),
+  const addRecording=(group,t)=>add(group,t.video?'video':'audio',t.name,tracks.includes(t)||!t.seconds?'':clock(t.seconds),
     ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track);
   const addDocument=(group,name)=>{
     const open=openDocument(row,name);
@@ -540,7 +545,7 @@ function drawWave(){
   const zoomed=opened.zoom,takes=takesAround(track).filter(x=>!zoomed||x.track===track),longest=Math.max(...takes.map(x=>x.track.seconds)),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
   for(const {track:t,number} of takes){
     const active=t===track,info=detailOf(t);
-    const tab=element('button','Take '+number+(t.seconds?': '+fmt(t.seconds):''),'take-tab');
+    const tab=element('button',[takesAround(track).length>1&&'Take '+number,t.seconds&&clock(t.seconds)].filter(Boolean).join(' · ')||'Take','take-tab');
     tab.setAttribute('aria-pressed',String(active));
     tab.onclick=()=>{if(!active)openEpisode(row,t)};
     // A short pickup next to a long take still needs room for its label.
@@ -578,11 +583,11 @@ function makeSeekable(part,track){
     seek(a+(e.clientX-box.left)/box.width*(b-a)-own);
   };
   part.onkeydown=e=>{
-    const step={ArrowLeft:-5,ArrowRight:5}[e.key];
-    if(!step)return;
+    const way={ArrowLeft:-1,ArrowRight:1}[e.key],[a,b]=opened.zoom||[0,Infinity];
+    if(!way)return;
     e.preventDefault();
     e.stopPropagation();
-    seek(opened.time+step);
+    seek(opened.time+way*Math.min(5,(b-a)/20));
   };
 }
 function receiveExport(info){
@@ -603,45 +608,77 @@ function togglePlayback(){
     if(info.error)notice(info.error,4000);
     return;
   }
-  if(playing)send('pause');
-  else send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
+  if(playing)return send('pause');
+  moveTo(time);
+  send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
 }
 function receivePlayback(info){
   if(info.id!==opened?.track?.id)return;
   if(info.error)notice(info.error,4000);
   opened.playing=info.playing;
-  if(info.time!==undefined)moveTo(info.time);
+  if(info.time===undefined)return;
+  // Ten reports a second would jerk, so the frames in between count on and only drift is corrected.
+  const at=performance.now(),run=opened.run,shown=run?run.time+(at-run.at)/1000:info.time,off=info.time-shown;
+  const time=info.playing&&Math.abs(off)<.25?shown+off*.1:info.time;
+  opened.run=info.playing?{time,at}:null;
+  moveTo(time,inView());
+  glide();
+}
+let frame;
+function glide(){
+  if(opened?.run)frame??=requestAnimationFrame(()=>{
+    frame=undefined;
+    const run=opened?.run;
+    if(!run)return;
+    const seen=inView();
+    opened.time=Math.min(opened.track.seconds,run.time+Math.min(500,Math.max(0,performance.now()-run.at))/1000);
+    if(seen)turnPage();
+    placeCursor();
+    glide();
+  });
 }
 function seek(time){
+  opened.run=null;
   moveTo(time);
   if(opened.playing)send('play:'+opened.track.id+':'+opened.time);
 }
-function moveTo(time){
+function inView(){
+  const now=axisOf().start+opened.time,[a,b]=opened.zoom||[0,Infinity];
+  return now>=a&&now<=b;
+}
+function turnPage(){
+  if(inView())return;
+  const [a,b]=opened.zoom;
+  windowAt(axisOf().start+opened.time-(b-a)*.1,b-a);
+}
+// Playback only takes the view along if nobody scrolled away from it.
+function moveTo(time,follow=true){
   opened.time=Math.max(0,Math.min(opened.track.seconds,time));
-  if(opened.zoom){
-    const [a,b]=opened.zoom,now=axisOf().start+opened.time;
-    if(now<a||now>b)windowAt(now-(b-a)*.1,b-a);
-  }
+  if(follow)turnPage();
   placeCursor();
   const lines=[...byId('transcript').querySelectorAll('.line')];
   const line=lines.findLast(l=>l.start<=opened.time);
   if(line?.hasAttribute('aria-current'))return;
   for(const l of lines)l.toggleAttribute('aria-current',l===line);
-  const list=byId('transcript').querySelector('.lines');
-  if(line)list.scrollTo({top:line.offsetTop-list.offsetTop-list.clientHeight/3,behavior:reduce.matches?'instant':'smooth'});
+  if(follow)showText(opened.time,reduce.matches?'instant':'smooth');
+}
+function showText(time,behavior='instant'){
+  const list=byId('transcript').querySelector('.lines'),line=[...list.querySelectorAll('.line')].findLast(l=>l.start<=time);
+  if(line)list.scrollTo({top:line.offsetTop-list.offsetTop-list.clientHeight/3,behavior});
 }
 function placeCursor(){
   const {track,time,zoom}=opened;
   if(!track?.seconds)return;
   const {start,length}=axisOf(),[a,b]=zoom||[0,length],line=(start+time-a)/(b-a),share=zoom?line:time/track.seconds;
-  episode.style.setProperty('--at',share);
-  episode.style.setProperty('--now',line);
+  // Set where they are used, a change on the whole page would restyle every transcript line on each frame.
+  byId('wave').style.setProperty('--at',share);
+  byId('lanes').style.setProperty('--now',line);
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
   part.setAttribute('aria-valuetext',clock(time));
   const cursor=part.querySelector('.cursor');
-  cursor.dataset.time=clock(time);
+  cursor.dataset.time=exact(time);
   cursor.hidden=!share;
   cursor.classList.toggle('left',share>.8);
 }
@@ -670,15 +707,20 @@ function zoomTo(range){
     placeCursor();
   });
 }
+// Below 20 seconds the time scale needs tenths.
+function exact(time){
+  const [a,b]=opened.zoom||[0,Infinity];
+  return clock(time)+(b-a<20?'.'+Math.floor(time%1*10):'');
+}
 function windowAt(start,size){
   const {length}=axisOf();
-  size=Math.max(Math.min(15,length),size);
+  size=Math.max(Math.min(2,length),size);
   if(size>=length*.995)return zoomTo(null);
   start=Math.max(0,Math.min(length-size,start));
   zoomTo([start,start+size]);
 }
 function zoomAt(factor,time,share){
-  const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(15,(b-a)/factor);
+  const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(2,(b-a)/factor);
   windowAt(time-size*share,size);
 }
 // Browsers report a trackpad pinch as a wheel event with ctrlKey, the Mac shell sends the same.
@@ -698,12 +740,20 @@ function enableZoom(area){
   }
   area.addEventListener('wheel',e=>{
     if(e.ctrlKey)return pinch(e,Math.exp(-e.deltaY/100));
-    const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
-    if(!opened?.zoom||Math.abs(dx)<=Math.abs(e.shiftKey?0:e.deltaY))return;
+    if(!opened?.track?.seconds)return;
+    // The track list and narrow pages scroll up and down themselves.
+    const sideways=e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY);
+    if(!sideways&&(area.id!=='wave'||innerWidth<=1000))return;
     e.preventDefault();
-    e.stopPropagation();
+    const by=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*(e.deltaMode===1?16:1)/area.clientWidth;
+    if(!opened.zoom){
+      // Nothing to move here, so the position moves. A running playback stays where it is.
+      if(!opened.playing)moveTo(opened.time+by*opened.track.seconds);
+      return;
+    }
     const [a,b]=opened.zoom;
-    windowAt(a+dx/area.clientWidth*(b-a),b-a);
+    windowAt(a+by*(b-a),b-a);
+    showText((opened.zoom[0]+opened.zoom[1])/2-axisOf().start);
   },{passive:false});
 }
 for(const id of ['wave','lanes'])enableZoom(byId(id));
@@ -721,7 +771,7 @@ function drawTracks(){
     save.onclick=()=>send('aaf:'+track.id);
     head.append(save);
   }
-  for(let i=0;i<5;i++)scale.append(element('span',clock(from+(to-from)*i/4)));
+  for(let i=0;i<5;i++)scale.append(element('span',exact(from+(to-from)*i/4)));
   area.append(scale);
   function lane(name,fill,cls=''){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');

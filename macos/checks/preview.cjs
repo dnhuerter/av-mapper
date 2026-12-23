@@ -181,12 +181,12 @@ if(width>670){
   assert.equal(tops[0].length,2);
   assert.deepEqual(tops[0],tops[1],'files level with their lanes');
 }
-assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script.','Another version continues here. Check whether a second part is planned.']);
+assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script','Another version continues here. Check whether a second part is planned']);
 if(width>1000){
   // The page never scrolls, whatever the window height: the waveform gives way first.
   for(const height of [620,760,1000]){
     await page.setViewportSize({width,height});
-    const fits=await page.evaluate(()=>[episode.scrollHeight<=episode.clientHeight,document.querySelector('.part.active .envelope').getBoundingClientRect().height>30,lanes.getBoundingClientRect().bottom<=innerHeight]);
+    const fits=await page.evaluate(()=>[episode.scrollHeight<=episode.clientHeight,document.querySelector('.part.active .envelope').getBoundingClientRect().height>30,lanes.getBoundingClientRect().bottom<=innerHeight&&stage.getBoundingClientRect().bottom<=lanes.getBoundingClientRect().top]);
     assert.deepEqual(fits,[true,true,true],'fits '+width+' x '+height);
   }
 }
@@ -197,6 +197,14 @@ await page.mouse.move(body.x+body.width*.25,body.y+body.height/2);
 await page.locator('#lanes .track-body').first().dispatchEvent('wheel',{ctrlKey:true,deltaY:-70,clientX:body.x+body.width*.25,bubbles:true,cancelable:true});
 await page.getByRole('button',{name:'Show all'}).waitFor();
 assert.notEqual(await scaleText(),whole);
+// Scrolling moves the zoomed stretch and takes the transcript along, not the position.
+if(width>1000){
+  const at=await page.getByRole('slider').getAttribute('aria-valuenow'),before=await scaleText();
+  await page.locator('#wave .active').hover();
+  await page.mouse.wheel(0,200);
+  await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent!==t,before);
+  assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),at);
+}
 await page.getByRole('button',{name:'Show all'}).click();
 await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent===t,whole);
 await page.getByRole('button',{name:/^06:40 – said/}).focus();
@@ -215,6 +223,17 @@ await page.keyboard.press(' ');
 assert(await page.locator('#episode').isVisible(),'space plays instead of pressing a button');
 await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:true,time:2}));
 assert.equal(await page.locator('#transcript [aria-current]').getByText('We start with the harbour.').count(),1);
+// Between two reports the line keeps moving, and it stops with the playback.
+const glide=()=>page.evaluate(()=>+document.getElementById('wave').style.getPropertyValue('--at'));
+const reported=await glide();
+await page.waitForTimeout(120);
+const counted=await glide();
+assert(counted>reported,'smooth position');
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:false,time:2}));
+const stopped=await glide();
+await page.waitForTimeout(80);
+assert.equal(await glide(),stopped);
+await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:true,time:2}));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(240);
 const rail=page.locator('.rail');

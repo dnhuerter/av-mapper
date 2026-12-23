@@ -286,10 +286,11 @@ body:has(#board.single){overflow:hidden}
 #episode nav button:hover{color:var(--red);opacity:1}
 #fileReset{color:var(--soft);border-left:1px solid var(--line)!important;padding-left:14px!important;margin-left:6px!important}
 #episodeContent{flex:1;min-height:0;display:grid;gap:22px 40px;padding-top:20px;position:relative;
-  grid-template-columns:var(--left) minmax(0,53fr) var(--right);grid-template-rows:minmax(230px,1fr) fit-content(52%);
+  grid-template-columns:var(--left) minmax(0,53fr) var(--right);grid-template-rows:minmax(auto,1fr) fit-content(52%);
   grid-template-areas:"facts stage transcript" "files lanes transcript"}
 #facts{grid-area:facts}#files{grid-area:files}#stage{grid-area:stage}#lanes{grid-area:lanes}#transcript{grid-area:transcript}
 #episodeContent>section{min-width:0;min-height:0}
+#episodeContent>#stage{min-height:auto}
 #facts,#files,#lanes{overflow:auto;scrollbar-width:thin;scrollbar-color:#99978e transparent}
 #episodeContent::before,#episodeContent::after{content:'';grid-row:1/-1;width:1px;background:var(--line);pointer-events:none}
 #episodeContent::before{grid-column:1;justify-self:end;margin-right:-20px}
@@ -316,11 +317,11 @@ button.file:hover{background:#1616141f}
 .assignment{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;line-height:1.35;color:var(--soft)}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}
-#story p+p{color:var(--soft);font-size:.9em}
-#wave{flex:1;display:flex;flex-direction:column;min-height:0;max-height:260px}
+#story p+p{color:var(--soft);font-size:.9em;margin-top:3px}
+#wave{flex:1 0 120px;display:flex;flex-direction:column;max-height:260px}
 .takes,.lane{display:flex}
 .take-tab,.part{flex:1 1 0;min-width:0}
-.take-tab{text-align:left;padding:4px 10px 7px;font-size:13px;letter-spacing:0;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.take-tab{text-align:left;padding:4px 2px 7px 10px;font-size:13px;letter-spacing:0;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .take-tab+.take-tab{box-shadow:inset 1px 0 var(--line)}
 .take-tab[aria-pressed=true],.take-tab:hover{color:var(--ink)}
 .take-tab[aria-pressed=true]{font-family:Heavy,sans-serif}
@@ -334,7 +335,7 @@ button.file:hover{background:#1616141f}
 .part-name{height:32px;line-height:32px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;border-bottom:1px solid var(--line)}
 .part.active{color:var(--ink);background:var(--paper);margin:-1px;outline:1px solid var(--ink);outline-offset:-1px;border-radius:6px;z-index:1}
 .part.active:focus-visible{outline-width:2px}
-.cursor{position:absolute;top:32px;bottom:0;left:calc(var(--at)*100%);width:1px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
+.cursor{position:absolute;top:33px;bottom:1px;left:clamp(2.5px,calc(var(--at)*100%),calc(100% - 3.5px));width:1px;box-sizing:content-box;margin-left:-1.5px;border:solid var(--paper);border-width:0 1.5px;background:var(--ink) padding-box;pointer-events:none}
 .cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--ink);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
 .cursor.left::after{left:auto;right:7px}
 .scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}

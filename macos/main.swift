@@ -90,7 +90,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             let y=self.view.isFlipped ? point.y : self.view.bounds.height-point.y
             self.view.callAsyncJavaScript("""
                 document.elementFromPoint(x,y)?.dispatchEvent(new WheelEvent('wheel',
-                  {ctrlKey:true,deltaY:-100*Math.log(Math.max(.1,1+by)),clientX:x,clientY:y,bubbles:true,cancelable:true}))
+                  {ctrlKey:true,deltaY:-200*Math.log(Math.max(.1,1+by)),clientX:x,clientY:y,bubbles:true,cancelable:true}))
                 """,arguments:["x":point.x,"y":y,"by":event.magnification],in:nil,in:.page,completionHandler:nil)
             return nil
         }

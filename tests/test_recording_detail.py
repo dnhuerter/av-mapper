@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 import sys
@@ -33,7 +34,8 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
     key = recording.ident(str(audio))
 
     info = recording.detail(key, [str(cache)])
-    assert len(info["peaks"]) == 40 and info["peaks"][0] == 0 and info["peaks"][-1] == 1
+    peaks = base64.b64decode(info["peaks"])
+    assert len(peaks) == 200 and peaks[0] == 0 and peaks[-1] == 255
     assert [s[3] for s in info["segments"]] == [True, False, None]
     assert info["match"] == 0.71 and info["voices"] == ["Person A"]
     assert info["assignment"] == "Matched by episode code S2E1."
@@ -69,8 +71,8 @@ def test_script_line_names_what_is_missing():
         return recording.script_line("S02E05 Ferry.docx", editorial.read_share(body, said),
                                      editorial.coverage(body, said)["remaining"], body, said)
     assert line(*body) == "Full recording of script: S02E05 Ferry"
-    assert line(body[0], body[2]) == "67% of script: S02E05 Ferry. Missing: “middle0 middle1 middle2 middle3 middle4 …”."
-    assert line(*body[:2]) == "67% of script: S02E05 Ferry. Ended after “… middle15 middle16 middle17 middle18 middle19”."
+    assert line(body[0], body[2]) == "67% of script: S02E05 Ferry\nMissing: “middle0 middle1 middle2 middle3 middle4 …”"
+    assert line(*body[:2]) == "67% of script: S02E05 Ferry\nEnded after “… middle15 middle16 middle17 middle18 middle19”"
     assert line("something else") == ""
 
 
@@ -89,12 +91,12 @@ def test_recurring_intro_and_outro_do_not_count_as_missing(tmp_path):
     def ask():
         (cache / "archive_index.json").write_text(json.dumps(archive))
         return recording.script_status(cache, "S02E05.wav", archive["S02E05.wav"], script, "ABC S02E05 (Test): B")
-    assert ask() == ("Full recording of script: B. Recurring intro and outro not counted.", True)
+    assert ask() == ("Full recording of script: B", True, "Recurring intro and outro not counted.")
     archive["S02E05.wav"]["transcript"] = " ".join(new[:6])  # what is really missing still shows
-    assert ask()[0].startswith("75% of script: B. Ended after") and ask()[0].endswith("Recurring intro and outro not counted.")
+    assert ask()[0].startswith("75% of script: B\nEnded after") and ask()[2] == "Recurring intro and outro not counted."
     archive["S02E05.wav"]["transcript"] = " ".join(new)
     archive["S02E04.wav"]["transcript"] = " ".join([words("intro"), *old, words("outro")])  # the host reads them live
-    assert ask()[0].startswith("80% of script: B.")
+    assert ask()[0].startswith("80% of script: B\n")
 
 
 def test_script_status_from_the_review(tmp_path):
@@ -103,12 +105,12 @@ def test_script_status_from_the_review(tmp_path):
     review = {"status": "matched", "remaining": 0, "script": "S02E05 Ferry"}
     (tmp_path / "archive_index.json").write_text(json.dumps(take))
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": review}))
-    assert status() == ("Read to the end of script: S02E05 Ferry", False)  # that does not prove the middle
+    assert status() == ("Read to the end of script: S02E05 Ferry", False, "")  # that does not prove the middle
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": {**review, "read": 0.95}}))
-    assert status() == ("Full recording of script: S02E05 Ferry", True)
+    assert status() == ("Full recording of script: S02E05 Ferry", True, "")
     # Several takes: the review cannot say what this one holds.
     (tmp_path / "archive_index.json").write_text(json.dumps({**take, "Show_S02E05_2.wav": {}}))
-    assert status() == ("", False)
+    assert status() == ("", False, "")
 
 
 def test_new_reading_or_edited_copy(tmp_path, monkeypatch):
