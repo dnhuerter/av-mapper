@@ -39,12 +39,13 @@ import timeline
 import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name, track_key)
+from problems import announce_stop, notify_macos, warn
 from project_docs import (build_index, match_by_name, match_plan, missed_recordings, open_points, plan_check, plan_question,
                           production_memory, read_text, setup_check)
 from report_mail import (LANG, TEXT, display_name, drives_text, feedback_digest, feedback_mail, headline,
-                         mail_html, marks, missed_text, plain_html, session_text, status_text, story, subject,
-                         update_summary)
-from storage import atomic_text, index_lock
+                         mail_html, marks, missed_text, plain_html, session_text, status_text, stopped_text, story, subject,
+                         unread_text, update_summary)
+from storage import atomic_text, index_lock, read_json
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -366,13 +367,11 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
     cache_dir = CACHE_DIR / "transcripts" / "by-id"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{key}.segments.json"
-    if cache_file.exists():
-        try:
-            data = json.loads(cache_file.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
+    try:
+        if (saved := read_json(cache_file, None, list)) is not None:
+            return saved
+    except (OSError, ValueError) as exc:
+        warn(f"transcribing {audio_path.name} again", exc)
 
     if not WHISPER_VENV_PYTHON.exists():
         return []
@@ -414,7 +413,7 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
             atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
             return segments
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"Transcription failed for {audio_path.name}: {(getattr(exc, 'stderr', '') or str(exc)).strip()[-300:]}")
+        warn(f"transcription failed for {audio_path.name}", exc)
     return None
 
 
@@ -614,33 +613,14 @@ def write_sorted_feedback_file(txt_path: Path, entries_or_blocks: list) -> None:
 
 
 def load_feedback_state() -> dict:
-    if not FEEDBACK_STATE_FILE.exists():
-        return {"episodes": {}}
-    try:
-        data = json.loads(FEEDBACK_STATE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            data.setdefault("episodes", {})
-            return data
-    except Exception:
-        pass
-    return {"episodes": {}}
+    data = read_json(FEEDBACK_STATE_FILE, {})  # damaged: stop, or every old comment would be mailed as new
+    data.setdefault("episodes", {})
+    return data
 
 
 def save_feedback_state(state: dict) -> None:
     FEEDBACK_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(FEEDBACK_STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2))
-
-
-def notify_macos(title: str, message: str) -> None:
-    safe_title = title.replace('"', '\\"')
-    safe_msg = message.replace('"', '\\"')
-    try:
-        subprocess.run(
-            ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
-            check=False,
-        )
-    except Exception:
-        pass
 
 
 def subject_line(subject: str) -> str:
@@ -685,10 +665,10 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
                 raise
             accepted = True  # raises if nobody was accepted; a resend would reach the others twice
             if refused:
-                print(f"Mail refused for {len(refused)} of the receivers")
+                warn(f"mail refused for {len(refused)} of the receivers")
     except (OSError, ValueError) as exc:
         # SMTP may fail on QUIT after the server has already accepted the message.
-        print(f"Mail transport error ({type(exc).__name__})")
+        warn("mail transport error", exc)
     return accepted
 
 
@@ -727,7 +707,7 @@ def load_project_index(service, script_texts: list | None = None, scripts: list 
                 local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / (recording_key(f["id"]) + Path(name).suffix.lower()))
                 sources.append((f["folder"] + name, read_text(local), f))
         except Exception as exc:
-            print(f"Project document skipped ({name}): {exc!r}")
+            warn(f"project document skipped ({name})", exc)
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         sources += [(str(p.relative_to(PROJECT_DIR)), read_text(p), None)
                     for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
@@ -817,12 +797,12 @@ def mail_graphics(archive: dict, new: list[str]) -> tuple[bytes | None, bytes | 
                            check=True, capture_output=True, timeout=120)
             return (image.read_bytes() if image.exists() else None, chart.read_bytes() if chart.exists() else None)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"Note: no update graphics ({exc!r})")
+            warn("no update graphics", exc)
             return None, None
 
 
 def notify_new_recordings(processed: list[dict], archive: dict | None = None, project: dict | None = None,
-                          checks: list[dict] | None = None, missing: int = 0) -> None:
+                          checks: list[dict] | None = None, missing: int = 0, unread: int = 0) -> None:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
@@ -835,6 +815,8 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     if not SHARED_FOLDER_ID:
         reviews = {r["episode"]: r for p in processed if (r := p["report"].get("script_review"))}
         parts.extend(f"{key} · {note}" for key, r in reviews.items() if (note := editorial.notice(r, LANG)))
+    if trouble := unread_text(unread, sum(bool(p.get("no_text")) for p in processed)):
+        parts.append(trouble)
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
     if not archive:
@@ -921,8 +903,8 @@ def sync_episode_feedback(
                 try:
                     resolved_script_text = candidate.read_text(encoding="utf-8", errors="ignore")
                     break
-                except Exception:
-                    pass
+                except OSError as exc:
+                    warn(f"script unreadable, skipped ({candidate.name})", exc)
 
     newly_formatted: list[dict] = []
     entries: list[dict] = []
@@ -979,13 +961,10 @@ def sync_episode_feedback(
 
 
 def load_seen_state() -> dict:
-    if not STATE_FILE.exists():
-        return {"seen_ids": []}
-    # Do not silently replace an unreadable state with an empty archive.
-    data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    data = read_json(STATE_FILE, {}, (dict, list))
     if isinstance(data, list):  # old format: plain list of IDs
         data = {"seen_ids": data}
-    if (not isinstance(data, dict) or not isinstance(data.get("seen_ids", []), list)
+    if (not isinstance(data.get("seen_ids", []), list)
             or not all(isinstance(item, str) for item in data.get("seen_ids", []))):
         raise ValueError(f"Invalid recording state: {STATE_FILE}")
     data.setdefault("seen_ids", [])
@@ -1043,7 +1022,7 @@ def load_context(service, scripts: list[dict], audio_items: list[dict],
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     # release rhythm from the show's public feed: planned recordings and deadlines on the timeline page
     planned = [] if SHARED_FOLDER_ID else releases.events(releases.plan(CACHE_DIR))
-    archive = json.loads(ARCHIVE_INDEX.read_text(encoding="utf-8")) if ARCHIVE_INDEX.exists() else {}
+    archive = read_json(ARCHIVE_INDEX, {})
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
         atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))
         atomic_text(TIMELINE, timeline.html(archive, planned))
@@ -1061,7 +1040,7 @@ def send_heads_ups(state: dict, plan: list[dict], archive: dict, audio_items: li
         state["missed_alerted"] = sorted(alerted | {f"{e['date']} {e.get('time')}" for e in missed})
         save_seen_state(state)
 
-    drives = json.loads(DRIVES_FILE.read_text(encoding="utf-8")) if DRIVES_FILE.exists() else {}
+    drives = read_json(DRIVES_FILE, {})
     away = sources.update_memory(drives, mounted, archive)
     if not away or send_email(*drives_text(away)):  # unsent: stays unreported, retried next run
         DRIVES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -1122,7 +1101,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
             try:
                 local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
             except (HttpError, HttpLib2Error, OSError) as exc:
-                print(f"Drive download failed ({type(exc).__name__}). Retrying on the next scan.")
+                warn(f"download of {name} failed, retried on the next scan", exc)
                 fail(item)
                 continue
         segments = transcribe_with_segments(local_audio, key)
@@ -1130,10 +1109,10 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         if segments is None and attempts.get("text:" + file_id, 0) < TRANSCRIPTION_RUNS - 1:
             fail(item, "text:")
             continue
-        segments = segments or []
+        no_text, segments = segments is None, segments or []
         report = describe(local_audio, scripts, segments)
         if (item.get("path") or mirrored) and not Path(local_audio).is_file():
-            print(f"{name} disappeared while it was read. Retrying on the next scan.")
+            warn(f"{name} disappeared while it was read, retried on the next scan")
             fail(item)
             continue
         report["recording_id"] = key
@@ -1160,7 +1139,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                     target_script = DOWNLOAD_DIR / (safe if Path(safe).suffix else f"{safe}{s_ext}")
                     local_script = download_file(service, matched_script["id"], target_script)
             except (HttpError, HttpLib2Error, OSError) as exc:
-                print(f"Drive script download failed ({type(exc).__name__}). Retrying on the next scan.")
+                warn(f"script download for {name} failed, retried on the next scan", exc)
                 fail(item)
                 continue
             if local_script.suffix.lower() in {".txt", ".md"}:
@@ -1174,7 +1153,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         attempts.pop(file_id, None)
         attempts.pop("text:" + file_id, None)
         processed.append({"file": item, "script": matched_script, "local_script": local_script, "script_text": script_text,
-                          "report": report, "original": local_audio,
+                          "report": report, "original": local_audio, "no_text": no_text,
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
     if failed:
@@ -1202,9 +1181,8 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
     """Step 4: sessions, episode folders, plan and voice matching. Returns (sessions, library, daw_name)."""
     # Project memory: known people with voice fingerprint, role, register, usual device, setting and plan locations.
     # Real names: private, local only, gitignored
-    voices_file = CACHE_DIR / "voices.json"
     home = project.get("homes") or {}  # where people live, read from the scripts
-    library = json.loads(voices_file.read_text(encoding="utf-8")) if voices_file.exists() else {}
+    library = read_json(CACHE_DIR / "voices.json", {})
     memory = production_memory(project, library, archive)
     for p in processed:
         p["report"]["speakers"] = speakers(p["report"], library)
@@ -1242,7 +1220,7 @@ def assign_sessions(service, processed: list[dict], project: dict, plan: list[di
             workspace = create_episode_logic_workspace(episode_dir, lead_audio, local_script,
                                                        with_template=daw_name in (None, "logic"))
         if workspace.get("error"):
-            print(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
+            warn(f"Logic setup error for {lead['file']['name']}: {workspace['error']}")
         elif not workspace.get("_resuming"):
             atomic_text(checkpoint, json.dumps(workspace))
         if not workspace.get("added"):  # the markers belong to the first take
@@ -1362,7 +1340,7 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
                 daw_name, folder, title, daw.layout(g, [p["report"] for p in members]), SHARE_AAF, FFMPEG,
                 resume=ws.get("_resuming", False))]
         except (OSError, subprocess.CalledProcessError) as exc:
-            print(f"Rough cut error for {folder.name}: {exc}")
+            warn(f"rough cut failed for {folder.name}", exc)
             raise
     # Publish the archive last. Its recording IDs are the commit record if saving
     # seen_recordings.json is interrupted immediately afterwards.
@@ -1372,7 +1350,7 @@ def write_index(processed: list[dict], sessions: list[dict], archive: dict, plan
         try:
             pending_edit(group).unlink(missing_ok=True)
         except OSError as exc:
-            print(f"Could not remove edit checkpoint: {exc}")
+            warn("could not remove edit checkpoint", exc)
 
 
 def report(state: dict, processed: list[dict], project: dict, library: dict, archive: dict, missed: list[dict]) -> None:
@@ -1400,7 +1378,8 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
         notify_macos("avmapper: episode created", names[:180])
-        notify_new_recordings(processed, archive, project, checks, len(missed))
+        unread = {k.removeprefix("text:") for k in state.get("attempts", {})}
+        notify_new_recordings(processed, archive, project, checks, len(missed), len(unread))
 
 
 def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> None:
@@ -1428,15 +1407,25 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
 
 
 def main() -> None:
-    with index_lock(CACHE_DIR):  # Recall must not change the index while this run holds an older copy of it
+    # Recall must not change the index while this run holds an older copy of it
+    with announce_stop(CACHE_DIR / "stopped.txt", mail_stop), index_lock(CACHE_DIR):
         scan()
 
 
+def mail_stop(reason: str) -> bool:
+    """To the operator, never to the team of a shared folder."""
+    owner = config.local().get("AVMAPPER_EMAIL_RECEIVER") or EMAIL_SENDER
+    return send_email(*stopped_text(reason), to=owner if SHARED_FOLDER_ID else None)
+
+
 def scan() -> None:
+    # Damaged settings or memory stop the run here, before anything is read, mailed or overwritten.
+    config.read()
+    state = load_seen_state()
+    load_feedback_state()
     resend_mails()
     service = None if LOCAL_ONLY else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
-    state = load_seen_state()
     seen_ids = set(state.get("seen_ids", []))
     script_texts = []
     project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
@@ -1458,7 +1447,8 @@ def scan() -> None:
         review_scripts(script_texts, archive, [])
         print("No new audio recordings found.")
         return
-    attempts = state.pop("attempts", {})
+    open_ids = {item["id"] for item in new_items}  # files that are gone are no longer waiting
+    attempts = {k: n for k, n in state.pop("attempts", {}).items() if k.removeprefix("text:") in open_ids}
     processed = process_new(service, new_items, scripts, seen_ids, attempts)
     if attempts:
         state["attempts"] = attempts
@@ -1479,4 +1469,5 @@ if __name__ == "__main__":
     main()
     import shares
     if not (SHARED_FOLDER_ID or LOCAL_ONLY) and shares.TOKEN_FILE.exists():  # then every folder teams shared with avmapper
-        shares.main()
+        with announce_stop(CACHE_DIR / "stopped-shares.txt", mail_stop):
+            shares.main()

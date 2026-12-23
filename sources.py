@@ -13,6 +13,8 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from problems import warn
+
 VOLUMES = Path("/Volumes")
 SETTLE = timedelta(minutes=2)  # still syncing or copying if changed more recently: pick it up next run
 MISSING_AFTER = timedelta(days=1)  # unplugging for a session is normal; a day away is worth a heads-up
@@ -34,7 +36,10 @@ def volume_uuid(mount: Path) -> str:
         info = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", str(mount)],
                                              capture_output=True, timeout=20).stdout)
         return info.get("VolumeUUID") or f"name:{mount.name}"
-    except Exception:
+    except subprocess.TimeoutExpired:
+        raise  # a stand-in ID would make every recording on this drive look new
+    except Exception as exc:  # e.g. a network volume: it has no UUID
+        warn(f"no volume UUID for {mount.name}, using its name", exc)
         return f"name:{mount.name}"
 
 

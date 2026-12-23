@@ -18,6 +18,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from problems import warn
+from storage import read_json
+
 BASE_DIR = Path(__file__).resolve().parent
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # read only: avmapper never changes a customer's folder
 CLIENT_FILE = BASE_DIR / "Credentials" / "oauth_client.json"  # OAuth client (desktop app) from Google Cloud
@@ -117,7 +120,7 @@ def env_for(folder_id: str, p: dict, edit_dir: Path) -> dict:
 
 
 def load() -> dict:
-    return json.loads(PROJECTS_FILE.read_text(encoding="utf-8")) if PROJECTS_FILE.exists() else {}
+    return read_json(PROJECTS_FILE, {})
 
 
 def save(projects: dict) -> None:
@@ -143,8 +146,10 @@ def main() -> None:
         if not (p["active"] and p["recipients"]):  # no receiver: never fall back to the local receiver
             continue
         print(f"Project {p['name']}")
-        subprocess.run([sys.executable, str(BASE_DIR / "check_new_recordings.py")],
-                       env={**os.environ, **env_for(fid, p, c.SCHNITT_DIR)}, check=False)
+        run = subprocess.run([sys.executable, str(BASE_DIR / "check_new_recordings.py")],
+                             env={**os.environ, **env_for(fid, p, c.SCHNITT_DIR)}, check=False)
+        if run.returncode:  # the other projects still get their run
+            warn(f"project {p['name']} stopped, retried next run")
 
 
 if __name__ == "__main__":

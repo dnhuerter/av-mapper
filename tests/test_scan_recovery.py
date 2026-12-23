@@ -32,6 +32,8 @@ class RecoveryTest(unittest.TestCase):
         self.enterContext(patch.object(scan, "send_heads_ups", return_value=[]))
         self.enterContext(patch.object(scan, "transcribe_with_segments", return_value=[]))
         self.enterContext(patch.object(scan, "report"))
+        self.enterContext(patch("problems.notify_macos"))
+        self.mail = self.enterContext(patch.object(scan, "send_email", return_value=True))
         self.described = self.enterContext(patch.object(scan, "describe", side_effect=lambda *args: {
             "_script": None, "file": "take.wav", "name_parts": scan.parse_name("take.wav"),
             "source_type": "studio", "duration_s": 1, "recorded_at": "2026-11-01T10:00:00"}))
@@ -114,6 +116,38 @@ class RecoveryTest(unittest.TestCase):
             scan.main()
         self.assertEqual(scan.STATE_FILE.read_text(), '{"seen_ids":')
         self.described.assert_not_called()
+
+    def test_damaged_memory_stops_the_run_and_is_mailed_once(self):
+        with patch.multiple(scan, FEEDBACK_STATE_FILE=scan.CACHE_DIR / "feedback.json"):
+            for path in (scan.STATE_FILE, scan.FEEDBACK_STATE_FILE, scan.ARCHIVE_INDEX, scan.CACHE_DIR / "voices.json"):
+                with self.subTest(path.name):
+                    before = path.read_text() if path.exists() else None
+                    scan.atomic_text(path, '{"half":')
+                    self.mail.reset_mock()
+                    for _ in range(2):
+                        with self.assertRaisesRegex(ValueError, "is damaged"):
+                            scan.main()
+                    self.mail.assert_called_once()
+                    self.assertIn(path.name, self.mail.call_args.args[1])
+                    self.assertEqual(path.read_text(), '{"half":')
+                    path.unlink() if before is None else path.write_text(before)
+            scan.main()
+        self.assertFalse((scan.CACHE_DIR / "stopped.txt").exists())
+        self.assert_complete()
+
+    def test_unsent_stop_mail_is_tried_again(self):
+        scan.STATE_FILE.write_text("{")
+        self.mail.return_value = False
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                scan.main()
+        self.assertEqual(self.mail.call_count, 2)
+
+    def test_stop_in_a_shared_project_goes_to_the_operator(self):
+        with patch.multiple(scan, SHARED_FOLDER_ID="x", EMAIL_RECEIVER="team@example.com", EMAIL_SENDER="me@example.com"), \
+                patch.object(scan.config, "local", return_value={}):
+            scan.mail_stop("disk full")
+        self.assertEqual(self.mail.call_args.kwargs["to"], "me@example.com")
 
     def test_failed_state_replace_preserves_previous_file(self):
         with patch("storage.os.replace", side_effect=OSError("interrupted")):

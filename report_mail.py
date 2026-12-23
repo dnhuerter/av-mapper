@@ -62,6 +62,13 @@ TEXT = {
                       "noise_floor": "is noisy", "bleed": "picks up the other mics", "dnsmos": "sounds dull",
                       "level_spread": "jumps in level"}, "device_files": "the", "lead": "In front: {items}.",
         "voices": "Voices: {items}.", "voice_n": "voice {n}",
+        "unread": ("I could not read one recording and will try again on the next run.",
+                   "I could not read {n} recordings and will try again on the next run."),
+        "no_text": ("One recording could not be transcribed, so it has no text.",
+                    "{n} recordings could not be transcribed, so they have no text."),
+        "stopped_subject": "[avmapper] Run stopped",
+        "stopped": "avmapper stopped its run because of this problem:\n\n{reason}\n\n"
+                   "Your recordings are untouched. The next run tries again. Details are in launchd.err.log.\n",
         "missed_subject": "[avmapper] Planned recording missing",
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
@@ -162,6 +169,13 @@ TEXT = {
         "light_why": {"very_reverberant": "hallt stark", "reverberant": "hallt", "snr": "rauscht", "noise_floor": "rauscht",
                       "bleed": "hat Übersprechen", "dnsmos": "klingt dumpf", "level_spread": "schwankt im Pegel"}, "device_files": "", "lead": "Im Vordergrund: {items}.",
         "voices": "Stimmen: {items}.", "voice_n": "Stimme {n}",
+        "unread": ("Eine Aufnahme konnte ich nicht lesen, ich versuche es beim nächsten Lauf wieder.",
+                   "{n} Aufnahmen konnte ich nicht lesen, ich versuche es beim nächsten Lauf wieder."),
+        "no_text": ("Eine Aufnahme ließ sich nicht transkribieren und hat deshalb keinen Text.",
+                    "{n} Aufnahmen ließen sich nicht transkribieren und haben deshalb keinen Text."),
+        "stopped_subject": "[avmapper] Lauf angehalten",
+        "stopped": "avmapper hat den Lauf wegen dieses Problems angehalten:\n\n{reason}\n\n"
+                   "Deine Aufnahmen sind unverändert. Der nächste Lauf versucht es wieder. Details stehen in launchd.err.log.\n",
         "missed_subject": "[avmapper] Geplante Aufnahme fehlt",
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
@@ -315,6 +329,17 @@ def drives_text(drives: list[dict], lang: str = LANG) -> tuple[str, str]:
     t = TEXT[lang]
     lines = [t["drive_away"].format(name=d["name"], day=_day(d["last_seen"], t, lang), n=d["recordings"]) for d in drives]
     return t["drives_subject"], "\n\n".join(lines) + "\n"
+
+
+def unread_text(unread: int, no_text: int, lang: str = LANG) -> str:
+    """The one line about recordings that gave trouble. Empty if there were none."""
+    t = TEXT[lang]
+    return " ".join(t[key][n > 1].format(n=n) for key, n in (("unread", unread), ("no_text", no_text)) if n)
+
+
+def stopped_text(reason: str, lang: str = LANG) -> tuple[str, str]:
+    """Subject and body for the operator when an error ended the run (problems.announce_stop)."""
+    return TEXT[lang]["stopped_subject"], TEXT[lang]["stopped"].format(reason=reason)
 
 
 def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG, archive: bool = True) -> str:

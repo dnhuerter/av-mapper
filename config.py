@@ -4,25 +4,28 @@ Read on every call, so all launchd jobs and tests see the same, current values. 
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
+
+from problems import warn
+from storage import read_json
 
 
 def file() -> Path:
     return Path(os.environ.get("AVMAPPER_CONFIG_FILE") or Path(__file__).resolve().parent / "avmapper.local.json")
 
 
+def read() -> dict:
+    """The local settings. Raises if the file is damaged: a scan must not run on defaults."""
+    return {str(k): str(v) for k, v in read_json(file(), {}).items() if v not in (None, "")}
+
+
 def local() -> dict:
-    path = file()
-    if not path.exists():
-        return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        print(f"Note: config file {path} not readable: {e!r}")
+        return read()
+    except (OSError, ValueError) as exc:
+        warn("settings ignored", exc)
         return {}
-    return {str(k): str(v) for k, v in data.items() if v not in (None, "")} if isinstance(data, dict) else {}
 
 
 def get(*names: str, default: str = "") -> str:

@@ -12,7 +12,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from storage import atomic_text
+from storage import atomic_text, read_json
 
 from detection import VOICE_MATCH, _sim, exclude, learn, remember, who
 
@@ -49,8 +49,7 @@ WEEKDAYS = ("montag|monday", "dienstag|tuesday", "mittwoch|wednesday", "donnerst
 
 def load(cache: Path) -> dict:
     """Open questions of one archive (private, local only, gitignored with the rest of .cache)."""
-    f = Path(cache) / "questions.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    return read_json(Path(cache) / "questions.json", {})
 
 
 def save(cache: Path, store: dict) -> None:
