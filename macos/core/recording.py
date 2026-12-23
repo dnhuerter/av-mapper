@@ -24,7 +24,7 @@ import releases
 import timeline
 from snapshot import AUDIO, VIDEO, files, ident, load, pretty
 
-BINS = 480
+BINS = 12000
 RATE = 8000
 PLACES = {'small_room':'Small room', 'hall':'Hall', 'public_space':'Public indoor space',
           'outdoors_urban':'Outdoors, street', 'outdoors_nature':'Outdoors, nature'}
@@ -52,14 +52,10 @@ def silences(audio):
     return [[a,b] for a,b in out if b-a>=3]
 
 
-def muted(audio, quiet):
+def muted(loud, quiet):
     """Share of 50 ms slices below any room tone, without the long stretches of a dead channel."""
-    audio.rewind()
-    low = total = 0
-    while part := array('h',audio.readframes(RATE//20)):
-        total += 1
-        low += max(max(part),-min(part))<=10  # -70 dBFS peak
-    return max(0,low-sum(b-a for a,b in quiet)*20)/total if total else 0
+    low = sum(p<=10 for p in loud)  # -70 dBFS peak
+    return max(0,low-sum(b-a for a,b in quiet)*20)/len(loud) if loud else 0
 
 
 def retakes(text):
@@ -84,21 +80,21 @@ def condition(track, report, share):
 
 
 def waveform(path):
-    """Loudest sample per slice, 0 to 1 relative to the peak of the file, the stretches
-    without signal and the share of muted pauses."""
+    """Loudness over time, 0 to 1, fine enough to zoom in, the stretches without signal and the share of muted
+    pauses. Averages the peaks of short slices, because the peaks of leveled speech alone are a solid block."""
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder)/'mono.wav'
         convert(path, target)
         with wave.open(str(target),'rb') as audio:
-            total = audio.getnframes()
-            peaks = []
-            for i in range(min(BINS,total)):
-                part = array('h',audio.readframes((i+1)*total//BINS-i*total//BINS if total>BINS else 1))
-                peaks.append(max(max(part),-min(part)) if part else 0)
+            loud = []
+            while part := array('h',audio.readframes(RATE//20)):
+                loud.append(max(max(part),-min(part)))
             quiet = silences(audio)
-            share = muted(audio,quiet)
-    top = max(peaks,default=0) or 1
-    return [round(p/top,3) for p in peaks], quiet, share
+    size = min(BINS,len(loud))
+    edges = [i*len(loud)//size for i in range(size+1)] if size else []
+    levels = [sum(loud[a:b])/(b-a) for a,b in zip(edges,edges[1:])]
+    top = max(levels,default=0) or 1
+    return [round(p/top,3) for p in levels], quiet, muted(loud,quiet)
 
 
 def report_for(path, track):
@@ -199,7 +195,42 @@ def script_text(cache, name, code=None):
     return file.read_text(encoding='utf-8',errors='ignore'),name or file.stem
 
 
-def facts(track, report):
+ROOMS = {'Home':re.compile(r'\b(home|homeoffice|zu ?hause|daheim|wohnung)\b',re.I),'Studio':re.compile(r'studio\b',re.I)}
+
+
+def room_of(cache, path, track, names):
+    """Home or studio, only from the plan of that day, the episode's script or the speakers' known places. The sound
+    does not tell: a treated bedroom is as dry as a studio, and any clean WAV has the source type studio."""
+    project, day = load(cache/'project_index.json',{}), (track.get('recorded_at') or '')[:10]
+    code, voices = editorial.episode(path,track.get('script')), load(cache/'voices.json',{})
+    said = [[e.get('location') or '' for e in project.get('plan') or [] if day and e.get('date')==day],
+            [str(p) for d in project.get('documents') or [] if d.get('kind')=='script' and code
+             and editorial.episode(d['name'])==code for p in d.get('places') or []],
+            [str(p) for n in names for p in [(voices.get(n) or {}).get('records_at') or '',*((voices.get(n) or {}).get('locations') or {})]]]
+    for places in said:
+        found = {room for room,rx in ROOMS.items() for p in places if rx.search(p)}
+        if found:
+            return found.pop() if len(found)==1 else ''
+    return ''
+
+
+DEVICES = {'field_recorder':'Field recorder', 'voice_memo':'Phone', 'messenger':'Voice message', 'camera':'Camera',
+           'remote':'Remote call', 'zoom':'Zoom recorder', 'tascam':'Tascam recorder', 'rode':'Rode recorder',
+           'lavalier':'Lavalier recorder'}
+APPS = {'whatsapp':'WhatsApp', 'imessage':'iMessage', 'iphone_memo':'iPhone', 'android_recorder':'Android phone',
+        'zoom':'Zoom call', 'teams':'Teams call'}  # Zoom makes recorders too
+
+
+def recorded_with(track, report, place=''):
+    """The exact device if the file names it, else app or kind of device. A WAV without either could be anything, so
+    it only counts as a studio if the place is known."""
+    app, source = track.get('source_app') or report.get('source_app') or '', track.get('source') or ''
+    return (track.get('device') or report.get('device') or APPS.get(app,app.capitalize())
+            or DEVICES.get(report.get('device_group') or '') or DEVICES.get(source)
+            or ({'Home':'Home studio','Studio':'Studio'}.get(place,'') if source=='studio' else ''))
+
+
+def facts(track, report, place=''):
     quality, room = report.get('quality') or {}, report.get('room') or {}
     where = [PLACES[p] for p in report.get('places') or track.get('places') or [room.get('place')] if p in PLACES]
     speakers = [s['name'] for s in report.get('speakers') or [] if s.get('name')] or track.get('people') or []
@@ -221,8 +252,7 @@ def facts(track, report):
             ('Speech',f"{report['speech_ratio']:.0%}" if report.get('speech_ratio') is not None else ''),
             ('Voices',', '.join(speakers)),('Place',', '.join(dict.fromkeys(where))),
             ('Recorded',(track.get('recorded_at') or '').replace('T',' ')[:16]),
-            ('Device',track.get('device') or report.get('device') or ''),
-            ('Source',(track.get('source_app') or track.get('source') or '').replace('_',' ').capitalize()),
+            ('Recorded with',recorded_with(track,report,place)),
             ('Format',' · '.join(f for f in form if f)),('Drive',track.get('drive') or '')]
     return [[k,v] for k,v in rows if v]
 
@@ -274,7 +304,7 @@ def purpose(path, track, voices, seconds, full=False, again=None):
         what = 'Short correction'
     elif kind=='studio':
         # One voice in the studio for an episode is its host track. Without an episode the role stays open.
-        what = 'Host recording' if code and len(voices)==1 else 'Studio recording'
+        what = 'Host recording' if code and len(voices)==1 else 'Recording'
         if again:
             what = 'Complete new '+what.lower()
         elif REDO.search(name):
@@ -432,7 +462,8 @@ def detail(key, folders):
     if not cache:
         source,device = detection.source_type(Path(path).name,{})
         track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,{})[0])
-    result = dict(id=key,facts=facts(track,report),assignment=assignment(track,report),peaks=[],segments=[])
+    speakers = [v['name'] for v in report.get('speakers') or [] if v.get('name')] or track.get('people') or []
+    result = dict(id=key,facts=facts(track,report,room_of(cache,path,track,speakers) if cache else ''),assignment=assignment(track,report),peaks=[],segments=[])
     segments = transcript(cache,path,track) if cache else []
     interview = timeline.recording_kind(track)=='interview'  # never compared with a script
     code = editorial.episode(path,track.get('script'))

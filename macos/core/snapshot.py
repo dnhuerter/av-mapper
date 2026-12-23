@@ -111,7 +111,17 @@ def document_links(links):
                 found[unicodedata.normalize('NFC',key)].add(link)
     return {name:ids.pop() for name,ids in found.items() if len(ids)==1}
 
-def summary(title, tracks, names, states, reviews, when, indexed, links=()):
+def plan_days(project):
+    """Days each production plan names. Older indexes do not say which plan an entry is from, a single one is clear."""
+    plans=[d['name'] for d in project.get('documents',[]) if d.get('kind')=='plan']
+    days=defaultdict(set)
+    for entry in project.get('plan') or []:
+        name=entry.get('document') or (plans[0] if len(plans)==1 else None)
+        if name and entry.get('date'):
+            days[name].add(entry['date'])
+    return days
+
+def summary(title, tracks, names, states, reviews, when, indexed, links=(), plans=None):
     links=document_links(links)
     groups=defaultdict(list)
     scripts=defaultdict(list)
@@ -169,13 +179,14 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=()):
             note=entry['note']
             label_status=str(len(tg))+(' recording' if len(tg)==1 else ' recordings')
         shown=docs or ([Path(doc).name] if doc else [])
+        planned=[Path(n).name for n,days in (plans or {}).items() if days&set(dates)]
         ids={}
-        for name in shown:
+        for name in shown+planned:
             full=best if best and Path(best).name==name else name
             link=links.get(unicodedata.normalize('NFC',full)) or links.get(unicodedata.normalize('NFC',name))
             if link:
                 ids[name]=link
-        result.append(dict(links=ids,code=k,name=label,kind=entry['kind'],number=entry.get('number'),
+        result.append(dict(links=ids,plans=planned,code=k,name=label,kind=entry['kind'],number=entry.get('number'),
             date=dates[-1] if dates else '',status=label_status,
             seconds=round(sum(t.get('duration_s') or 0 for t in tg)),count=len(tg),
             note=note,script=Path(doc).name if doc else '',documents=shown,
@@ -209,7 +220,7 @@ def saved(cache):
     docs=[d['name'] for d in project.get('documents',[]) if d.get('kind')=='script']
     stamp=max(p.stat().st_mtime for p in (cache/'archive_index.json',cache/'script_review.json') if p.is_file())
     return summary(title,archive,docs,project.get('workspace',{}).get('episodes',{}),reviews,stamp,True,
-                   [(d['name'],d.get('id')) for d in project.get('documents',[])])
+                   [(d['name'],d.get('id')) for d in project.get('documents',[])],plan_days(project))
 
 def files(base,suffixes):
     if not base.is_dir():

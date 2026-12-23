@@ -24,7 +24,11 @@ Tracks of one session share a time axis: several microphones of a recorder, a se
 
 Export AAF saves these tracks in sync as one file with embedded 24-bit audio. It needs ffmpeg and the pyaaf2 package in Python 3.11. Clock drift between devices is not corrected in the AAF.
 
-Click the waveform, a transcript paragraph or a red point marked off script to move the position in all three. With the waveform focused, the arrow keys move it by five seconds. The space bar plays the recording from there and stops it again, all three follow. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
+Pinch on the trackpad to zoom waveform, tracks, markers and time scale together, swipe sideways to move along, press 0 or Show all to go back. Plus and minus zoom as well. The whole view fits the window, the waveform gives way first. Below 1000 px width the columns stack and the page scrolls.
+
+Related files are grouped by type. A production plan shows up if it names a day on which the episode was recorded. Recorded with names the exact device if the file does, otherwise its kind. A WAV without device data only counts as studio or home studio if the plan, the script or the local profile of the person says so (`"records_at": "home"` in `voices.json`).
+
+Click the waveform, a transcript paragraph or a red point marked off script to move the position in all three. Point at a red dot to read what was said. With the waveform focused, the arrow keys move it by five seconds. The space bar plays the recording from there and stops it again, all three follow. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
 
 Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
 

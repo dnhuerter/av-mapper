@@ -170,19 +170,37 @@ await page.keyboard.press('Escape');
 await page.locator('.episode-row').nth(5).click();await shot('detail');
 assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
-await page.locator('.part.active .contour').waitFor();
+await page.locator('.part.active .envelope').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
-await page.locator('#files .heads .file').last().click();
+await page.locator('#files .file').nth(1).click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
 await page.getByRole('button',{name:/Export AAF/}).click();
 await page.getByText('AAF saved, 2 tracks in sync. Some positions are only estimated by clock.').waitFor();
 if(width>670){
-  const tops=await page.evaluate(()=>['#files .heads .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].map(n=>Math.round(n.getBoundingClientRect().top))));
+  const tops=await page.evaluate(()=>['#files .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].slice(0,2).map(n=>Math.round(n.getBoundingClientRect().top))));
   assert.equal(tops[0].length,2);
   assert.deepEqual(tops[0],tops[1],'files level with their lanes');
 }
 assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script.','Another version continues here. Check whether a second part is planned.']);
-await page.getByRole('button',{name:'Off script at 06:40'}).focus();
+if(width>1000){
+  // The page never scrolls, whatever the window height: the waveform gives way first.
+  for(const height of [620,760,1000]){
+    await page.setViewportSize({width,height});
+    const fits=await page.evaluate(()=>[episode.scrollHeight<=episode.clientHeight,document.querySelector('.part.active .envelope').getBoundingClientRect().height>30,lanes.getBoundingClientRect().bottom<=innerHeight]);
+    assert.deepEqual(fits,[true,true,true],'fits '+width+' x '+height);
+  }
+}
+// Pinching zooms waveform, tracks and time scale around the pointer.
+const scaleText=()=>page.locator('#lanes .scale').textContent(),whole=await scaleText();
+const body=await page.locator('#lanes .track-body').first().boundingBox();
+await page.mouse.move(body.x+body.width*.25,body.y+body.height/2);
+await page.locator('#lanes .track-body').first().dispatchEvent('wheel',{ctrlKey:true,deltaY:-70,clientX:body.x+body.width*.25,bubbles:true,cancelable:true});
+await page.getByRole('button',{name:'Show all'}).waitFor();
+assert.notEqual(await scaleText(),whole);
+await page.getByRole('button',{name:'Show all'}).click();
+await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent===t,whole);
+await page.getByRole('button',{name:/^06:40 – said/}).focus();
+assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
 const position=page.getByRole('slider');

@@ -33,7 +33,7 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
     key = recording.ident(str(audio))
 
     info = recording.detail(key, [str(cache)])
-    assert len(info["peaks"]) == recording.BINS and info["peaks"][0] == 0 and info["peaks"][-1] == 1
+    assert len(info["peaks"]) == 40 and info["peaks"][0] == 0 and info["peaks"][-1] == 1
     assert [s[3] for s in info["segments"]] == [True, False, None]
     assert info["match"] == 0.71 and info["voices"] == ["Person A"]
     assert info["assignment"] == "Matched by episode code S2E1."
@@ -57,7 +57,7 @@ def test_purpose_only_claims_what_is_known():
     assert say("Show_S2E3_Korrektur.wav", studio, ["Person A"]) == "Corrected host recording by Person A for season 2, episode 3."
     assert say("Talk.wav", {"kind": "interview"}, ["Person A", "Person B"]) == \
         "Interview with Person A and Person B. Not assigned to an episode yet."
-    assert say("Track 1.wav", studio, []) == "Studio recording. Not assigned to an episode yet."
+    assert say("Track 1.wav", studio, []) == "Recording. Not assigned to an episode yet."
 
 
 def test_script_line_names_what_is_missing():
@@ -127,10 +127,10 @@ def test_new_reading_or_edited_copy(tmp_path, monkeypatch):
     assert ask(again) is True and ask(copy) is False
     assert recording.read_before(tmp_path, archive, "S02E05.wav", old, "S2E5") is None  # nothing earlier
     say = lambda full, redo: recording.purpose("S02E05 Korrektur.wav", {"source": "studio"}, [], 1800, full, redo)  # noqa: E731
-    assert say(True, True) == "Complete new studio recording for season 2, episode 5."
-    assert say(True, None) == "Complete corrected studio recording for season 2, episode 5."
-    assert say(False, None) == "Corrected studio recording for season 2, episode 5."
-    assert say(True, False) == "Corrected studio recording for season 2, episode 5, edited from an earlier version."
+    assert say(True, True) == "Complete new recording for season 2, episode 5."
+    assert say(True, None) == "Complete corrected recording for season 2, episode 5."
+    assert say(False, None) == "Corrected recording for season 2, episode 5."
+    assert say(True, False) == "Corrected recording for season 2, episode 5, edited from an earlier version."
 
 
 def test_condition_edited_raw_or_unknown():
@@ -147,13 +147,13 @@ def test_condition_edited_raw_or_unknown():
     assert ask(clean, 0) == ask(retaken, .15) == ask(clean, .15, source="remote") == ""
 
 
-def test_muted_pauses_without_a_dead_channel(tmp_path):
+def test_muted_pauses_without_a_dead_channel(tmp_path, monkeypatch):
     file, tone, mute = tmp_path / "a.wav", [900, -900] * 4000, [0] * 8000
     with wave.open(str(file), "wb") as w:
         w.setparams((1, 2, 8000, 0, "NONE", "NONE"))
         w.writeframes(array("h", tone * 3 + mute + tone * 2 + mute * 4).tobytes())
-    with wave.open(str(file), "rb") as audio:
-        assert abs(recording.muted(audio, recording.silences(audio)) - .1) < .001  # 1 of 10 s, not the last 4
+    monkeypatch.setattr(recording, "convert", shutil.copy)
+    assert abs(recording.waveform(file)[2] - .1) < .001  # 1 of 10 s, not the last 4
 
 
 def test_facts_name_muted_pauses_and_a_short_format():
@@ -169,6 +169,36 @@ def test_script_of_the_episode_without_a_direct_match(tmp_path):
     assert find({"S02E05.wav": {}}) == "S02E05 Ferry"
     assert find({"S02E05 new.wav": {"script": "S02E05 Final"}}) == "S02E05 Final"
     assert recording.latest_season({"S01E09.wav": {}, "S02E05.wav": {}}) == 2
+
+
+def test_room_needs_evidence(tmp_path):
+    def ask(**project):
+        (tmp_path / "project_index.json").write_text(json.dumps(project))
+        return recording.room_of(tmp_path, "S02E05.wav", {"recorded_at": "2026-11-10T10:00"}, ["Person A"])
+    assert ask() == ""
+    assert ask(plan=[{"date": "2026-11-10", "location": "Tonstudio"}]) == "Studio"
+    assert ask(plan=[{"date": "2026-11-11", "location": "Tonstudio"}]) == ""
+    assert ask(documents=[{"name": "S02E05 Ferry", "kind": "script", "places": ["Zuhause"]}]) == "Home"
+    assert ask(plan=[{"date": "2026-11-10", "location": x} for x in ("Studio", "Home")]) == ""
+    (tmp_path / "voices.json").write_text(json.dumps({"Person A": {"records_at": "home"}}))
+    assert ask() == "Home"
+    assert recording.recorded_with({"source": "studio"}, {}, "Home") == "Home studio"
+    assert recording.recorded_with({"source": "studio"}, {}) == ""  # any clean WAV without a device
+    assert recording.recorded_with({"source": "field_recorder", "device": "ZOOM F6"}, {}, "Home") == "ZOOM F6"
+    assert recording.recorded_with({"source": "messenger", "source_app": "whatsapp"}, {}) == "WhatsApp"
+    assert recording.recorded_with({"source": "voice_memo"}, {}) == "Phone"
+    assert recording.recorded_with({"source": "field_recorder"}, {"device_group": "zoom"}) == "Zoom recorder"
+    assert recording.recorded_with({"source": "remote", "source_app": "zoom"}, {}) == "Zoom call"
+
+
+def test_plans_name_the_episodes_they_date():
+    import snapshot
+    project = {"documents": [{"name": "Plan.csv", "kind": "plan"}], "plan": [{"date": "2026-11-10"}]}
+    assert snapshot.plan_days(project) == {"Plan.csv": {"2026-11-10"}}
+    project["documents"].append({"name": "Other.csv", "kind": "plan"})
+    assert snapshot.plan_days(project) == {}  # two plans: the older index does not say which one
+    project["plan"][0]["document"] = "Other.csv"
+    assert snapshot.plan_days(project) == {"Other.csv": {"2026-11-10"}}
 
 
 def test_cut_deadline_and_document_links(tmp_path):

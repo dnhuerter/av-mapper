@@ -334,20 +334,24 @@ function icon(name){
   pic.append(svg('path',{d:icons[name]}));
   return pic;
 }
-// A pale contour with every pause of the file, fine strokes of its average loudness on top.
-function contour(peaks,strokes){
-  const pic=svg('svg',{viewBox:'0 0 '+(peaks.length-1)+' 100',preserveAspectRatio:'none',class:'contour','aria-hidden':'true'});
-  const edge=(list,sign)=>list.map(([x,p])=>x+' '+(50+sign*Math.max(.4,p*47)).toFixed(1)).join('L');
-  const points=peaks.map((p,i)=>[i,p]);
-  pic.append(svg('path',{class:'skin',d:'M'+edge(points,-1)+'L'+edge(points.reverse(),1)+'Z'}));
-  const step=peaks.length/strokes;
-  let lines='';
-  for(let i=0;i<strokes;i++){
-    const part=peaks.slice(Math.floor(i*step),Math.max(Math.floor(i*step)+1,Math.floor((i+1)*step)));
-    const half=Math.max(.4,part.reduce((a,b)=>a+b,0)/part.length*30);
-    lines+='M'+((i+.5)*step).toFixed(1)+' '+(50-half).toFixed(1)+'V'+(50+half).toFixed(1);
+// One smooth shape for the loudness between two moments, given as shares of the recording.
+function envelope(levels,points,from=0,to=1){
+  const sorted=levels.toSorted((a,b)=>a-b),top=sorted[Math.floor(sorted.length*.98)]||1;
+  const at=[];
+  for(let i=0;i<=points;i++){
+    const share=from+(to-from)*(i-.5)/points,next=share+(to-from)/points;
+    const part=levels.slice(Math.max(0,Math.floor(share*levels.length)),Math.max(0,Math.floor(share*levels.length)+1,Math.floor(next*levels.length)));
+    const mean=part.length?part.reduce((a,b)=>a+b,0)/part.length:0;
+    // Squared, because small differences in loudness are what makes speech readable.
+    at.push(Math.max(.7,Math.min(1,mean/top)**2*38));
   }
-  pic.append(svg('path',{class:'strokes',d:lines}));
+  const edge=(list,sign)=>list.map(([x,h],i)=>{
+    const [nx,nh]=list[i+1]||[x,h],y=v=>(50+sign*v).toFixed(1);
+    return 'Q'+x+' '+y(h)+' '+(x+nx)/2+' '+y((h+nh)/2);
+  }).join('');
+  const line=at.map((h,x)=>[x,h]);
+  const pic=svg('svg',{viewBox:'0 0 '+points+' 100',preserveAspectRatio:'none',class:'envelope','aria-hidden':'true'});
+  pic.append(svg('path',{d:'M0 50'+edge(line,-1)+'L'+points+' 50'+edge(line.toReversed(),1)+'Z'}));
   return pic;
 }
 function heading(text,side,alert){
@@ -441,7 +445,7 @@ function describe(row,info,number,total){
   // The script line already says where the reading ended.
   const ended=info.about?.some(line=>line.includes('Ended after'));
   const note=info.next||(ended&&row.status==='Check takes'?'':row.note);
-  const state=[info.state,check?note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
+  const state=[row.status==='Mastered'?'':info.state,check?note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
   if(state)lines.push(state);
   return lines;
 }
@@ -479,35 +483,47 @@ function openDocument(row,name){
   return id&&(()=>send('open:'+id));
 }
 // The first files line up with the lanes in the middle column, like track heads in a DAW.
+// Audio before video, so the files on the left and their lanes share one order.
+const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!a.video-!!b.video):[];
+const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
 function drawFiles(info){
   const {row,track}=opened,area=byId('files');
-  const heads=element('ul',undefined,'heads'),others=element('ul',undefined,'others');
-  function add(list,kind,name,about,action,active){
+  const tracks=laneTracks(track),groups=new Map();
+  let count=0;
+  function add(group,kind,name,detail,action,active){
+    if(!groups.has(group))groups.set(group,element('ul'));
+    count++;
     const item=element('li'),line=element(action?'button':'div',undefined,'file');
-    const text=element('span');
-    text.append(element('b',name),' – '+about);
+    // Names often differ only at their end, so the middle is what gives way.
+    const text=element('b'),cut=Math.max(0,name.length-14);
+    text.append(element('span',name.slice(0,cut)),element('span',name.slice(cut)));
     line.append(icon(kind),text);
+    if(detail)line.append(element('span',detail,'detail'));
     line.title=name;
     if(active)line.setAttribute('aria-current','true');
     if(action)line.onclick=action;
     item.append(line);
-    list.append(item);
+    groups.get(group).append(item);
   }
-  const addRecording=(list,t)=>add(list,t.video?'video':'audio',t.name,[t.video?'Camera sound':t.kind,fmt(t.seconds)].filter(v=>v&&v!=='–').join(', ')||'Recording',
+  const addRecording=(group,t)=>add(group,t.video?'video':'audio',t.name,tracks.includes(t)||!t.seconds?'':fmt(t.seconds),
     ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track);
-  const addDocument=(list,name,about)=>{
+  const addDocument=(group,name)=>{
     const open=openDocument(row,name);
-    add(list,'document',name,about+(open?' ↗':''),open);
+    add(group,'document',name,open?'↗':'',open);
   };
-  const tracks=track?[track,...parallelTracks(track)]:[];
-  for(const t of tracks)addRecording(heads,t);
-  if(row.script)addDocument(heads,row.script,'Script');
-  for(const t of row.recordings)if(!tracks.includes(t))addRecording(others,t);
-  if(!row.recordings.length)for(const name of row.files)add(others,'audio',name,'Recording');
-  for(const name of row.documents||[])if(name!==row.script)addDocument(others,name,row.kind==='documents'?'Document':'Script');
-  const count=heads.children.length+others.children.length;
-  area.replaceChildren(heading('Related files'),element('div',count+(count===1?' file':' files'),'scale mono'),heads);
-  if(others.children.length)area.append(others);
+  for(const t of tracks)addRecording(t.video?'Video':'Audio',t);
+  const scripts=row.kind==='documents'?[]:[...new Set([row.script,...row.documents||[]])].filter(Boolean);
+  for(const name of scripts)addDocument('Script',name);
+  for(const t of row.recordings)if(!tracks.includes(t))addRecording('Other takes',t);
+  if(!row.recordings.length)for(const name of row.files)add('Audio','audio',name,'');
+  if(row.kind==='documents')for(const name of row.documents||[])addDocument(isSheet(name)?'Sheet':'Doc',name);
+  for(const name of row.plans||[])addDocument('Production plan',name);
+  area.replaceChildren(heading('Related files',count+(count===1?' file':' files')));
+  for(const [name,list] of groups){
+    const label=element('h4',name,'group-name mono');
+    list.setAttribute('aria-label',name);
+    area.append(label,list);
+  }
   const reason=info.assignment||(row.code?'Grouped by episode code '+row.code+'.':row.note);
   if(reason){
     const box=element('div',undefined,'assignment');
@@ -520,7 +536,7 @@ function drawWave(){
   const focused=area.contains(document.activeElement)&&document.activeElement.classList.contains('active');
   area.replaceChildren();
   if(!track){area.append(element('p','No recording yet.','quiet'));return}
-  const takes=takesAround(track),longest=Math.max(...takes.map(x=>x.track.seconds)),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
+  const zoomed=opened.zoom,takes=takesAround(track).filter(x=>!zoomed||x.track===track),longest=Math.max(...takes.map(x=>x.track.seconds)),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
   for(const {track:t,number} of takes){
     const active=t===track,info=detailOf(t);
     const tab=element('button','Take '+number+(t.seconds?': '+fmt(t.seconds):''),'take-tab');
@@ -532,11 +548,16 @@ function drawWave(){
     for(const node of [tab,part]){node.style.flexGrow=share}
     strip.append(tab);
     part.append(element('span',active?t.name:'','part-name'));
-    if(info.peaks?.length)part.append(contour(info.peaks,Math.round(120*share/takes.reduce((a,x)=>a+width(x.track),0))));
+    if(info.peaks?.length)part.append(envelope(info.peaks,Math.max(2,Math.round(260*share/takes.reduce((a,x)=>a+width(x.track),0))),...(zoomed?zoomed.map(s=>(s-sessionAxis(t,info).tracks[0].start)/t.seconds):[])));
     else part.append(element('p',info.error||(!t.id?'Refresh the project to load the waveform.':active?'Reading the waveform…':''),'quiet'));
     if(active)makeSeekable(part,t);
     else part.onclick=()=>openEpisode(row,t);
     lane.append(part);
+  }
+  if(zoomed){
+    const all=element('button','Show all','take-tab reset');
+    all.onclick=()=>zoomTo(null);
+    strip.append(all);
   }
   area.append(strip,lane);
   placeCursor();
@@ -552,7 +573,8 @@ function makeSeekable(part,track){
   part.append(element('div',undefined,'cursor'));
   part.onclick=e=>{
     const box=part.getBoundingClientRect();
-    seek((e.clientX-box.left)/box.width*track.seconds);
+    const [a,b]=opened.zoom||[0,track.seconds],own=opened.zoom?axisOf().start:0;
+    seek(a+(e.clientX-box.left)/box.width*(b-a)-own);
   };
   part.onkeydown=e=>{
     const step={ArrowLeft:-5,ArrowRight:5}[e.key];
@@ -595,6 +617,10 @@ function seek(time){
 }
 function moveTo(time){
   opened.time=Math.max(0,Math.min(opened.track.seconds,time));
+  if(opened.zoom){
+    const [a,b]=opened.zoom,now=axisOf().start+opened.time;
+    if(now<a||now>b)windowAt(now-(b-a)*.1,b-a);
+  }
   placeCursor();
   const lines=[...byId('transcript').querySelectorAll('.line')];
   const line=lines.findLast(l=>l.start<=opened.time);
@@ -604,8 +630,11 @@ function moveTo(time){
   if(line)list.scrollTo({top:line.offsetTop-list.offsetTop-list.clientHeight/3,behavior:reduce.matches?'instant':'smooth'});
 }
 function placeCursor(){
-  const {track,time}=opened,share=track?.seconds?time/track.seconds:0;
+  const {track,time,zoom}=opened;
+  if(!track?.seconds)return;
+  const {start,length}=axisOf(),[a,b]=zoom||[0,length],line=(start+time-a)/(b-a),share=zoom?line:time/track.seconds;
   episode.style.setProperty('--at',share);
+  episode.style.setProperty('--now',line);
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
@@ -623,12 +652,67 @@ function sessionAxis(track,info){
   });
   return {tracks,length:Math.max(...tracks.map(t=>t.end))};
 }
+function axisOf(){
+  const {tracks,length}=sessionAxis(opened.track,detailOf(opened.track));
+  return {start:tracks[0].start,length};
+}
+// Zoom shows the same stretch in the waveform, the tracks, the markers and the time scale.
+let redraw;
+function zoomTo(range){
+  opened.zoom=range;
+  redraw??=requestAnimationFrame(()=>{
+    redraw=undefined;
+    if(!opened?.track)return;
+    drawWave();
+    drawTracks();
+    placeCursor();
+  });
+}
+function windowAt(start,size){
+  const {length}=axisOf();
+  size=Math.max(Math.min(15,length),size);
+  if(size>=length*.995)return zoomTo(null);
+  start=Math.max(0,Math.min(length-size,start));
+  zoomTo([start,start+size]);
+}
+function zoomAt(factor,time,share){
+  const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(15,(b-a)/factor);
+  windowAt(time-size*share,size);
+}
+function enableZoom(area){
+  const share=(box,x)=>Math.max(0,Math.min(1,(x-box.left)/box.width));
+  // The moment under the pointer stays where it is.
+  function pinch(e,factor){
+    e.preventDefault();
+    e.stopPropagation();
+    if(!opened?.track?.seconds)return;
+    const {start,length}=axisOf(),[a,b]=opened.zoom||[0,length];
+    const lane=area.querySelector('.lane,.track-body')?.getBoundingClientRect();
+    if(!lane)return;
+    const part=area.querySelector('.part.active');
+    const time=part&&!opened.zoom?start+share(part.getBoundingClientRect(),e.clientX)*opened.track.seconds:a+share(lane,e.clientX)*(b-a);
+    zoomAt(factor,time,share(lane,e.clientX));
+  }
+  let scale=1;
+  area.addEventListener('gesturestart',e=>{e.preventDefault();scale=1});
+  area.addEventListener('gesturechange',e=>{pinch(e,e.scale/scale);scale=e.scale});
+  area.addEventListener('wheel',e=>{
+    if(e.ctrlKey)return pinch(e,Math.exp(-e.deltaY/100));
+    const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
+    if(!opened?.zoom||Math.abs(dx)<=Math.abs(e.shiftKey?0:e.deltaY))return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [a,b]=opened.zoom;
+    windowAt(a+dx/area.clientWidth*(b-a),b-a);
+  },{passive:false});
+}
+for(const id of ['wave','lanes'])enableZoom(byId(id));
 const signs={sound:'',reference:'',device:'',clock:'≈ by clock','':'not synced'};
 function drawTracks(){
   const {row,track}=opened,area=byId('lanes'),head=heading('Tracks');
   area.replaceChildren(head);
   if(!track?.seconds){area.append(element('p',track?'The duration is unknown.':'No recording yet.','quiet'));return}
-  const info=detailOf(track),{tracks,length}=sessionAxis(track,info),scale=element('div',undefined,'scale mono');
+  const info=detailOf(track),{tracks,length}=sessionAxis(track,info),[from,to]=opened.zoom||[0,length],scale=element('div',undefined,'scale mono');
   if(info.playable&&current.indexed){
     const save=element('button','Export AAF ↗');
     save.id='aaf';
@@ -637,7 +721,7 @@ function drawTracks(){
     save.onclick=()=>send('aaf:'+track.id);
     head.append(save);
   }
-  for(let i=0;i<5;i++)scale.append(element('span',clock(length*i/4)));
+  for(let i=0;i<5;i++)scale.append(element('span',clock(from+(to-from)*i/4)));
   area.append(scale);
   function lane(name,fill,cls=''){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
@@ -648,18 +732,17 @@ function drawTracks(){
     area.append(line);
   }
   const place=(node,start,end)=>{
-    node.style.left=start/length*100+'%';
-    node.style.width=(end-start)/length*100+'%';
+    node.style.left=(start-from)/(to-from)*100+'%';
+    node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,notes=[];
-  episode.style.setProperty('--own',own/length);
-  episode.style.setProperty('--share',track.seconds/length);
-  for(const {track:t,start,end,by,part} of tracks){
+  const own=tracks[0].start,notes=[],order=laneTracks(track);
+  let last;
+  for(const {track:t,start,end,by,part} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const several=tracks.length>1,d=detailOf(t),events=[];
     lane(t.name,body=>{
-      const clip=place(element('div',undefined,'clip'),start,end);
-      if(d.peaks?.length)clip.append(contour(d.peaks,Math.max(1,Math.round(150*(end-start)/length))));
+      const clip=element('div',undefined,'clip');
+      if(d.peaks?.length)clip.append(envelope(d.peaks,260,(from-start)/t.seconds,(to-start)/t.seconds));
       body.append(clip);
       const missing=(a,b,text)=>{
         const gap=place(element('div',undefined,'missing'),a,b);
@@ -674,10 +757,15 @@ function drawTracks(){
       if(silent.length)events.push('no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''));
       if(length-end>=1){missing(end,length,'Not recording');events.push('stops at '+clock(end))}
       if(signs[by])body.append(element('span',signs[by],'sync-sign mono'));
-    },t===track?'active':'');
+    },(t===track?'active':'')+(last&&!last.video&&t.video?' group':''));
+    last=t;
     if(events.length)notes.push([t.name+(part?' (part '+part+')':''),events.join(', ')]);
   }
-  if(row.script)drawScriptLane(row,track,info,own,lane,place);
+  if(row.script){
+    drawScriptLane(row,track,info,own,lane,place);
+    const count=offScript(info).length;
+    if(count)area.append(offScriptNote(count));
+  }
   if(notes.length){
     const list=element('ul',undefined,'gaps');
     for(const [name,text] of notes){
@@ -692,15 +780,24 @@ function drawScriptLane(row,track,info,own,lane,place){
   const spoken=info.segments||[];
   lane(row.script,body=>{
     for(const [a,b] of runs(spoken.filter(s=>s[3])))body.append(place(element('i'),own+a,own+b));
-    for(const [a] of offScript(info)){
+    for(const [a,b] of offScript(info)){
       const node=place(element('button',undefined,'node'),own+a,own+a);
-      node.setAttribute('aria-label','Off script at '+clock(a));
-      node.title='Off script at '+clock(a);
-      node.onclick=()=>seek(a);
+      const said=spoken.filter(s=>s[0]>=a&&s[1]<=b).map(s=>s[2]).join(' ');
+      const reason=clock(a)+' – said, but not in the script: “'+(said.length>110?said.slice(0,110).trimEnd()+' …':said)+'”';
+      node.setAttribute('aria-label',reason);
+      const show=()=>{byId('offScript').lastChild.textContent=reason};
+      node.onmouseenter=node.onfocus=show;
+      node.onclick=()=>{seek(a);show()};
       body.append(node);
     }
     if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
-  });
+  },'group');
+}
+function offScriptNote(count){
+  const note=element('p',undefined,'off-note');
+  note.id='offScript';
+  note.append(element('span',undefined,'dot'),element('span',count+(count===1?' passage leaves':' passages leave')+' the script. Point at a red dot to read it.'));
+  return note;
 }
 // Neighbouring segments become one block, short breaths do not split it.
 const runs=segments=>segments.reduce((out,[a,b])=>{
@@ -719,7 +816,7 @@ function drawTranscript(info){
     area.append(name);
   }
   const voices=info.voices||[];
-  if(voices.length){
+  if(voices.length>1){
     const chips=element('div',undefined,'voices');
     for(const v of voices)chips.append(element('span',v));
     area.append(chips);
@@ -985,6 +1082,14 @@ window.addEventListener('keydown',e=>{
   if(!episode.hidden&&['ArrowLeft','ArrowRight'].includes(e.key)){
     e.preventDefault();
     changeRecording(e.key==='ArrowLeft'?-1:1);
+    return;
+  }
+  const zoom={'+':1.5,'=':1.5,'-':1/1.5,'0':0}[e.key];
+  if(!episode.hidden&&zoom!==undefined&&opened.track?.seconds&&!e.metaKey){
+    e.preventDefault();
+    const now=axisOf().start+opened.time,[a,b]=opened.zoom||[0,axisOf().length];
+    if(zoom)zoomAt(zoom,now,(now-a)/(b-a));
+    else zoomTo(null);
     return;
   }
   // Space always plays and stops here, Enter still presses the focused button.
