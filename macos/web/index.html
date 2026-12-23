@@ -59,7 +59,7 @@
 </main>
 <main id="board" hidden>
 <div id="overview">
-<header><button class="brand" id="home" aria-label="avmapper home">avmapper</button><span id="mode" class="mono">Project overview</span><button id="refresh" aria-label="Refresh" title="Refresh">↻</button><button id="reset">Switch project <span>↗</span></button></header>
+<header><button class="brand" id="home" aria-label="avmapper home">avmapper</button><span id="mode">Project overview</span><button id="refresh" aria-label="Refresh" title="Refresh">↻</button><button id="reset">Switch project <span>↗</span></button></header>
 <section class="headline"><h1><span><span id="title"></span></span><span><i id="total"></i></span></h1>
 <div id="meta"><div id="tracks"></div><div class="mono" id="stamp"></div></div></section>
 <!-- Material waits for field tests: drop the three `hidden` on #types, the slash and #fileTypes to bring it back. -->
@@ -68,16 +68,15 @@
 <div id="sheet">
 <section id="plot" aria-live="polite"></section>
 <section id="episode" hidden aria-labelledby="episodeTitle">
-  <header class="file-head">
-    <div><button class="brand" id="fileHome" aria-label="avmapper home">avmapper</button><p id="episodeMeta"></p></div>
-    <div><h2 id="episodeTitle"></h2></div>
+  <header>
+    <button class="brand" id="fileHome" aria-label="avmapper home">avmapper</button><p id="episodeMeta"></p>
     <nav aria-label="File view"><button id="all">Project</button><span aria-hidden="true" hidden>/</span><button id="fileTypes" hidden>Material</button><button id="fileReset">Switch project <span>↗</span></button></nav>
   </header>
   <div id="episodeContent">
     <section id="facts"></section>
     <section id="files"></section>
     <section id="heads"></section>
-    <section id="stage"><div id="story"></div><div id="wave"></div></section>
+    <section id="stage"><h2 id="episodeTitle"></h2><div id="story"></div><div id="wave"></div></section>
     <section id="lanes"></section>
     <section id="transcript"></section>
   </div>

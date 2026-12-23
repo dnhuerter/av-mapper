@@ -111,7 +111,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                                  in:nil, in:.page, completionHandler:nil)
     }
     func backdrop(_ red:Bool){
-        window.backgroundColor = red ? NSColor(srgbRed:190/255,green:38/255,blue:22/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
+        window.backgroundColor = red ? NSColor(srgbRed:179/255,green:4/255,blue:1/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
         window.appearance=NSAppearance(named:red ? .darkAqua : .aqua)
     }
     var recent: [[String:Any]] { projects.entries }

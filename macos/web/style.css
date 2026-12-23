@@ -2,7 +2,7 @@
 @font-face{font-family:Heavy;src:url(b.ttf)}
 @font-face{font-family:Italic;src:url(italic.ttf)}
 @font-face{font-family:Mono;src:url(mono.ttf)}
-:root{--ink:#161614;--red:#be2616;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--snap:cubic-bezier(.16,.85,.23,1)}
+:root{--ink:#161614;--red:#be2616;--deep:#b30401;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--soft:#625f58;--snap:cubic-bezier(.16,.85,.23,1)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,p,h1{margin:0}
@@ -82,7 +82,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #checkCount{line-height:1.45}
 .check-actions button{pointer-events:auto;font:15px Sans;text-decoration:underline;text-underline-offset:4px;padding:7px 0}
 #board:has(#checking:not([hidden])) #mode{display:none}
-#board #checking{flex:1}
+#board #checking{flex:1;padding-block:12px}
 #board .check-copy{width:100%;max-width:440px;margin:auto}
 #board #checking .card-label{font-size:clamp(18px,2vw,26px)}
 #board #checkStep{font-size:15px;margin-top:6px}
@@ -95,23 +95,25 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
   #board:has(#checking:not([hidden])) header{flex-wrap:wrap}
   #board #checking{order:5;flex-basis:100%}
 }
-body.red{background:var(--red);color:var(--paper)}
-#board{min-height:100vh;padding:24px 4.1vw 36px;background:var(--red);color:var(--paper)}
-#board header{border-color:var(--thin);gap:20px}
+/* Overview and file share one slim red bar, everything below it is paper. */
+#board{min-height:100vh;padding:0 4.1vw 36px;background:var(--paper);color:var(--ink)}
+#board:not(.dark){--thin:var(--line)}
+#board header{background:var(--deep);color:var(--paper);margin:0 -4.1vw;padding:0 4.1vw;min-height:60px;border:0;gap:20px;font-size:15px}
+#board header .brand{font-size:26px}
 #board header .brand{margin-right:5vw}
+#mode,#episodeMeta{font-size:15px;letter-spacing:-.01em;opacity:.83}
 #mode{margin-right:auto}
-#reset{font-size:15px}
 #reset span{padding-left:6px}
 #refresh{font-size:24px;line-height:1}
 #board header button:hover{opacity:.7}
 .headline{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:20px 0}
-.headline h1{font-size:clamp(32px,4.2vw,68px);min-width:0;letter-spacing:-.055em}
-#title i{color:inherit;font-size:1.18em;line-height:.8;padding:0}
+.headline h1{font-size:clamp(38px,5.4vw,92px);min-width:0;letter-spacing:-.06em}
+#title i{font-size:1.18em;line-height:.8;padding:0}
 #title{overflow-wrap:anywhere;line-height:1.04}
-#total{color:inherit;font:clamp(16px,1.42vw,22px)/1.3 Sans;letter-spacing:-.02em;padding:0;margin-top:10px;opacity:.83}
+#total{color:var(--soft);font:clamp(16px,1.42vw,22px)/1.3 Sans;letter-spacing:-.02em;padding:0;margin-top:6px}
 #meta{text-align:right;flex-shrink:0}
 #tracks{font-size:clamp(16px,1.42vw,22px);letter-spacing:-.025em;margin-bottom:7px}
-#stamp,footer{opacity:.83}
+#stamp,#legend,footer{color:var(--soft)}
 nav{display:flex;gap:26px;align-items:center;border-bottom:1px solid var(--thin)}
 nav button{font-size:clamp(16px,1.55vw,24px);padding:8px 0 11px;opacity:.72;border-bottom:2px solid transparent;margin-bottom:-1px}
 nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentColor}
@@ -130,9 +132,10 @@ nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentCol
 .key b{font:inherit}
 .row{width:100%;display:grid;grid-template-columns:10% minmax(0,1fr) 15% 11% 22% 3%;align-items:center;gap:0;line-height:1.24;border-top:1px solid var(--thin);padding:13px 0;letter-spacing:-.017em;font-size:clamp(15px,1.32vw,21px)}
 .row span{padding-right:10px;overflow-wrap:anywhere}
-.heading{font:11px Mono;letter-spacing:.02em;opacity:.84;padding:9px 0}
+.heading{font:11px Mono;letter-spacing:.02em;opacity:.84;padding:9px 0;border-top:0}
 button.row{text-align:left}
-button.row:hover{background:#ffffff14}
+button.row:hover{background:#1616140a}
+.dark button.row:hover{background:#ffffff14}
 button.row span:last-child{opacity:.5;transition:opacity .12s,transform .15s var(--snap)}
 button.row:hover span:last-child{opacity:1;transform:translate(2px,-2px)}
 button.row span:last-child{text-align:right;padding:0;line-height:1}
@@ -147,7 +150,7 @@ button.row :is(span:first-child,span:nth-child(3),span:nth-child(4)){font:clamp(
   .row span:nth-child(2){padding-right:7px}
   .today small{font-size:9px}
 }
-footer{color:inherit;border-top:1px solid var(--thin);padding-top:15px;margin-top:0}
+footer{border-top:1px solid var(--thin);padding-top:15px;margin-top:0}
 #driveError{display:flex;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);align-items:center;gap:16px;background:var(--ink);color:var(--paper);padding:14px 20px;width:min(560px,92vw);font-size:16px;line-height:1.35;overflow-wrap:anywhere;z-index:6;border:1px solid var(--line)}
 #driveError span{-webkit-user-select:text;user-select:text}
 #driveError button{font-size:24px;padding:4px;margin-left:auto}
@@ -168,7 +171,7 @@ h1{letter-spacing:-.06em}
 #total{word-spacing:.055em}
 #photo img{object-position:48% 50%}
 @media(min-width:671px) and (max-width:900px){.choose{font-size:clamp(16px,2.4vw,20px)}}
-#plot.timeline{background:var(--paper);color:var(--ink);margin:0 -4.1vw 12px;display:block;min-height:0}
+#plot.timeline{background:var(--paper);color:var(--ink);margin:0 -4.1vw;border-block:1px solid var(--line);display:block;min-height:0}
 #plot.timeline p{padding:60px 4.1vw}
 .rail{display:flex;position:relative;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-color:#99978e #e5e2d9;scrollbar-width:thin;padding:0 2.2vw;scroll-padding:2.2vw;mask:linear-gradient(90deg,transparent,#000 2.2vw)}
 .rail:focus-visible{outline:2px solid #222;outline-offset:-3px}
@@ -186,6 +189,8 @@ h1{letter-spacing:-.06em}
 #plot .moment .take{font:18px Sans;letter-spacing:-.03em}
 #plot .moment.latest,#plot .latest .day,#plot .latest .length{color:var(--red);fill:var(--red)}
 #plot .moment .thread{stroke-width:1.55}
+#board.dark header{background:var(--ink);border-bottom:1px solid var(--thin)}
+#board.dark #title i{color:#ff563b}
 body.red.dark,#board.dark{background:var(--ink);color:var(--paper);--thin:#494944}
 .dark #total,.dark .row span:first-child,.dark nav button[aria-pressed=true],.dark .key b{color:#ff563b}
 .dark #stamp,.dark #legend,.dark footer,.dark .heading,.dark .row span:nth-child(3),.dark .row span:nth-child(4){color:#b7b6ac;opacity:1}
@@ -197,13 +202,13 @@ body.red.dark,#board.dark{background:var(--ink);color:var(--paper);--thin:#49494
 .moment{background:linear-gradient(to bottom,transparent 195px,var(--ink) 195px,var(--ink) 196.5px,transparent 196.5px)}
 .rail.both .moment{background:linear-gradient(to bottom,transparent 157px,var(--ink) 157px,var(--ink) 158.5px,transparent 158.5px)}
 /* Keep the overview shallow and reserve the full curves for the selected take. */
-#board:not(.dark) .headline{padding-block:clamp(16px,2.1vh,28px)}
+#board:not(.dark) .headline{padding-block:clamp(22px,3.6vh,44px) clamp(8px,1.2vh,16px)}
 /* One view alone needs no tab. */
 nav:has(#types[hidden]) #time{display:none}
-#board:not(.dark) nav{border:0;padding-bottom:10px}
+#board:not(.dark) #overview nav{border:0;padding-bottom:10px}
 #board:not(.dark) #legend{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-transform:none;text-align:right}
 #board:not(.dark) nav button{flex-shrink:0}
-#board:not(.dark) .row .review-status{justify-self:start;background:var(--paper);color:var(--red);font-size:.84em;border-radius:2em;padding:.12em .7em;letter-spacing:-.01em}
+#board:not(.dark) .row .review-status{justify-self:start;background:var(--red);color:var(--paper);font-size:.84em;border-radius:2em;padding:.12em .7em;letter-spacing:-.01em}
 #plot .shallow .moment svg{height:140px}
 #plot .shallow.both .moment svg{height:210px}
 .rail.shallow .moment{background-image:linear-gradient(to bottom,transparent 120px,var(--ink) 120px,var(--ink) 121.5px,transparent 121.5px)}
@@ -278,9 +283,9 @@ h2 i{color:#ff563b}
 
 /* File view: facts and files, takes and tracks, transcript. Red only marks what needs attention. The overview stays in place underneath. */
 body:has(#board.single){overflow:hidden}
-#episode{--soft:#625f58;--left:minmax(210px,23fr);--right:minmax(230px,24fr);
+#episode{--left:minmax(210px,23fr);--right:minmax(230px,24fr);
   position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;
-  background:var(--paper);color:var(--ink);padding:22px 3.1vw 14px;touch-action:pan-y pinch-zoom;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
+  background:var(--paper);color:var(--ink);padding:0 4.1vw 14px;touch-action:pan-y pinch-zoom;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
 #episode :is(h2,h3,h4,p,ul,dl,dd){margin:0;padding:0;font-weight:400}
 #episode .accent{color:var(--red)}
 #episode :is(h2,h3) i{font:1.2em/.8 Italic,Georgia,serif;letter-spacing:-.02em;padding:0}
@@ -288,14 +293,11 @@ body:has(#board.single){overflow:hidden}
 #episode h2 i{color:var(--red)}
 #episode h3 i{color:var(--ink)}
 #episode .quiet{color:var(--soft)}
-#episode .file-head{display:grid;grid-template-columns:var(--left) minmax(0,53fr) var(--right);gap:0 40px;align-items:end;border-color:var(--line);padding-bottom:16px}
-#episode .file-head .brand{margin:0;font-size:clamp(19px,1.6vw,26px)}
-#episodeMeta{color:var(--soft);margin-top:7px!important;font-size:13px}
-#episodeTitle{font-size:clamp(30px,3.5vw,58px);line-height:1.08;letter-spacing:-.055em;text-wrap:balance}
-#episode nav{justify-self:end;border:0;gap:10px;white-space:nowrap;padding-bottom:1px}
+#episodeTitle{font-size:clamp(34px,4vw,68px);line-height:1;letter-spacing:-.06em;text-wrap:balance;padding-bottom:.04em!important}
+#episode nav{margin-left:auto;border:0;gap:10px;white-space:nowrap;padding:0}
 #episode nav button{font-size:15px;padding:0;margin:0;border:0;opacity:1}
-#episode nav button:hover{color:var(--red);opacity:1}
-#fileReset{color:var(--soft);border-left:1px solid var(--line)!important;padding-left:14px!important;margin-left:6px!important}
+#episode nav button:hover{opacity:.7}
+#fileReset{border-left:1px solid var(--thin)!important;padding-left:14px!important;margin-left:6px!important}
 #episodeContent{flex:1;min-height:0;display:grid;gap:22px 40px;padding-top:20px;position:relative;
   grid-template-columns:var(--left) minmax(0,53fr) var(--right);grid-template-rows:fit-content(45%) minmax(0,1fr) auto;
   grid-template-areas:"facts stage transcript" "files stage transcript" "heads lanes transcript"}
@@ -353,7 +355,7 @@ button.file:hover{background:#1616141a}
 .part.active{overflow:hidden}
 .part .quiet{margin:auto!important;padding:8px!important;text-align:center;font-size:13px}
 .part-name{height:28px;line-height:28px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
-.part.active{color:var(--ink);background:var(--raised);margin:-1px;border-radius:8px;box-shadow:0 0 0 1px var(--ink),0 8px 22px -10px #16161459;z-index:1}
+.part.active{color:var(--ink);background:var(--raised);margin:-1px;border-radius:8px;box-shadow:0 0 0 1px var(--ink);z-index:1}
 .part.active:focus-visible{outline-width:2px}
 .cursor{position:absolute;top:28px;bottom:1px;left:clamp(2.5px,calc(var(--at)*100%),calc(100% - 3.5px));width:1px;box-sizing:content-box;margin-left:-1.5px;border:solid var(--paper);border-width:0 1.5px;background:var(--red) padding-box;pointer-events:none}
 .cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--red);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
@@ -402,8 +404,6 @@ button.script-name:hover{color:var(--red)!important}
 /* In a low window the facts and other takes scroll, so that the documents above stay in view. */
 @media(min-width:1001px) and (max-height:860px){#heads{contain:size}#episodeContent{grid-template-rows:minmax(0,1fr) fit-content(22%) auto}}
 @media(max-width:1000px){
-  #episode .file-head{grid-template-columns:minmax(0,1fr) auto;gap:14px 24px}
-  .file-head>div:first-child{grid-column:1/-1}
   #facts,#files,#heads,#lanes{overflow:visible}
   #episodeContent{flex:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:none;
     grid-template-areas:"stage stage" "heads lanes" "files transcript" "facts transcript"}
@@ -412,8 +412,9 @@ button.script-name:hover{color:var(--red)!important}
   .lines{min-height:260px}
 }
 @media(max-width:670px){
-  #episode{padding:20px 5vw}
-  #episode .file-head{grid-template-columns:minmax(0,1fr)}
+  #episode{padding:0 4.1vw 20px}
+  #board header{flex-wrap:wrap;gap:4px 14px;padding-block:12px}
+  #episodeMeta{order:1;flex-basis:100%}
   #keys{display:none}
   .track-head{display:block}
   #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "heads" "files" "facts"}
