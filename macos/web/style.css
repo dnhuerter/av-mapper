@@ -355,7 +355,9 @@ button.file:hover{background:#1616141f}
 .node::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--red)}
 .node:is(:hover,:focus-visible)::before{scale:1.4}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:8px}
-.off-note{font-size:13px;color:var(--soft);margin-top:7px!important;min-height:2.8em}
+.track-body{cursor:pointer}
+.off-note:hover{color:var(--ink)}
+.off-note{display:block;text-align:left;letter-spacing:0;font-size:13px;color:var(--soft);margin-top:7px!important;min-height:2.8em}
 .take-tab.reset{flex:none;margin-left:auto;color:var(--ink)}
 .missing{position:absolute;inset-block:0;color:var(--red);background:repeating-linear-gradient(135deg,#be261640 0 1px,transparent 1px 6px),var(--paper);border-inline:1px solid #be261680}
 .sync-sign{position:absolute;right:5px;top:6px;background:var(--ink);color:var(--paper);border-radius:4px;padding:2px 6px;font-size:11px!important;line-height:1.3!important}
@@ -372,6 +374,7 @@ button.script-name:hover{color:var(--red)!important}
 .lines{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;margin-top:10px;scrollbar-width:thin;scrollbar-color:#99978e transparent}
 .line{display:block;width:100%;text-align:left;letter-spacing:-.01em;line-height:1.42;padding:7px 8px 8px 0}
 .line span{display:block}
+.line .off{display:inline;color:var(--red)}
 .line-head{font-size:13px}
 .line-head .time{display:inline;font:12px Mono;color:var(--soft);margin-left:4px}
 .line:hover{background:#16161409}

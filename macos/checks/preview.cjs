@@ -208,6 +208,12 @@ if(width>1000){
 }
 await page.getByRole('button',{name:'Show all'}).click();
 await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent===t,whole);
+// A click on a track, the script bar or the note below goes to that moment, the transcript shows the passage in red.
+await page.locator('#lanes .track-body').last().click({position:{x:30,y:4}});
+assert.notEqual(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
+await page.getByRole('button',{name:/Click for the next one/}).click();
+assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
+assert.equal(await page.locator('#transcript [aria-current] .off').textContent(),'Let me take that again.');
 await page.getByRole('button',{name:/^06:40 – said/}).focus();
 assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
 await page.keyboard.press('Enter');

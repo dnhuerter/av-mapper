@@ -781,6 +781,11 @@ function drawTracks(){
     line.setAttribute('role','group');
     line.setAttribute('aria-label',name);
     fill(body);
+    body.onclick=e=>{
+      if(e.target.closest('button'))return;
+      const box=body.getBoundingClientRect();
+      seek(from+(e.clientX-box.left)/box.width*(to-from)-tracks[0].start);
+    };
     line.append(element('span',name,'track-name'),body);
     area.append(line);
   }
@@ -817,7 +822,7 @@ function drawTracks(){
   if(row.script){
     drawScriptLane(row,track,info,own,lane,place);
     const count=offScript(info).length;
-    if(count)area.append(offScriptNote(count));
+    if(count)area.append(offScriptNote(count,info));
   }
   if(notes.length){
     const list=element('ul',undefined,'gaps');
@@ -846,10 +851,14 @@ function drawScriptLane(row,track,info,own,lane,place){
     if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
   },'group');
 }
-function offScriptNote(count){
-  const note=element('p',undefined,'off-note');
+function offScriptNote(count,info){
+  const note=element('button',undefined,'off-note');
   note.id='offScript';
-  note.append(element('span',undefined,'dot'),element('span',count+(count===1?' passage leaves':' passages leave')+' the script. Point at a red dot to read it.'));
+  note.append(element('span',undefined,'dot'),element('span',count+(count===1?' passage leaves':' passages leave')+' the script. Click for the next one.'));
+  note.onclick=()=>{
+    const passages=offScript(info);
+    seek((passages.find(([a])=>a>opened.time+.1)||passages[0])[0]);
+  };
   return note;
 }
 // Neighbouring segments become one block, short breaths do not split it.
@@ -877,12 +886,13 @@ function drawTranscript(info){
   const lines=element('div',undefined,'lines');
   // Whisper cuts every few seconds. Join segments to readable paragraphs.
   const paragraphs=[];
-  for(const [start,end,text] of info.segments||[]){
+  for(const [start,end,text,match] of info.segments||[]){
     const last=paragraphs.at(-1);
     if(last&&start-last.end<3&&(last.text.length<140||!/[.!?…]["“”»«]?$/.test(last.text))&&last.text.length<420){
       last.text+=' '+text;
       last.end=end;
-    }else paragraphs.push({start,end,text});
+      last.parts.push([start,text,match]);
+    }else paragraphs.push({start,end,text,parts:[[start,text,match]]});
   }
   for(const p of paragraphs){
     const line=element('button',undefined,'line'),head=element('span',undefined,'line-head');
@@ -890,8 +900,18 @@ function drawTranscript(info){
     // Who speaks when is not stored yet, so only a single voice can be named per paragraph.
     if(voices.length===1)head.append(element('b',voices[0]),' ');
     head.append(element('span',clock(p.start),'time'));
-    line.append(head,element('span',p.text));
-    line.onclick=()=>seek(p.start);
+    const words=element('span');
+    for(const [start,text,match] of p.parts){
+      if(words.childNodes.length)words.append(' ');
+      if(match===false){
+        const off=element('span',text,'off');
+        off.start=start;
+        off.title='Not in the script';
+        words.append(off);
+      }else words.append(text);
+    }
+    line.append(head,words);
+    line.onclick=e=>seek(e.target.start??p.start);
     lines.append(line);
   }
   if(!paragraphs.length)lines.append(element('p',!track?'No recording yet.':!track.id?'Refresh the project to load the transcript.':
