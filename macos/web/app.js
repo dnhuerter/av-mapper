@@ -445,7 +445,7 @@ function describe(row,info,number,total){
   if(together>1)lines[0]=(lines[0]||'Recording.').replace(/\.$/,'')+', one of '+together+' tracks recorded together.';
   const check=/^Check /.test(row.status)||!track;
   const stage=row.status==='Mastered'?'The episode is already mastered.':
-    info.due?'Final cut due '+day(info.due):'';  // the header already says that it is in edit
+    [row.status==='In edit'?'The episode is in edit':'',info.due?(row.status==='In edit'?'final':'Final')+' cut due '+day(info.due):''].filter(Boolean).join(', ');
   // The script line already says where the reading ended.
   const ended=info.about?.some(line=>line.includes('Ended after'));
   const note=ended&&row.status==='Check takes'?'':row.note;
@@ -457,9 +457,11 @@ function fillFile(){
   const total=track?takesOf(track).length:0;
   const number=takes.find(t=>t.track===track)?.number;
   byId('episodeStatus').classList.toggle('accent',/^Check /.test(row.status));
-  byId('episodeStatus').textContent=[row.status,total>1?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
+  // Only what the text below does not say.
+  byId('episodeStatus').textContent=[/^(Mastered|In edit|\d+ recordings?)$/.test(row.status)?'':row.status,total>1&&!row.code?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
   byId('story').replaceChildren(...describe(row,info,number,total).map(t=>{
-    const line=element('p',t);
+    const [,start,title]=/^(.* of )script: (?:S\d+E\d+ )?(.+)$/.exec(t)||[];
+    const line=element('p',title===row.name?start+'the script':t);
     if(info.hint&&/ of script: |^Full recording/.test(t))line.title=info.hint;
     return line;
   }));
