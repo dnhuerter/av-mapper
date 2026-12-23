@@ -315,7 +315,6 @@ body:has(#board.single){overflow:hidden}
 .file{background:#16161412}
 .file[aria-current]{outline:1px solid var(--ink);outline-offset:-1px}
 button.file:hover{background:#1616141f}
-.assignment{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;line-height:1.35;color:var(--soft)}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}
 #story p+p{color:var(--soft);font-size:.9em;margin-top:3px}
@@ -345,7 +344,7 @@ button.file:hover{background:#1616141f}
 .scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}
 .track{display:flex;height:32px}
 .track+.track{margin-top:6px}
-.track+.track.group{margin-top:30.4px}
+.track+.track.group{margin-top:calc(30.4px + var(--spare,0)*38px)}
 .track-name{display:none;flex:0 0 34%;line-height:30px;padding:0 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .track-body{flex:1;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
@@ -396,6 +395,7 @@ button.script-name:hover{color:var(--red)!important}
   #episode{padding:20px 5vw}
   #episode .file-head{grid-template-columns:minmax(0,1fr)}
   .track-name{display:block}
+  .track+.track.group{margin-top:6px}
   .scale{padding-left:34%}
   #files .scale{padding:0}
   #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "facts" "files"}

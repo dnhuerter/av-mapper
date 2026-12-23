@@ -432,18 +432,6 @@ def cut_due(cache, code, latest, today=None):
     return next((e['cut'] for e in (plan or {}).get('next',[]) if f"S{e['season'] or latest}E{e['episode']}"==code),'')
 
 
-def assignment(track, report):
-    reason = report.get('reason') or {}
-    code = reason.get('code')
-    if code=='episode_code':
-        return 'Matched by episode code '+', '.join(reason.get('words') or [])+'.'
-    if code=='file_name':
-        return 'Matched by file name: '+', '.join(reason.get('words') or [])+'.'
-    if code=='tie':
-        return 'More than one script could match.'
-    return ''
-
-
 def probe(path):
     out = subprocess.run(['/usr/bin/afinfo',str(path)],timeout=6,capture_output=True,env={'LC_ALL':'C'}).stdout.decode(errors='ignore')
     m = re.search(r'(\d+) ch, +(\d+) Hz',out)
@@ -473,7 +461,7 @@ def detail(key, folders):
         source,device = detection.source_type(Path(path).name,{})
         track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,{})[0])
     speakers = [v['name'] for v in report.get('speakers') or [] if v.get('name')] or track.get('people') or []
-    result = dict(id=key,facts=facts(track,report,known_place(cache,path,track,speakers) if cache else ''),assignment=assignment(track,report),peaks=[],segments=[])
+    result = dict(id=key,facts=facts(track,report,known_place(cache,path,track,speakers) if cache else ''),peaks=[],segments=[])
     segments = transcript(cache,path,track) if cache else []
     interview = timeline.recording_kind(track)=='interview'  # never compared with a script
     code = editorial.episode(path,track.get('script'))

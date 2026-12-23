@@ -510,6 +510,7 @@ function openDocument(row,name){
 // Audio before video, so the files on the left and their lanes share one order.
 const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!a.video-!!b.video):[];
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
+const otherTakes=(row,tracks)=>row.recordings.filter(t=>!tracks.includes(t));
 function drawFiles(info){
   const {row,track}=opened,area=byId('files');
   const tracks=laneTracks(track),groups=new Map();
@@ -535,10 +536,9 @@ function drawFiles(info){
     const open=openDocument(row,name);
     add(group,'document',name,open?'↗':'',open);
   };
-  for(const t of tracks)addRecording(t.video?'Video':'Audio',t);
+  for(const video of [false,true])for(const t of [...tracks,...otherTakes(row,tracks)])if(!!t.video===video)addRecording(video?'Video':'Audio',t);
   const scripts=row.kind==='documents'?[]:[...new Set([row.script,...row.documents||[]])].filter(Boolean);
   for(const name of scripts)addDocument('Script',name);
-  for(const t of row.recordings)if(!tracks.includes(t))addRecording('Other takes',t);
   if(!row.recordings.length)for(const name of row.files)add('Audio','audio',name,'');
   if(row.kind==='documents')for(const name of row.documents||[])addDocument(isSheet(name)?'Sheet':'Doc',name);
   for(const name of row.plans||[])addDocument('Production plan',name);
@@ -547,12 +547,6 @@ function drawFiles(info){
     const label=element('h4',name,'group-name mono');
     list.setAttribute('aria-label',name);
     area.append(label,list);
-  }
-  const reason=info.assignment||(row.code?'Grouped by episode code '+row.code+'.':row.note);
-  if(reason){
-    const box=element('div',undefined,'assignment');
-    box.append(element('b','Automatic assignment'),element('p',reason));
-    area.append(box);
   }
 }
 function drawWave(){
@@ -637,6 +631,8 @@ function receivePlayback(info){
   if(info.id!==opened?.track?.id)return;
   if(info.error)notice(info.error,4000);
   opened.playing=info.playing;
+  // At its end the player starts over at 0, the line stays where the recording ended.
+  if(!info.playing&&!info.time&&opened.time>opened.track.seconds-1)info.time=opened.track.seconds;
   if(info.time===undefined)return;
   // Ten reports a second would jerk, so the frames in between count on and only drift is corrected.
   const at=performance.now(),run=opened.run,shown=run?run.time+(at-run.at)/1000:info.time,off=info.time-shown;
@@ -835,6 +831,11 @@ function drawTracks(){
     return node;
   };
   const own=tracks[0].start,notes=[],order=laneTracks(track);
+  // Other takes stand in the file list but have no lane, so the lanes below them move down with their files.
+  const spare=video=>{
+    const count=otherTakes(row,order).filter(t=>!!t.video===video).length;
+    if(count<4)area.lastChild.style.setProperty('--spare',count);
+  };
   let last;
   for(const {track:t,start,end,by,part} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const several=tracks.length>1,d=detailOf(t),events=[];
@@ -856,11 +857,13 @@ function drawTracks(){
       if(length-end>=1){missing(end,length,'Not recording');events.push('stops at '+clock(end))}
       if(signs[by])body.append(element('span',signs[by],'sync-sign mono'));
     },(t===track?'active':'')+(last&&!last.video&&t.video?' group':''));
+    if(last&&!last.video&&t.video)spare(false);
     last=t;
     if(events.length)notes.push([t.name+(part?' (part '+part+')':''),events.join(', ')]);
   }
   if(row.script){
     drawScriptLane(row,track,info,own,lane,place);
+    spare(!!last.video);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
   }

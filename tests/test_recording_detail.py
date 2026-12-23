@@ -38,7 +38,6 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
     assert len(peaks) == 200 and peaks[0] == 0 and peaks[-1] == 255
     assert [s[3] for s in info["segments"]] == [True, False, None]
     assert info["match"] == 0.71 and info["voices"] == ["Person A"]
-    assert info["assignment"] == "Matched by episode code S2E1."
     assert ["Quality", "4/5"] in info["facts"] and ["Noise floor", "-62 dBFS"] in info["facts"]
 
     # A transcript that is only named alike belongs to another recording.
