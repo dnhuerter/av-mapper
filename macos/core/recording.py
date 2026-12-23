@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import detection
 import editorial
+import timeline
 from snapshot import AUDIO, files, ident, load
 
 BINS = 480
@@ -114,6 +115,58 @@ def facts(track, report):
     return [[title,[[k,v] for k,v in rows if v]] for title,rows in groups if any(v for _,v in rows)]
 
 
+PURPOSE = {'interview':'Interview', 'ambience':'Ambience', 'field':'Field recording', 'memo':'Voice memo', 'whatsapp':'WhatsApp message'}
+REDO = re.compile(r'korrek|correct|pickup|retake',re.I)
+PART = re.compile(r'(?:part|teil)[ _-]*0*(\d+)',re.I)
+
+
+def purpose(path, track, voices, seconds):
+    """What the recording is for in the project. Only says what names, voices and the index support."""
+    name = Path(path).stem
+    kind = timeline.recording_kind(track)
+    code = editorial.episode(path,track.get('script'),*Path(track.get('relative_folder') or '').parts)
+    who = ' and '.join(voices) if len(voices)<3 else ', '.join(voices[:-1])+' and '+voices[-1]
+    if REDO.search(name) and seconds and seconds<300:
+        what = 'Short correction'
+    elif kind=='studio':
+        # One voice in the studio for an episode is its host track. Without an episode the role stays open.
+        what = 'Host recording' if code and len(voices)==1 else 'Studio recording'
+        if REDO.search(name):
+            what = 'Corrected '+what.lower()
+    else:
+        what = PURPOSE.get(kind,'Recording')
+    if who:
+        what += (' with ' if kind in ('interview','field') or len(voices)>1 else ' by ')+who
+    if code:
+        what += ' for episode '+code.split('E')[1]
+    part = PART.search(name)
+    return what+(', part '+part[1] if part else '')+('.' if code else '. Not assigned to an episode yet.')
+
+
+def completeness(share, remaining):
+    if share>=.9 and not remaining:
+        return 'Complete script of the episode read.'
+    return f'Covers about {share:.0%} of the script.' if share>=.1 else ''
+
+
+def script_status(cache, path, track, text):
+    """Interviews are never compared with a script. The review covers all takes of an episode together."""
+    if timeline.recording_kind(track)=='interview' or not track.get('transcript'):
+        return ''
+    if text:
+        body = editorial.split_script(text)[0]
+        said = [track['transcript']]
+        return completeness(editorial.read_share(body,said),editorial.coverage(body,said)['remaining'])
+    code = editorial.episode(path,track.get('script'))
+    review = load(cache/'script_review.json',{}).get(code) or {}
+    takes = [p for p,t in load(cache/'archive_index.json').items() if editorial.episode(p,t.get('script'))==code]
+    if len(takes)!=1 or review.get('status')!='matched':
+        return ''
+    if 'read' in review:
+        return completeness(review['read'],review.get('remaining'))
+    return 'Script read through to the end.' if review.get('remaining')==0 else ''
+
+
 def assignment(track, report):
     reason = report.get('reason') or {}
     code = reason.get('code')
@@ -165,6 +218,9 @@ def detail(key, folders):
     result['segments'] = [[round(s['start'],1),round(s['end'],1),s['text'].strip(),m] for s,m in zip(segments,marks) if s['text'].strip()]
     voices = sorted(report.get('speakers') or [],key=lambda s:-(s.get('share') or 0))
     result['voices'] = [v.get('name') or 'Voice '+str(n) for n,v in enumerate(voices,1)] or track.get('people') or []
+    names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []
+    result['about'] = [line for line in (purpose(path,track,names,track.get('duration_s') or 0),
+                                         script_status(cache,path,track,text) if cache else '') if line]
     session = report.get('session') or {}
     own = (session.get('sync') or {}).get(detection.track_key(report)) if report.get('file') else None
     result['offset'] = (own or {}).get('offset_s',0)

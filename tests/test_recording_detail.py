@@ -45,3 +45,38 @@ def test_detail_reads_waveform_transcript_and_script(tmp_path, monkeypatch):
     audio.unlink()  # unplugged drive: everything but the waveform still shows
     gone = recording.detail(key, [str(cache)])
     assert "path" not in gone and gone["peaks"] == [] and "not connected" in gone["error"] and gone["facts"]
+
+
+def test_purpose_only_claims_what_is_known():
+    studio = {"source": "studio"}
+    say = lambda name, track, voices, s=1800: recording.purpose(name, track, voices, s)  # noqa: E731
+    assert say("Show_S02E05.wav", studio, ["Person A"]) == "Host recording by Person A for episode 5."
+    assert say("Show_S02E05_Teil2.wav", studio, ["Person A"]) == "Host recording by Person A for episode 5, part 2."
+    assert say("Show_S2E3_Korrekturen.wav", studio, ["Person A"], 13) == "Short correction by Person A for episode 3."
+    assert say("Show_S2E3_Korrektur.wav", studio, ["Person A"]) == "Corrected host recording by Person A for episode 3."
+    assert say("Talk.wav", {"kind": "interview"}, ["Person A", "Person B"]) == \
+        "Interview with Person A and Person B. Not assigned to an episode yet."
+    assert say("Track 1.wav", studio, []) == "Studio recording. Not assigned to an episode yet."
+
+
+def test_complete_needs_the_middle_of_the_script_too():
+    import editorial
+    body = [" ".join(f"{part}{i}" for i in range(20)) for part in ("start", "middle", "end")]
+    full, gap = [" ".join(body)], [body[0] + " " + body[2]]
+    assert recording.completeness(editorial.read_share(body, full), 0) == "Complete script of the episode read."
+    assert recording.completeness(editorial.read_share(body, gap), 0) == "Covers about 67% of the script."
+    assert recording.completeness(editorial.read_share(body, ["something else"]), 60) == ""
+
+
+def test_script_status_from_the_review(tmp_path):
+    take = {"Show_S02E05.wav": {"transcript": "x", "source": "studio"}}
+    status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "")  # noqa: E731
+    review = {"status": "matched", "remaining": 0}
+    (tmp_path / "archive_index.json").write_text(json.dumps(take))
+    (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": review}))
+    assert status() == "Script read through to the end."
+    (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": {**review, "read": 0.95}}))
+    assert status() == "Complete script of the episode read."
+    # Several takes: the review cannot say what this one holds.
+    (tmp_path / "archive_index.json").write_text(json.dumps({**take, "Show_S02E05_2.wav": {}}))
+    assert status() == ""

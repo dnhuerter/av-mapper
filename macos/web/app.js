@@ -405,19 +405,15 @@ function openEpisode(row,track,origin){
   requestDetails();
 }
 const detailOf=track=>track&&details.get(track.id)||{};
-function describe(row,track,info){
-  if(!track)return '';
-  const voices=(info.facts||[]).flatMap(([,rows])=>rows).find(([k])=>k==='Voices')?.[1];
-  const kind=track.kind&&track.kind!=='Other'?track.kind+' recording':'Recording';
-  return kind+(voices?' with '+voices:'')+(track.date?', '+day(track.date):'')+'.';
-}
+// What the recording is for comes with the details. Of the overview's note only an open check belongs here.
+const describe=(row,info)=>[...(info.about||[]),/^Check /.test(row.status)||!opened.track?row.note:''].filter(Boolean);
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
   const takes=track?takesAround(row,track):[];
   const total=track?ordered.filter(t=>t.row===track.row&&!sameSession(t,track)).length:0;
   const number=takes.find(t=>t.track===track)?.number;
   byId('episodeStatus').textContent=[row.status,total>1?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
-  byId('story').replaceChildren(...[describe(row,track,info),row.note].filter(Boolean).map(t=>element('p',t)));
+  byId('story').replaceChildren(...describe(row,info).map(t=>element('p',t)));
   drawFacts(info);
   drawFiles(info);
   drawWave();

@@ -39,6 +39,14 @@ def coverage(paragraphs: list[str], takes: list[str]) -> dict:
             "gap": last > 0 and substantial >= 2 and remaining >= 100}
 
 
+def read_share(paragraphs: list[str], takes: list[str]) -> float:
+    """Share of the substantial paragraphs heard in the takes, 0 to 1. A gap in the middle counts too."""
+    heard = {g for take in takes for g in _grams(_words(take))}
+    long = [grams for p in paragraphs if len(_words(p)) >= 12 and (grams := set(_grams(_words(p))))]
+    # Half of the word sequences allows for small changes while reading.
+    return round(sum(len(g & heard) * 2 >= len(g) for g in long) / len(long), 2) if long else 0.0
+
+
 _END = re.compile(r"\b(abspann|outro|credits|verabschiedung|closing credits)\b", re.I)
 _BYE = re.compile(r"\b(bis (?:zum nächsten|zur nächsten|nächste woche)|tschüss|see you next|thanks for listening)\b", re.I)
 _SOURCES = re.compile(r"^[#* _\[\]-]*(?:quellen|sources|links|recherche|research notes)\s*[:\]#*]*$", re.I)
@@ -184,7 +192,7 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
         else:
             status = "matched" if match["last"] else "unverified"
         longer = any(_continues(body, split_script(t)[0]) for _, t in choices[1:] if t != text)
-        results[key] = {**match, "status": status,
+        results[key] = {**match, "status": status, "read": read_share(body, takes[key]),
                         "longer_version": longer, "missing": missing, "closure": closure(body, takes[key])}
     return results
 

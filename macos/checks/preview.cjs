@@ -35,7 +35,7 @@ await page.evaluate(()=>{
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
    else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
    else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
-   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,match:.94,voices:['Person A'],
+   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Complete script of the episode read.'],match:.94,voices:['Person A'],
      facts:[['Sound',[['Quality','4/5'],['Room','Dry']]]],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
      segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
    else if(a==='project:1')window.accept('data',sample);
@@ -169,6 +169,7 @@ assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
 await page.locator('.part.active .bars').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
+assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Complete script of the episode read.','Another version continues here. Check whether a second part is planned.']);
 await page.getByRole('button',{name:'Off script at 06:40'}).focus();
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
