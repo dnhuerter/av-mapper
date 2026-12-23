@@ -257,6 +257,9 @@ await page.keyboard.press('Enter');assert(await page.locator('#episode').isVisib
 await page.keyboard.press('Escape');assert(await page.locator('#episode').isHidden());
 await moments.nth(4).click();
 await page.keyboard.press('Escape');
+assert(await page.locator('#types').isHidden());assert(await page.locator('#fileTypes').isHidden());
+// The Material view is only switched off, so keep it working.
+await page.evaluate(()=>{document.querySelector('#types').hidden=false});
 await page.locator('#types').click();await shot('types');
 assert(await page.locator('#listing').isVisible());
 assert(await page.locator('#board').evaluate(b=>getComputedStyle(b).backgroundColor==='rgb(22, 22, 20)'));

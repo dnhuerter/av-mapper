@@ -18,7 +18,7 @@ Up to twelve recordings appear individually. Larger timelines group older record
 
 Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. The selected take is black, red only marks what needs attention: dropouts, passages off script, open checks.
 
-The text at the top says what the recording is for, how much of the script it covers, which take it is and where the edit stands. Lines without evidence are left out. A script is named as fully recorded, or with its share, the largest missing passages and where the reading ended. A correction counts as a complete new recording only if an earlier recording of the episode is read again in full and the timing shows it is not an edited copy. The files on the left sit level with their lanes, and a click on the script opens it in Google Drive.
+The text at the top says what the recording is for, how much of the script it covers, which take it is, whether a studio voice is already edited or still raw with retakes, and where the edit stands. Lines without evidence are left out. A script is named as fully recorded, or with its share, the largest missing passages and where the reading ended. A correction counts as a complete new recording only if an earlier recording of the episode is read again in full and the timing shows it is not an edited copy. The files on the left sit level with their lanes, and a click on the script opens it in Google Drive.
 
 Tracks of one session share a time axis: several microphones of a recorder, a second device, a camera. Hatched parts show where a device starts late, stops early or has no signal for at least 3 seconds, and a line below names them. Positions come from the nightly run, by sound where possible. A badge marks tracks placed only by the devices' clocks or not synced at all. Folder previews do not group sessions.
 
@@ -28,7 +28,7 @@ Click the waveform, a transcript paragraph or a red point marked off script to m
 
 Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
 
-Swipe sideways, left for earlier recordings and right toward today with natural scrolling. Each take is a separate step. Arrow keys work too. Use Project, Material or Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
+Swipe sideways, left for earlier recordings and right toward today with natural scrolling. Each take is a separate step. Arrow keys work too. Use Project or Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
 
 The project includes font license files in web/. The sample UI test uses artificial data and a locally installed Chrome and Playwright. Run `node checks/preview.cjs` with Playwright available in the Node environment. The build is locally signed, without notarization.
 
