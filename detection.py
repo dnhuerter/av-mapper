@@ -67,6 +67,15 @@ def parse_name(name: str) -> dict:
     return out
 
 
+PART = re.compile(r"(?:part|teil)[ _-]*0*(\d+)", re.I)
+
+
+def part_number(name: str) -> int | None:
+    """Which part of a longer recording a file is, from "Part 2" or "Teil2" in its name."""
+    m = PART.search(name)
+    return int(m[1]) if m else None
+
+
 CODE = re.compile(r"(?<![a-z])s0*(\d{1,2})[\s_.-]*e0*(\d{1,3})(?!\d)", re.I)
 SHORT = re.compile(r"(?<![a-z])e(\d)(\d{2})(?!\d)", re.I)  # "E505" = season 5, episode 5
 

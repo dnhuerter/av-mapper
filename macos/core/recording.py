@@ -269,7 +269,6 @@ def facts(track, report, place=''):
 
 PURPOSE = {'interview':'Interview', 'ambience':'Ambience', 'field':'Field recording', 'memo':'Voice memo', 'whatsapp':'WhatsApp message'}
 REDO = re.compile(r'korrek|correct|pickup|retake',re.I)
-PART = re.compile(r'(?:part|teil)[ _-]*0*(\d+)',re.I)
 
 
 def same_audio(one, two):
@@ -325,8 +324,10 @@ def purpose(path, track, voices, seconds, full=False, again=None):
         what += (' with ' if kind in ('interview','field') or len(voices)>1 else ' by ')+who
     if code:
         what += ' for season '+code[1:].replace('E',', episode ')
-    part = PART.search(name)
-    return what+(', part '+part[1] if part else '')+(', edited from an earlier version' if again is False else '')+('.' if code else '. Not assigned to an episode yet.')
+    part = detection.part_number(name)
+    # Most of the sound is the same. Whether passages were read again or only edited stays open.
+    later = again is False and not REDO.search(name)
+    return what+(f', part {part}' if part else '')+(', a later version' if later else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
 def episode_script(cache, archive, path, track):
@@ -478,11 +479,11 @@ def detail(key, folders):
     names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []
     line, done, result['hint'] = script_status(cache,path,track,text,title) if cache else ('',False,'')
     again = read_before(cache,archive,path,track,code) if cache else None
-    part = PART.search(Path(path).stem)
+    part = detection.part_number(Path(path).stem)
     if part and 'Ended after' in line and not any(
-            editorial.episode(p,t.get('script'))==code and (m := PART.search(Path(p).stem)) and int(m[1])==int(part[1])+1
+            editorial.episode(p,t.get('script'))==code and detection.part_number(Path(p).stem)==part+1
             for p,t in archive.items()):
-        line = line.replace('Ended after',f'Part {int(part[1])+1} is missing. Ended after')
+        line = line.replace('Ended after',f'Part {part+1} is missing. Ended after')
     result['about'] = [purpose(path,track,names,track.get('duration_s') or 0,done,again),*line.split('\n')]
     result['about'] = [t for t in result['about'] if t]
     result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''

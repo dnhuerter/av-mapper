@@ -339,11 +339,12 @@ button.file:hover{background:#1616141a}
 #story p+p.accent{color:var(--red)}
 #wave{flex:1 0 120px;display:flex;flex-direction:column;max-height:340px}
 .takes,.lane{display:flex}
+.takes{flex-shrink:0}
 .take-tab,.part{flex:1 1 0;min-width:0}
 .take-tab{text-align:left;padding:4px 2px 7px 10px;font-size:13px;letter-spacing:0;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .take-tab+.take-tab{box-shadow:inset 1px 0 var(--line)}
-.take-tab[aria-pressed=true],.take-tab:hover{color:var(--ink)}
-.take-tab[aria-pressed=true]{font-family:Heavy,sans-serif}
+.take-tab:hover{color:var(--ink)}
+.take-tab:first-child{color:var(--ink);font-family:Heavy,sans-serif}
 .lane{flex:1;min-height:0;border:1px solid transparent;border-radius:8px;background:#1616140d}
 .part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:#a5a196}
 .envelope{flex:1 1 0;height:0;min-height:0;width:100%;display:block;margin:8px 0}
@@ -394,6 +395,8 @@ button.script-name:hover{color:var(--red)!important}
 .lines{flex:1 1 0;min-height:0;overflow:auto;mask:linear-gradient(transparent,#000 8px calc(100% - 40px),transparent);margin-inline:-10px;overscroll-behavior:contain;margin-top:10px;scrollbar-width:thin;scrollbar-color:#99978e transparent}
 .line{display:block;width:100%;text-align:left;letter-spacing:-.01em;line-height:1.45;padding:8px 10px 9px;border-radius:7px}
 .line span{display:block}
+.line span span{display:inline}
+.word:hover{text-decoration:underline;text-underline-offset:3px}
 .line .off{display:inline;color:var(--red)}
 .line-head{font-size:12px}
 .line-head .time{display:inline;font:12px Mono;color:var(--soft);margin-left:4px}
