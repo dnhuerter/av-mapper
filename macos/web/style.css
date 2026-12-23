@@ -329,6 +329,9 @@ button.file:hover{background:#1616141f}
 .lane{flex:1;min-height:0;border:1px solid var(--line);border-radius:6px;background:#1616140a}
 .part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:#969286}
 .envelope{flex:1 1 0;height:0;min-height:0;width:100%;display:block;margin:8px 0}
+.envelope.wide{width:300%;margin-left:-100%;transform:translateX(calc(var(--shift)*100%/3))}
+.slide{position:absolute;inset:0;transform:translateX(calc(var(--shift)*100%))}
+.slide .wide{transform:none}
 .envelope path{fill:currentColor}
 .active .envelope{color:#57544c}
 .part.active{overflow:hidden}
@@ -347,7 +350,7 @@ button.file:hover{background:#1616141f}
 .track-body{flex:1;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
 .clip{position:absolute;inset:0}
-.clip .envelope{height:100%;margin:0}
+.clip .envelope{height:100%;margin-block:0}
 .track.active{border-color:var(--ink)}
 .track.active .clip{color:var(--ink)}
 #episode .track-body i{position:absolute;top:14.5px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}

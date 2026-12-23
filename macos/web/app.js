@@ -334,26 +334,42 @@ function icon(name){
   pic.append(svg('path',{d:icons[name]}));
   return pic;
 }
-// One smooth shape for the loudness between two moments, given as shares of the recording.
+// One smooth shape for the loudness between two moments, given as shares of the recording. Slices and scale belong to
+// the recording, not to the moment shown, so the shape stays the same while it moves.
+const tops=new WeakMap();
 function envelope(levels,points,from=0,to=1){
-  const means=[];
-  for(let i=0;i<=points;i++){
-    const share=from+(to-from)*(i-.5)/points,next=share+(to-from)/points;
-    const part=levels.slice(Math.max(0,Math.floor(share*levels.length)),Math.max(0,Math.floor(share*levels.length)+1,Math.floor(next*levels.length)));
-    means.push(part.length?part.reduce((a,b)=>a+b,0)/part.length:0);
+  const step=(to-from)*levels.length/points;
+  const mean=k=>{
+    const a=Math.floor(k*step+1e-6),b=Math.min(levels.length,Math.max(a+1,Math.floor((k+1)*step+1e-6)));
+    let sum=0;
+    for(let i=Math.max(0,a);i<b;i++)sum+=levels[i];
+    return a>=0&&b>a?sum/(b-a):0;
+  };
+  let known=tops.get(levels);
+  if(!known||Math.abs(known.step/step-1)>1e-6){
+    const count=Math.max(1,Math.floor(levels.length/step)),jump=Math.max(1,Math.floor(count/2000)),some=[];
+    for(let k=0;k<count;k+=jump)some.push(mean(k));
+    // Averages of speech are far below its peaks. The floor keeps an empty recording from blowing up its noise.
+    known={step,top:Math.max(some.sort((a,b)=>a-b)[Math.floor((some.length-1)*.98)],levels instanceof Uint8Array?15:.06)};
+    tops.set(levels,known);
   }
-  // Scaled to what is drawn, averages of speech are far below its peaks. A quiet stretch keeps a floor, so zooming in never blows up noise.
-  const top=Math.max(means.toSorted((a,b)=>a-b)[Math.floor(points*.98)],levels instanceof Uint8Array?15:.06);
   // Averages over seconds of leveled speech are a solid block, so they are cubed. Single words differ enough as they are.
-  const seconds=(to-from)*levels.length/points/100,power=1+2*Math.min(1,seconds/2);
-  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**power*32));
+  const power=1+2*Math.min(1,step/200),first=from*levels.length/step,line=[];
+  for(let k=Math.floor(first)-1;k<=first+points+1;k++)
+    line.push([+(k+.5-first).toFixed(3),Math.max(.7,Math.min(1,mean(k)/known.top)**power*32)]);
   const edge=(list,sign)=>list.map(([x,h],i)=>{
     const [nx,nh]=list[i+1]||[x,h],y=v=>(50+sign*v).toFixed(1);
-    return 'Q'+x+' '+y(h)+' '+(x+nx)/2+' '+y((h+nh)/2);
+    return 'Q'+x+' '+y(h)+' '+((x+nx)/2).toFixed(3)+' '+y((h+nh)/2);
   }).join('');
-  const line=at.map((h,x)=>[x,h]);
   const pic=svg('svg',{viewBox:'0 0 '+points+' 100',preserveAspectRatio:'none',class:'envelope','aria-hidden':'true'});
-  pic.append(svg('path',{d:'M0 50'+edge(line,-1)+'L'+points+' 50'+edge(line.toReversed(),1)+'Z'}));
+  pic.append(svg('path',{d:'M'+line[0][0]+' 50'+edge(line,-1)+'L'+line.at(-1)[0]+' 50'+edge(line.toReversed(),1)+'Z'}));
+  return pic;
+}
+// When zoomed in, one window more on each side is drawn, so that moving only has to push the picture.
+function windowed(levels,points,seconds,start){
+  if(!opened.zoom)return envelope(levels,points,-start/seconds,(axisOf().length-start)/seconds);
+  const [a,b]=opened.zoom,pic=envelope(levels,points*3,(2*a-b-start)/seconds,(2*b-a-start)/seconds);
+  pic.classList.add('wide');
   return pic;
 }
 function heading(text,side,alert){
@@ -540,6 +556,7 @@ function drawFiles(info){
   }
 }
 function drawWave(){
+  opened.drawn=opened.zoom;
   const {row,track}=opened,area=byId('wave');
   const focused=area.contains(document.activeElement)&&document.activeElement.classList.contains('active');
   area.replaceChildren();
@@ -556,7 +573,8 @@ function drawWave(){
     for(const node of [tab,part]){node.style.flexGrow=share}
     strip.append(tab);
     part.append(element('span',active?t.name:'','part-name'));
-    if(info.peaks?.length)part.append(envelope(info.peaks,Math.max(2,Math.round(260*share/takes.reduce((a,x)=>a+width(x.track),0))),...(zoomed?zoomed.map(s=>(s-sessionAxis(t,info).tracks[0].start)/t.seconds):[])));
+    if(info.peaks?.length)part.append(zoomed?windowed(info.peaks,260,t.seconds,sessionAxis(t,info).tracks[0].start):
+      envelope(info.peaks,Math.max(2,Math.round(260*share/takes.reduce((a,x)=>a+width(x.track),0)))));
     else part.append(element('p',info.error||(!t.id?'Refresh the project to load the waveform.':active?'Reading the waveform…':''),'quiet'));
     if(active)makeSeekable(part,t);
     else part.onclick=()=>openEpisode(row,t);
@@ -612,6 +630,7 @@ function togglePlayback(){
   }
   if(playing)return send('pause');
   moveTo(time);
+  opened.follow={};
   send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
 }
 function receivePlayback(info){
@@ -623,7 +642,7 @@ function receivePlayback(info){
   const at=performance.now(),run=opened.run,shown=run?run.time+(at-run.at)/1000:info.time,off=info.time-shown;
   const time=info.playing&&Math.abs(off)<.25?shown+off*.1:info.time;
   opened.run=info.playing?{time,at}:null;
-  moveTo(time,inView());
+  moveTo(time,!!opened.follow);
   glide();
 }
 let frame;
@@ -632,15 +651,24 @@ function glide(){
     frame=undefined;
     const run=opened?.run;
     if(!run)return;
-    const seen=inView();
     opened.time=Math.min(opened.track.seconds,run.time+Math.min(500,Math.max(0,performance.now()-run.at))/1000);
-    if(seen)turnPage();
+    center();
     placeCursor();
     glide();
   });
 }
+// The line stays in the middle and the recording runs below it, until someone scrolls away.
+function center(){
+  const {follow,zoom}=opened;
+  if(!follow||!zoom)return;
+  const {start,length}=axisOf(),size=zoom[1]-zoom[0];
+  const target=Math.max(0,Math.min(length-size,start+opened.time-size/2));
+  follow.lag=follow.lag===undefined?(reduce.matches?0:zoom[0]-target):Math.abs(follow.lag)<size/1000?0:follow.lag*.85;
+  windowAt(target+follow.lag,size);
+}
 function seek(time){
   opened.run=null;
+  opened.follow={};
   moveTo(time);
   if(opened.playing)send('play:'+opened.track.id+':'+opened.time);
 }
@@ -653,7 +681,6 @@ function turnPage(){
   const [a,b]=opened.zoom;
   windowAt(axisOf().start+opened.time-(b-a)*.1,b-a);
 }
-// Playback only takes the view along if nobody scrolled away from it.
 function moveTo(time,follow=true){
   opened.time=Math.max(0,Math.min(opened.track.seconds,time));
   if(follow)turnPage();
@@ -675,6 +702,12 @@ function placeCursor(){
   // Set where they are used, a change on the whole page would restyle every transcript line on each frame.
   byId('wave').style.setProperty('--at',share);
   byId('lanes').style.setProperty('--now',line);
+  const shift=zoom&&opened.drawn?(opened.drawn[0]-a)/(b-a):0;
+  for(const id of ['wave','lanes'])byId(id).style.setProperty('--shift',shift);
+  if(zoom)[...byId('lanes').querySelectorAll('.scale span')].forEach((mark,i)=>{
+    const text=exact(a+(b-a)*i/4);
+    if(mark.textContent!==text)mark.textContent=text;
+  });
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
@@ -719,7 +752,11 @@ function windowAt(start,size){
   size=Math.max(Math.min(2,length),size);
   if(size>=length*.995)return zoomTo(null);
   start=Math.max(0,Math.min(length-size,start));
-  zoomTo([start,start+size]);
+  const drawn=opened.drawn;
+  if(drawn&&!redraw&&Math.abs((drawn[1]-drawn[0])/size-1)<1e-6&&Math.abs(start-drawn[0])<size*.95){
+    opened.zoom=[start,start+size];
+    placeCursor();
+  }else zoomTo([start,start+size]);
 }
 function zoomAt(factor,time,share){
   const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(2,(b-a)/factor);
@@ -755,6 +792,7 @@ function enableZoom(area){
       return;
     }
     const [a,b]=opened.zoom;
+    opened.follow=null;
     windowAt(a+by*(b-a),b-a);
     showText((opened.zoom[0]+opened.zoom[1])/2-axisOf().start);
   },{passive:false});
@@ -780,11 +818,13 @@ function drawTracks(){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
     line.setAttribute('role','group');
     line.setAttribute('aria-label',name);
-    fill(body);
+    const slide=element('div',undefined,'slide');
+    body.append(slide);
+    fill(slide,body);
     body.onclick=e=>{
       if(e.target.closest('button'))return;
-      const box=body.getBoundingClientRect();
-      seek(from+(e.clientX-box.left)/box.width*(to-from)-tracks[0].start);
+      const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,length];
+      seek(a+(e.clientX-box.left)/box.width*(b-a)-tracks[0].start);
     };
     line.append(element('span',name,'track-name'),body);
     area.append(line);
@@ -798,14 +838,14 @@ function drawTracks(){
   let last;
   for(const {track:t,start,end,by,part} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const several=tracks.length>1,d=detailOf(t),events=[];
-    lane(t.name,body=>{
+    lane(t.name,(slide,body)=>{
       const clip=element('div',undefined,'clip');
-      if(d.peaks?.length)clip.append(envelope(d.peaks,260,(from-start)/t.seconds,(to-start)/t.seconds));
-      body.append(clip);
+      if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
+      slide.append(clip);
       const missing=(a,b,text)=>{
         const gap=place(element('div',undefined,'missing'),a,b);
         gap.title=text;
-        body.append(gap);
+        slide.append(gap);
       };
       if(!several||!info.session)return;
       if(start>=1){missing(0,start,'Not recording');events.push('starts at '+clock(start))}
@@ -836,8 +876,8 @@ function drawTracks(){
 }
 function drawScriptLane(row,track,info,own,lane,place){
   const spoken=info.segments||[];
-  lane(row.script,body=>{
-    for(const [a,b] of runs(spoken.filter(s=>s[3])))body.append(place(element('i'),own+a,own+b));
+  lane(row.script,(slide,body)=>{
+    for(const [a,b] of runs(spoken.filter(s=>s[3])))slide.append(place(element('i'),own+a,own+b));
     for(const [a,b] of offScript(info)){
       const node=place(element('button',undefined,'node'),own+a,own+a);
       const said=spoken.filter(s=>s[0]>=a&&s[1]<=b).map(s=>s[2]).join(' ');
@@ -846,7 +886,7 @@ function drawScriptLane(row,track,info,own,lane,place){
       const show=()=>{byId('offScript').lastChild.textContent=reason};
       node.onmouseenter=node.onfocus=show;
       node.onclick=()=>{seek(a);show()};
-      body.append(node);
+      slide.append(node);
     }
     if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
   },'group');

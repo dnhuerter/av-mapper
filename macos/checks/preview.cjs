@@ -236,6 +236,24 @@ const reported=await glide();
 await page.waitForTimeout(120);
 const counted=await glide();
 assert(counted>reported,'smooth position');
+// Zoomed in, the line comes to the middle and the recording moves below it, without drawing it anew.
+const middle=await page.evaluate(async()=>{
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),say=(time,playing=true)=>window.accept('playback',{id:'0000000000000005',playing,time});
+  say(100,false);
+  windowAt(90,40);
+  await wait(60);
+  const body=document.querySelector('#lanes .track-body');
+  opened.follow={};
+  for(let i=0;i<8;i++){say(100+i/10);await wait(100)}
+  const share=()=>+byId('wave').style.getPropertyValue('--at'),centered=share(),same=body.isConnected;
+  byId('wave').querySelector('.active').dispatchEvent(new WheelEvent('wheel',{deltaX:60,bubbles:true,cancelable:true}));
+  await wait(60);
+  const away=share();
+  zoomTo(null);
+  await wait(60);
+  return [centered,same,away];
+});
+assert(Math.abs(middle[0]-.5)<.02&&middle[1]&&middle[2]<.48,'line in the middle '+middle);
 await page.evaluate(()=>window.accept('playback',{id:'0000000000000005',playing:false,time:2}));
 const stopped=await glide();
 await page.waitForTimeout(80);
