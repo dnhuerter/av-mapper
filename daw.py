@@ -12,6 +12,7 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 from detection import track_key
+from problems import warn
 from storage import atomic_text
 
 PROJECT_FILES = {".logicx": "logic", ".rpp": "reaper", ".ptx": "protools", ".als": "ableton",
@@ -35,7 +36,8 @@ def detect(dirs: list[Path], apps_dir: Path = Path("/Applications"), depth: int 
                 if daw and "template" not in n.lower():
                     try:
                         m = (Path(root) / n).stat().st_mtime
-                    except OSError:
+                    except OSError as exc:
+                        warn(f"DAW detection skipped {n}", exc)
                         continue
                     newest = max(newest or (m, daw), (m, daw))
             # never walk into a package (.logicx is a folder) or deeper than depth
@@ -159,7 +161,8 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
     shortcut: no drift correction in the AAF, only Reaper corrects drift."""
     try:
         import aaf2
-    except ImportError:  # pip install pyaaf2
+    except ImportError as exc:
+        warn(f"no AAF for {title}, pip install pyaaf2", exc)
         return False
     tmp = Path(path).with_suffix(".aaf.part")
     with tempfile.TemporaryDirectory() as d, aaf2.open(str(tmp), "w") as f:
@@ -250,7 +253,8 @@ def protools(folder: Path, title: str, aaf_path: Path) -> Path | None:
                 return None
             engine.create_session_from_aaf(title, str(folder), str(aaf_path)).create()
             engine.close_session(save_on_close=True)
-    except Exception:  # not installed, Pro Tools closed or PTSL refused: the AAF is still there
+    except Exception as exc:  # not installed, Pro Tools closed or PTSL refused: the AAF is still there
+        warn(f"no Pro Tools session for {title}, import the AAF", exc)
         return None
     session = folder / title / f"{title}.ptx"
     return session if session.exists() else None
@@ -282,7 +286,7 @@ def write(daw: str | None, folder: Path, title: str, tracks: list[dict], share_a
             exported = (resume and shared.is_file()) or aaf(shared, title, tracks, ffmpeg)
         except (FileNotFoundError, subprocess.CalledProcessError) as exc:
             # A missing ffmpeg or unsupported codec must not block the archive.
-            print(f"Optional AAF export unavailable for {title}: {exc}")
+            warn(f"no AAF for {title}", exc)
             return made
         if exported:
             made.append(shared)

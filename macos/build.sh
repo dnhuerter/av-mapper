@@ -5,7 +5,7 @@ app="${1:-avmapper.app}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/web" "$app/Contents/Resources/core"
 cp web/* "$app/Contents/Resources/web/"
 cp core/*.py "$app/Contents/Resources/core/"
-cp ../{config,daw,detection,editorial,releases,storage,timeline,workspace}.py "$app/Contents/Resources/core/"
+cp ../{config,daw,detection,editorial,problems,releases,storage,timeline,workspace}.py "$app/Contents/Resources/core/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

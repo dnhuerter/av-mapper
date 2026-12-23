@@ -20,7 +20,9 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(config.get("NEW", "OLD"), "old")  # older name as fallback
                 self.assertEqual(config.get("EMPTY", default="d"), "d")
                 f.write_text("{broken", encoding="utf-8")
-                self.assertEqual(config.get("OLD", default="d"), "d")  # unreadable file never stops a run
+                self.assertEqual(config.get("OLD", default="d"), "d")  # Recall and the app go on
+                with self.assertRaisesRegex(ValueError, "local.json is damaged"):  # a scan must not run on defaults
+                    config.read()
 
 
 if __name__ == "__main__":

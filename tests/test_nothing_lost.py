@@ -1,14 +1,21 @@
 """Failures must stay visible and be retried: transcription, mails, replies during a run, names from shared folders."""
+import contextlib
+import io
 import json
 import smtplib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import check_new_recordings as scan
+import problems
+import project_docs
 import questions
+import report_mail
 import search
+import sources
 from storage import index_lock
 
 
@@ -37,6 +44,29 @@ class NothingLostTest(unittest.TestCase):
         self.assertEqual(attempts, {})
         with mock.patch.object(scan, "WHISPER_VENV_PYTHON", self.root / "missing"):  # transcription is optional
             self.assertEqual(len(self.process({})), 1)
+
+    def test_update_mail_has_one_line_about_trouble(self):
+        self.assertEqual(report_mail.unread_text(0, 0), "")
+        self.assertEqual(report_mail.unread_text(2, 0, "de"),
+                         "2 Aufnahmen konnte ich nicht lesen, ich versuche es beim nächsten Lauf wieder.")
+        done = [{"file": {"id": "a", "name": "a.wav"}, "report": {"file": "a.wav"}, "no_text": True}]
+        with mock.patch.object(scan, "session_text", return_value="A new memo."), \
+                mock.patch.object(scan, "send_or_keep") as send:
+            scan.notify_new_recordings(done, unread=1)
+        self.assertEqual(send.call_args.args[1].count(report_mail.unread_text(1, 1)), 1)
+
+    def test_warning_names_the_cause_on_stderr_only(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(project_docs.read_text(self.root / "gone.txt"), "")
+            problems.warn("tool failed", subprocess.CalledProcessError(1, "x", stderr=b"no\nspace"))
+        self.assertIn("gone.txt (FileNotFoundError", err.getvalue())
+        self.assertIn("(CalledProcessError: no space)", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+
+    def test_drive_that_does_not_answer_never_gets_a_new_identity(self):
+        with mock.patch.object(sources.subprocess, "run", side_effect=subprocess.TimeoutExpired("diskutil", 20)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                sources.volume_uuid(Path("/Volumes/A"))
 
     def test_file_that_disappears_stays_open(self):
         def unplug(path, *args):

@@ -22,6 +22,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import config
+from problems import warn
 
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
 STEPS = ("script", "recording", "cut")  # the script comes before its recording
@@ -110,7 +111,7 @@ def plan(cache: Path, today: date | None = None, fetch: bool = True) -> dict | N
         saved.write_text(xml, encoding="utf-8")
     except Exception as e:  # noqa: BLE001 - no network must not stop the nightly run
         if fetch:
-            print(f"Note: feed not reachable ({e!r}), using the last saved one.")
+            warn("feed not reachable, using the last saved one", e)
         if not saved.exists():
             return None
         xml = saved.read_text(encoding="utf-8")

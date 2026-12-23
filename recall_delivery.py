@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from email.utils import make_msgid
 from pathlib import Path
 
+from problems import warn
 from storage import atomic_text
 
 
@@ -41,7 +42,8 @@ def in_sent(server: str, account: str, password: str, message_id: str) -> bool |
                     return None
                 result, ids = mail.search(None, "HEADER", "Message-ID", f'"{message_id}"')
                 return bool(ids[0]) if result == "OK" else None
-    except (OSError, imaplib.IMAP4.error):
+    except (OSError, imaplib.IMAP4.error) as exc:
+        warn("Recall: Sent mailbox not reachable", exc)
         return None
     return None
 
@@ -65,7 +67,7 @@ def deliver(folder: Path, raw: bytes, receiver: str, subject: str, build_reply, 
     if job["state"] == "sending":
         found = check_sent(job["id"])
         if found is None:
-            print("Recall: delivery uncertain, cannot check the Sent mailbox. Keeping the reply pending.")
+            warn("Recall: delivery uncertain, cannot check the Sent mailbox. Keeping the reply pending.")
             return None
         if found:
             job.pop("body", None)
@@ -77,7 +79,8 @@ def deliver(folder: Path, raw: bytes, receiver: str, subject: str, build_reply, 
     save("sending")
     try:
         accepted = send(subject, job["body"], to=receiver, message_id=job["id"])
-    except DeliveryUnknown:
+    except DeliveryUnknown as exc:
+        warn("Recall: connection lost while sending, checked on the next run", exc)
         return None
     if not accepted:
         save("ready")

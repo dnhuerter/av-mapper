@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from detection import GENERIC_TOKENS, name_tracks, parse_name, register, tokenize_name
+from problems import warn
 
 NAME_HINTS = {
     "plan": r"plan|dispo|schedule|call ?sheet|termin|drehbuch-?plan|aufnahmeplan|produktionsplan",
@@ -53,7 +54,8 @@ def read_text(path: Path) -> str:
         if suffix == ".pdf" and shutil.which("pdftotext"):
             return subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, text=True,
                                   check=True, timeout=120).stdout
-    except Exception:
+    except Exception as exc:
+        warn(f"document unreadable: {path.name}", exc)
         return ""
     return ""
 
