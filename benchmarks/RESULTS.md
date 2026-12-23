@@ -1,4 +1,4 @@
-# Benchmark results (2026-12-23)
+# Benchmark results (2026-12-17)
 
 | Area | Case | Result |
 |---|---|---|
