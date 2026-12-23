@@ -174,6 +174,11 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             let parts=choice.split(separator:":")
             guard parts.count==3,let seconds=Double(parts[2]),seconds.isFinite else{return}
             play(String(parts[1]),from:seconds)
+        case let choice where choice.hasPrefix("open:"):
+            let id=String(choice.dropFirst(5))
+            guard id.range(of:"^[A-Za-z0-9_-]{10,256}$",options:.regularExpression) != nil,
+                  let url=URL(string:"https://drive.google.com/open?id="+id) else{return}
+            NSWorkspace.shared.open(url)
         case "pause":
             pause()
         case "docs","audio":

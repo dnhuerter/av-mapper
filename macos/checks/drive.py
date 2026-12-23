@@ -15,7 +15,7 @@ api.list.return_value.execute.side_effect = [
     dict(nextPageToken='next',files=[dict(id='sub',name='Scripts',mimeType=drive.FOLDER)]),
     dict(files=[dict(id='one',name='Take.wav',mimeType='audio/wav'),
                 dict(id='two',name='Take.wav',mimeType='audio/wav')]),
-    dict(files=[dict(id='doc',name='ABC S2E7 Story',mimeType=drive.DOCUMENT)]),
+    dict(files=[dict(id='doc-0123456789',name='ABC S2E7 Story',mimeType=drive.DOCUMENT)]),
 ]
 ref='drive:SampleFolder123'
 counts=[]
@@ -27,6 +27,7 @@ assert api.list.call_args_list[1].kwargs['pageToken']=='next'
 with patch.object(snapshot,'read_folder',return_value=result):
     data=snapshot.scan(ref,ref)
     assert data['tracks']==2 and data['unknown']==2
+    assert data['rows'][0]['links']=={'ABC S2E7 Story':'doc-0123456789'}
     with tempfile.TemporaryDirectory() as path:
         with wave.open(str(Path(path)/'ABC S2E7 Take.wav'),'wb') as audio:
             audio.setparams((1,2,16000,0,'NONE','NONE'))

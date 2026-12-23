@@ -43,7 +43,7 @@ def inventory(api, folder_id, docs, audio, on_page=None):
     folder = api.get(fileId=folder_id, fields='name,mimeType,trashed', supportsAllDrives=True).execute()
     if folder.get('trashed') or folder.get('mimeType') != FOLDER:
         raise DriveError('Select a folder in Drive and copy its link.')
-    names, tracks = [], []
+    names, tracks, links = [], [], {}
     pending = [(folder_id, '')]
     visited = set()
     while pending:
@@ -69,6 +69,7 @@ def inventory(api, folder_id, docs, audio, on_page=None):
                     continue
                 elif kind == DOCUMENT or suffix in docs:
                     names.append(prefix + name)
+                    links[prefix + name] = item['id']
                 elif suffix in audio:
                     tracks.append((item['id'], prefix+name, parent))
             if on_page:
@@ -76,7 +77,7 @@ def inventory(api, folder_id, docs, audio, on_page=None):
             token = result.get('nextPageToken')
             if not token:
                 break
-    return folder['name'], names, tracks
+    return folder['name'], names, tracks, links
 
 
 def read_folder(folder_id, docs, audio, on_page=None):

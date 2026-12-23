@@ -17,6 +17,7 @@ await page.evaluate(()=>{
  sample.timeline.push({...sample.timeline[4],name:'Take 2.wav',seconds:1250,date:'2026-11-23'});
  sample.timeline.forEach((t,i)=>{t.id=String(i).padStart(16,'0')});
  sample.rows[5].note='Another version continues here. Check whether a second part is planned.';
+ sample.rows[5].links={'A longer version of the script with additional paragraphs and a sign-off.txt':'SampleScript123'};
  sample.rows[5].script='A longer version of the script with additional paragraphs and a sign-off.txt';
  const catalog={key:'1',title:sample.title,episodes:7,checks:2,tracks:8,stamp:sample.stamp,indexed:true};
  const titles=['Sound Atlas','Daybreak','At the harbour','Listening Room','Frequency','Deep Water','East & West','Night Shift'];
@@ -34,6 +35,7 @@ await page.evaluate(()=>{
    }
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
    else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
+   else if(a.startsWith('open:'))window.openedDocument=a;
    else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
    else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Complete script of the episode read.'],match:.94,voices:['Person A'],
      facts:[['Sound',[['Quality','4/5'],['Room','Dry']]]],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
@@ -169,7 +171,14 @@ assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
 await page.locator('.part.active .bars').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
-assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Complete script of the episode read.','Another version continues here. Check whether a second part is planned.']);
+await page.locator('#files .heads .file').last().click();
+assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
+if(width>670){
+  const tops=await page.evaluate(()=>['#files .heads .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].map(n=>Math.round(n.getBoundingClientRect().top))));
+  assert.equal(tops[0].length,2);
+  assert.deepEqual(tops[0],tops[1],'files level with their lanes');
+}
+assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Complete script of the episode read.','Only take, 1 passage leaves the script.','Another version continues here. Check whether a second part is planned.']);
 await page.getByRole('button',{name:'Off script at 06:40'}).focus();
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);

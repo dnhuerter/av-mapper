@@ -80,3 +80,16 @@ def test_script_status_from_the_review(tmp_path):
     # Several takes: the review cannot say what this one holds.
     (tmp_path / "archive_index.json").write_text(json.dumps({**take, "Show_S02E05_2.wav": {}}))
     assert status() == ""
+
+
+def test_cut_deadline_and_document_links(tmp_path):
+    from datetime import date
+
+    import snapshot
+    item = "<item><title>S2E{n} X</title><pubDate>{d} 2026 06:00:00 +0000</pubDate></item>"
+    items = "".join(item.format(n=n, d=d) for n, d in ((1, "Fri, 06 Nov"), (2, "Fri, 20 Nov"), (3, "Fri, 04 Dec")))
+    (tmp_path / "feed.xml").write_text(f"<rss><channel>{items}</channel></rss>")
+    assert recording.cut_due(tmp_path, "S2E4", date(2026, 12, 5)) == "2026-12-11"
+    assert recording.cut_due(tmp_path, "S2E3", date(2026, 12, 5)) == ""
+    links = snapshot.document_links([("a/Script", "id-0123456789"), ("b/Script", "id-9876543210"), ("Plan", None)])
+    assert links == {"a/Script": "id-0123456789", "b/Script": "id-9876543210"}  # two copies: the file name alone is no link

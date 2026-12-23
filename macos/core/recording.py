@@ -4,17 +4,20 @@ recording.py <id> <cache>            a recording from the linked archive
 recording.py <id> <docs> <audio>     a recording from a folder preview
 """
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import wave
 from array import array
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import detection
 import editorial
+import releases
 import timeline
 from snapshot import AUDIO, files, ident, load
 
@@ -143,9 +146,12 @@ def purpose(path, track, voices, seconds):
     return what+(', part '+part[1] if part else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
+COMPLETE = 'Complete script of the episode read.'
+
+
 def completeness(share, remaining):
     if share>=.9 and not remaining:
-        return 'Complete script of the episode read.'
+        return COMPLETE
     return f'Covers about {share:.0%} of the script.' if share>=.1 else ''
 
 
@@ -165,6 +171,21 @@ def script_status(cache, path, track, text):
     if 'read' in review:
         return completeness(review['read'],review.get('remaining'))
     return 'Script read through to the end.' if review.get('remaining')==0 else ''
+
+
+def cut_due(cache, code, today=None):
+    """Deadline for the final cut from the feed the nightly run saved. No network here."""
+    feed = cache/'feed.xml'
+    if not code or not feed.is_file():
+        return ''
+    lead = load(cache.parent/'avmapper.local.json',{}).get('AVMAPPER_LEAD_DAYS')
+    if lead:
+        os.environ.setdefault('AVMAPPER_LEAD_DAYS',str(lead))
+    try:
+        plan = releases.make_plan(releases.releases(feed.read_text(encoding='utf-8')),today or date.today(),releases.lead_days())
+    except (ValueError,SyntaxError):  # a broken feed is an XML ParseError, a SyntaxError
+        return ''
+    return next((e['cut'] for e in (plan or {}).get('next',[]) if f"S{e['season']}E{e['episode']}"==code),'')
 
 
 def assignment(track, report):
@@ -221,6 +242,10 @@ def detail(key, folders):
     names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []
     result['about'] = [line for line in (purpose(path,track,names,track.get('duration_s') or 0),
                                          script_status(cache,path,track,text) if cache else '') if line]
+    done = result['about'][1:]==[COMPLETE]
+    quality = (report.get('quality') or {}).get('score') or track.get('score') or 0
+    result['ready'] = done and quality>=4 and report.get('cut_off') is False
+    result['due'] = cut_due(cache,editorial.episode(path,track.get('script'))) if cache else ''
     session = report.get('session') or {}
     own = (session.get('sync') or {}).get(detection.track_key(report)) if report.get('file') else None
     result['offset'] = (own or {}).get('offset_s',0)

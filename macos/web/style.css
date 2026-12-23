@@ -300,9 +300,10 @@ body:has(#board.single){overflow:hidden}
 #facts dl{display:grid;grid-template-columns:40% minmax(0,1fr);gap:2px 10px;font-size:13px;padding-bottom:9px;margin-bottom:10px;border-bottom:1px solid var(--line)}
 #facts dl:last-child{border:0;margin:0;padding:0}
 #facts dt{color:var(--soft)}
-#files ul{list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:148px;overflow:auto}
+#files ul{list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#files .others{max-height:110px;overflow:auto;margin-top:6px}
 .file,.track,.assignment{border:1px solid var(--line);border-radius:5px}
-.file{width:100%;min-height:32px;display:flex;align-items:center;gap:9px;padding:4px 9px;text-align:left;font-size:13px;letter-spacing:0}
+.file{width:100%;height:32px;display:flex;align-items:center;gap:9px;padding:4px 9px;text-align:left;font-size:13px;letter-spacing:0}
 .file>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
 #episode b{font-weight:400;color:var(--ink)}
 .file svg{width:16px;flex-shrink:0;fill:none;stroke:var(--soft);stroke-width:1.5;stroke-linecap:round}
@@ -312,7 +313,7 @@ button.file:hover{background:#16161409}
 .assignment{margin-top:6px;padding:8px 11px;font-size:13px;line-height:1.35;color:var(--soft)}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}
-#story p+p{color:var(--soft)}
+#story p+p{color:var(--soft);font-size:.9em}
 #wave{flex:1;display:flex;flex-direction:column;min-height:200px}
 .takes,.lane{display:flex}
 .take-tab,.part{flex:1 1 0;min-width:0}
@@ -333,9 +334,10 @@ button.file:hover{background:#16161409}
 .cursor{position:absolute;top:32px;bottom:0;left:var(--at);width:1px;background:var(--ink);pointer-events:none}
 .cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--ink);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
 .cursor.left::after{left:auto;right:7px}
-.scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px 34%}
-.track{display:flex;height:32px;margin-top:6px}
-.track-name{flex:0 0 34%;line-height:30px;padding:0 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}
+.track{display:flex;height:32px}
+.track+.track{margin-top:6px}
+.track-name{display:none;flex:0 0 34%;line-height:30px;padding:0 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .track-body{flex:1;position:relative;overflow:hidden;color:#8f8b80;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:var(--at);width:1px;background:var(--ink);pointer-events:none}
 .clip{position:absolute;inset-block:0}
@@ -344,10 +346,12 @@ button.file:hover{background:#16161409}
 .track.active .clip{color:var(--red);background:var(--wash)}
 #episode .track-body i{position:absolute;top:9px;height:12px;min-width:2px;padding:0;color:inherit;background:currentColor;border-radius:2px}
 .node{position:absolute;top:0;height:100%;width:14px!important;margin-left:-7px;display:grid;place-items:center}
-.node::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--ink)}
-.node:hover::before{background:var(--red)}
+.node::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--red)}
+.node:hover::before{background:var(--ink)}
 #transcript{display:flex;flex-direction:column}
-.script-name{font-size:13px}
+.script-name{font-size:13px;text-align:left;letter-spacing:0}
+button.script-name:hover{color:var(--red)!important}
+.lane-note{position:relative;display:inline-block;line-height:30px;padding:0 10px;font-size:13px;background:var(--paper)}
 .voices{display:flex;flex-wrap:wrap;gap:6px;padding:8px;margin-top:8px;border:1px solid var(--line);border-radius:5px}
 .voices span{border:1px solid var(--line);border-radius:2em;padding:2px 10px;font-size:13px}
 .voices span:first-child{background:var(--red);border-color:var(--red);color:var(--paper)}
@@ -363,7 +367,7 @@ button.file:hover{background:#16161409}
   #episode .file-head{grid-template-columns:minmax(0,1fr) auto;gap:14px 24px}
   .file-head>div:first-child{grid-column:1/-1}
   #episodeContent{flex:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:none;
-    grid-template-areas:"stage stage" "lanes lanes" "facts transcript" "files transcript"}
+    grid-template-areas:"stage stage" "files lanes" "facts transcript"}
   #episodeContent::before,#episodeContent::after{display:none}
   #wave{min-height:250px}
   .lines{min-height:260px}
@@ -371,6 +375,9 @@ button.file:hover{background:#16161409}
 @media(max-width:670px){
   #episode{padding:20px 5vw}
   #episode .file-head{grid-template-columns:minmax(0,1fr)}
+  .track-name{display:block}
+  .scale{padding-left:34%}
+  #files .scale{padding:0}
   #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "facts" "files"}
   .lines{flex:none;max-height:60vh}
 }

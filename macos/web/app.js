@@ -405,15 +405,26 @@ function openEpisode(row,track,origin){
   requestDetails();
 }
 const detailOf=track=>track&&details.get(track.id)||{};
-// What the recording is for comes with the details. Of the overview's note only an open check belongs here.
-const describe=(row,info)=>[...(info.about||[]),/^Check /.test(row.status)||!opened.track?row.note:''].filter(Boolean);
+// Four short lines at most: purpose, script, takes, state of the edit. Lines without evidence are left out.
+function describe(row,info,number,total){
+  const {track}=opened,lines=[...(info.about||[])];
+  if(row.code&&number){
+    const off=offScript(info).length,compared=info.segments?.some(s=>s[3]!=null);
+    lines.push((total>1?'Take '+number+' of '+total:'Only take')+(!compared?'':off?', '+off+(off===1?' passage leaves':' passages leave')+' the script':', follows the script')+'.');
+  }
+  const check=/^Check /.test(row.status)||!track;
+  const state=check?row.note:row.status==='Mastered'?'Already mastered.':
+    [row.status==='In edit'?'In edit':info.ready?'Ready to edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
+  if(state)lines.push(check||state.endsWith('.')?state:state[0].toUpperCase()+state.slice(1)+'.');
+  return lines;
+}
 function fillFile(){
   const {row,track}=opened,info=detailOf(track);
   const takes=track?takesAround(row,track):[];
   const total=track?ordered.filter(t=>t.row===track.row&&!sameSession(t,track)).length:0;
   const number=takes.find(t=>t.track===track)?.number;
   byId('episodeStatus').textContent=[row.status,total>1?'Take '+number+' of '+total:''].filter(Boolean).join(' · ');
-  byId('story').replaceChildren(...describe(row,info).map(t=>element('p',t)));
+  byId('story').replaceChildren(...describe(row,info,number,total).map(t=>element('p',t)));
   drawFacts(info);
   drawFiles(info);
   drawWave();
@@ -437,24 +448,40 @@ function drawFacts(info){
   }
   if(!groups.length)area.append(element('p','No recording details yet.','quiet'));
 }
+function openDocument(row,name){
+  const id=row.links?.[name];
+  return id&&(()=>send('open:'+id));
+}
+// The first files line up with the lanes in the middle column, like track heads in a DAW.
 function drawFiles(info){
-  const {row,track}=opened,area=byId('files'),list=element('ul');
-  const add=(kind,name,about,target)=>{
-    const item=element('li'),line=element(target?'button':'div',undefined,'file');
+  const {row,track}=opened,area=byId('files');
+  const heads=element('ul',undefined,'heads'),others=element('ul',undefined,'others');
+  function add(list,kind,name,about,action,active){
+    const item=element('li'),line=element(action?'button':'div',undefined,'file');
     const text=element('span');
     text.append(element('b',name),' – '+about);
     line.append(icon(kind),text);
     line.title=name;
-    if(target&&target===track)line.setAttribute('aria-current','true');
-    if(target)line.onclick=()=>{if(target!==track)openEpisode(current.rows[target.row],target)};
+    if(active)line.setAttribute('aria-current','true');
+    if(action)line.onclick=action;
     item.append(line);
     list.append(item);
+  }
+  const addRecording=(list,t)=>add(list,'audio',t.name,[t.kind,fmt(t.seconds)].filter(v=>v&&v!=='–').join(', ')||'Recording',
+    ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track);
+  const addDocument=(list,name,about)=>{
+    const open=openDocument(row,name);
+    add(list,'document',name,about+(open?' ↗':''),open);
   };
-  const recordings=track?[track,...parallelTracks(track),...row.recordings.filter(t=>t!==track&&!sameSession(t,track))]:row.recordings;
-  for(const t of recordings)add('audio',t.name,[t.kind,fmt(t.seconds)].filter(v=>v&&v!=='–').join(', ')||'Recording',t);
-  if(!recordings.length)for(const name of row.files)add('audio',name,'Recording');
-  for(const name of row.documents||(row.script?[row.script]:[]))add('document',name,row.kind==='documents'?'Document':'Script');
-  area.replaceChildren(heading('Related files'),list);
+  const tracks=track?[track,...parallelTracks(track)]:[];
+  for(const t of tracks)addRecording(heads,t);
+  if(row.script)addDocument(heads,row.script,'Script');
+  for(const t of row.recordings)if(!tracks.includes(t))addRecording(others,t);
+  if(!row.recordings.length)for(const name of row.files)add(others,'audio',name,'Recording');
+  for(const name of row.documents||[])if(name!==row.script)addDocument(others,name,row.kind==='documents'?'Document':'Script');
+  const count=heads.children.length+others.children.length;
+  area.replaceChildren(heading('Related files'),element('div',count+(count===1?' file':' files'),'scale mono'),heads);
+  if(others.children.length)area.append(others);
   const reason=info.assignment||(row.code?'Grouped by episode code '+row.code+'.':row.note);
   if(reason){
     const box=element('div',undefined,'assignment');
@@ -563,10 +590,10 @@ function drawTracks(){
   area.append(scale);
   function lane(name,fill,cls=''){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
-    const label=element('span',name,'track-name');
-    label.title=name;
+    line.setAttribute('role','group');
+    line.setAttribute('aria-label',name);
     fill(body);
-    line.append(label,body);
+    line.append(element('span',name,'track-name'),body);
     area.append(line);
   }
   const place=(node,start,end)=>{
@@ -582,34 +609,36 @@ function drawTracks(){
   },cls);
   audio(track,'active');
   for(const t of parallelTracks(track))audio(t);
-  const blocks=list=>body=>{for(const [a,b] of list)body.append(place(element('i'),a,b))};
-  // Neighbouring segments become one block, short breaths do not split it.
-  const runs=segments=>segments.reduce((out,[a,b])=>{
-    if(out.length&&a-out.at(-1)[1]<1.5)out.at(-1)[1]=b;
-    else out.push([a,b]);
-    return out;
-  },[]);
+  if(!row.script)return;
   const spoken=info.segments||[];
-  if(spoken.length)lane('Speech',blocks(runs(spoken)));
-  const matched=runs(spoken.filter(s=>s[3]));
-  if(!matched.length)return;
-  lane('Script',blocks(matched));
-  const off=runs(spoken.filter(s=>s[3]===false));
-  lane(off.length+(off.length===1?' passage':' passages')+' off script',body=>{
-    for(const [a] of off){
+  lane(row.script,body=>{
+    for(const [a,b] of runs(spoken.filter(s=>s[3])))body.append(place(element('i'),a,b));
+    for(const [a] of offScript(info)){
       const node=place(element('button',undefined,'node'),a,a);
       node.setAttribute('aria-label','Off script at '+clock(a));
-      node.title=clock(a);
+      node.title='Off script at '+clock(a);
       node.onclick=()=>seek(a);
       body.append(node);
     }
-  },'nodes');
+    if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
+  });
 }
+// Neighbouring segments become one block, short breaths do not split it.
+const runs=segments=>segments.reduce((out,[a,b])=>{
+  if(out.length&&a-out.at(-1)[1]<1.5)out.at(-1)[1]=b;
+  else out.push([a,b]);
+  return out;
+},[]);
+const offScript=info=>runs((info.segments||[]).filter(s=>s[3]===false));
 function drawTranscript(info){
   const {row,track}=opened,area=byId('transcript');
   const match=info.match!=null?Math.round(info.match*100)+'%':'';
   area.replaceChildren(heading(match||row.script?'Transcript & script match':'Transcript',match));
-  if(row.script)area.append(element('p',row.script,'quiet script-name'));
+  if(row.script){
+    const open=openDocument(row,row.script),name=element(open?'button':'p',row.script+(open?' ↗':''),'quiet script-name');
+    if(open)name.onclick=open;
+    area.append(name);
+  }
   const voices=info.voices||[];
   if(voices.length){
     const chips=element('div',undefined,'voices');

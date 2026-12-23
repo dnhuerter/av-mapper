@@ -101,7 +101,17 @@ def overview_items(items, stage, offset=0, size=None):
             progress('overview', done=stage*25 + 25*index//size, total=100)
             last = time.monotonic()
 
-def summary(title, tracks, names, states, reviews, when, indexed):
+def document_links(links):
+    """Drive ID per document, by full name and by file name. Copies that share a file name stay without a link."""
+    found = defaultdict(set)
+    for name, link in links:
+        if re.fullmatch(r'[A-Za-z0-9_-]{10,256}',link or ''):
+            for key in {name,Path(name).name}:
+                found[unicodedata.normalize('NFC',key)].add(link)
+    return {name:ids.pop() for name,ids in found.items() if len(ids)==1}
+
+def summary(title, tracks, names, states, reviews, when, indexed, links=()):
+    links=document_links(links)
     groups=defaultdict(list)
     scripts=defaultdict(list)
     loose=[]
@@ -157,14 +167,22 @@ def summary(title, tracks, names, states, reviews, when, indexed):
             label=entry['name']
             note=entry['note']
             label_status=str(len(tg))+(' recording' if len(tg)==1 else ' recordings')
-        result.append(dict(code=k,name=label,kind=entry['kind'],number=entry.get('number'),
+        shown=docs or ([Path(doc).name] if doc else [])
+        ids={}
+        for name in shown:
+            full=best if best and Path(best).name==name else name
+            link=links.get(unicodedata.normalize('NFC',full)) or links.get(unicodedata.normalize('NFC',name))
+            if link:
+                ids[name]=link
+        result.append(dict(links=ids,code=k,name=label,kind=entry['kind'],number=entry.get('number'),
             date=dates[-1] if dates else '',status=label_status,
             seconds=round(sum(t.get('duration_s') or 0 for t in tg)),count=len(tg),
-            note=note,script=Path(doc).name if doc else '',documents=docs or ([Path(doc).name] if doc else []),
+            note=note,script=Path(doc).name if doc else '',documents=shown,
             files=[Path(p).name for p,t in pairs]))
     if not result and names:
         result.append(dict(kind='documents',name='Project documents',code='',date='',seconds=0,count=0,
-                           status='Documents only',note='',script='',files=[],documents=[Path(n).name for n in names]))
+                           status='Documents only',note='',script='',files=[],documents=[Path(n).name for n in names],
+                           links={Path(n).name:links[Path(n).name] for n in names if Path(n).name in links}))
     sessions=[]
     for path,t in overview_items(tracks.items(), 2):
         row=row_for_track[path]
@@ -188,7 +206,8 @@ def saved(cache):
     title=title.get('name') or cache.parent.name
     docs=[d['name'] for d in project.get('documents',[]) if d.get('kind')=='script']
     stamp=max(p.stat().st_mtime for p in (cache/'archive_index.json',cache/'script_review.json') if p.is_file())
-    return summary(title,archive,docs,project.get('workspace',{}).get('episodes',{}),reviews,stamp,True)
+    return summary(title,archive,docs,project.get('workspace',{}).get('episodes',{}),reviews,stamp,True,
+                   [(d['name'],d.get('id')) for d in project.get('documents',[])])
 
 def files(base,suffixes):
     if not base.is_dir():
@@ -216,9 +235,10 @@ def duration(p):
 def scan(docs,audio):
     cloud = docs.startswith('drive:')
     remote = []
+    links = {}
     if cloud:
         progress('drive')
-        title,names,remote = read_folder(docs[6:],DOC,AUDIO,lambda n: progress('drive',done=n))
+        title,names,remote,links = read_folder(docs[6:],DOC,AUDIO,lambda n: progress('drive',done=n))
         if not names and audio != docs:
             raise DriveError('No supported documents in this Drive folder. Check the folder and sharing settings.')
     else:
@@ -247,7 +267,7 @@ def scan(docs,audio):
                 add_track(str(path),path.relative_to(audio),seconds)
     if not tracks and not names:
         raise ValueError('empty')
-    return summary(title or Path(audio).name,tracks,names,{}, {},datetime.now().timestamp(),False)
+    return summary(title or Path(audio).name,tracks,names,{}, {},datetime.now().timestamp(),False,links.items())
 
 if __name__=='__main__':
     streaming = sys.argv[1:2] == ['--progress']
