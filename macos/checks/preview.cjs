@@ -185,11 +185,7 @@ await page.locator('#files .file').nth(1).click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
 await page.getByRole('button',{name:/Export AAF/}).click();
 await page.getByText('AAF saved, 2 tracks in sync. Some positions are only estimated by clock.').waitFor();
-if(width>670){
-  const tops=await page.evaluate(()=>['#files .file','#lanes .track'].map(s=>[...document.querySelectorAll(s)].slice(0,2).map(n=>Math.round(n.getBoundingClientRect().top))));
-  assert.equal(tops[0].length,2);
-  assert.deepEqual(tops[0],tops[1],'files level with their lanes');
-}
+assert.deepEqual(await page.locator('#lanes .track-name').allTextContents(),await page.locator('#files .file b').allTextContents(),'every lane names its file');
 assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Check version','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script','Another version continues here. Check whether a second part is planned']);
 assert.equal(await page.locator('#story .accent').textContent(),'Check version');
 if(width>1000){

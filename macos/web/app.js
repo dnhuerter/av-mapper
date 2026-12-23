@@ -507,7 +507,6 @@ function openDocument(row,name){
   const id=row.links?.[name];
   return id&&(()=>send('open:'+id));
 }
-// The first files line up with the lanes in the middle column, like track heads in a DAW.
 // Audio before video, so the files on the left and their lanes share one order.
 const laneTracks=track=>track?[track,...parallelTracks(track)].sort((a,b)=>!!a.video-!!b.video):[];
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
@@ -811,13 +810,20 @@ function drawTracks(){
     line.setAttribute('aria-label',name);
     const slide=element('div',undefined,'slide');
     body.append(slide);
-    fill(slide,body);
+    const note=fill(slide,body);
     body.onclick=e=>{
       if(e.target.closest('button'))return;
       const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,length];
       seek(a+(e.clientX-box.left)/box.width*(b-a)-tracks[0].start);
     };
-    line.append(element('span',name,'track-name'),body);
+    const head=element('div',undefined,'track-head');
+    head.append(element('span',name,'track-name'));
+    if(note){
+      const state=element('span',note,'track-state');
+      state.title=note;
+      head.append(state);
+    }
+    line.append(head,body);
     area.append(line);
   }
   const place=(node,start,end)=>{
@@ -825,16 +831,10 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,notes=[],order=laneTracks(track);
-  // Other takes stand in the file list but have no lane, so the lanes below them move down with their files.
-  const spare=video=>{
-    const count=otherTakes(row,order).filter(t=>!!t.video===video).length;
-    if(count<4)area.lastChild.style.setProperty('--spare',count);
-  };
-  let last;
+  const own=tracks[0].start,order=laneTracks(track);
   for(const {track:t,start,end,by,part} of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const several=tracks.length>1,d=detailOf(t),events=[];
-    lane(t.name,(slide,body)=>{
+    lane(t.name,slide=>{
       const clip=element('div',undefined,'clip');
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
       slide.append(clip);
@@ -850,26 +850,13 @@ function drawTracks(){
       for(const [a,b] of silent)missing(start+a,start+b,'No signal '+clock(start+a)+' to '+clock(start+b));
       if(silent.length)events.push('no signal '+silent.slice(0,2).map(([a,b])=>clock(start+a)+'–'+clock(start+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''));
       if(length-end>=1){missing(end,length,'Not recording');events.push('stops at '+clock(end))}
-      if(signs[by])body.append(element('span',signs[by],'sync-sign mono'));
-    },(t===track?'active':'')+(last&&!last.video&&t.video?' group':''));
-    if(last&&!last.video&&t.video)spare(false);
-    last=t;
-    if(events.length)notes.push([t.name+(part?' (part '+part+')':''),events.join(', ')]);
+      return [part&&'part '+part,...events,signs[by]].filter(Boolean).join(' · ');
+    },t===track?'active':'');
   }
   if(row.script){
     drawScriptLane(row,track,info,own,lane,place);
-    spare(!!last.video);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
-  }
-  if(notes.length){
-    const list=element('ul',undefined,'gaps');
-    for(const [name,text] of notes){
-      const item=element('li');
-      item.append(element('b',name),' '+text);
-      list.append(item);
-    }
-    area.append(list);
   }
 }
 function drawScriptLane(row,track,info,own,lane,place){
@@ -887,7 +874,7 @@ function drawScriptLane(row,track,info,own,lane,place){
       slide.append(node);
     }
     if(!spoken.some(s=>s[3]!==null))body.append(element('span',details.has(track.id)?'Not compared with the script yet.':'','quiet lane-note'));
-  },'group');
+  });
 }
 function offScriptNote(count,info){
   const note=element('button',undefined,'off-note');
