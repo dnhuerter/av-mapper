@@ -61,12 +61,12 @@ final class Checker: NSObject,WKNavigationDelegate {
         for(let i=0;i<items.length;i++){
           items[i].click();
           document.getAnimations().forEach(a=>a.finish());
-          if(!get('#files [aria-current]').textContent.includes(ordered[i].name))throw Error('current file');
+          if(!get('#heads [aria-current]').textContent.includes(ordered[i].name))throw Error('current file');
           if(!get('#listing').inert||get('#episodeTitle').textContent!==payload.rows[ordered[i].row].name)throw Error('detail');
         }
         const facts=get('#facts').getBoundingClientRect(),stage=get('#stage').getBoundingClientRect(),text=get('#transcript').getBoundingClientRect();
         if(innerWidth>1000&&(facts.right>stage.left||stage.right>text.left))throw Error('three columns');
-        if(getComputedStyle(get('#files [aria-current] b')).color!=='rgb(22, 22, 20)')throw Error('recording color');
+        if(getComputedStyle(get('#heads [aria-current] b')).color!=='rgb(22, 22, 20)')throw Error('recording color');
         await wait(200);
         get('#all').click();
         const heads=document.querySelectorAll('.episode-row');

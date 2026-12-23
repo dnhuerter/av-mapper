@@ -174,18 +174,22 @@ const latest=await page.locator('.moment.latest').boundingBox();
 assert(Math.abs(latest.x+latest.width/2-width/2)<2,'latest position '+JSON.stringify(latest));
 assert(await page.locator('.today').isVisible());
 await page.locator('.episode-row').nth(4).click();
-await page.locator('#files [aria-current]').getByText('Take 2.wav').waitFor();
+await page.locator('#heads [aria-current]').getByText('Take 2.wav').waitFor();
 await page.keyboard.press('Escape');
 await page.locator('.episode-row').nth(5).click();await shot('detail');
 assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
 await page.locator('.part.active .envelope').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
-await page.locator('#files .file').nth(1).click();
+await page.locator('#files .file').first().click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
-await page.getByRole('button',{name:/Export AAF/}).click();
+await page.getByRole('button',{name:/Export 1 track \(AAF\)/}).click();
 await page.getByText('AAF saved, 2 tracks in sync. Some positions are only estimated by clock.').waitFor();
-assert.deepEqual(await page.locator('#lanes .track-name').allTextContents(),await page.locator('#files .file b').allTextContents(),'every lane names its file');
+if(width>670){
+  const tops=await page.evaluate(()=>['#heads .file.head','#lanes .track:not(.script)'].map(s=>[...document.querySelectorAll(s)].map(n=>[n.getBoundingClientRect().top,n.getBoundingClientRect().height].map(Math.round))));
+  assert.equal(tops[0].length,1);
+  assert.deepEqual(tops[0],tops[1],'files level with their lanes');
+}
 assert.deepEqual(await page.locator('#story p').allTextContents(),['Host recording by Person A for episode 6.','Check version','Full recording of script: S02E01 The last ferry','Only take, 1 passage leaves the script','Another version continues here. Check whether a second part is planned']);
 assert.equal(await page.locator('#story .accent').textContent(),'Check version');
 if(width>1000){
@@ -294,13 +298,13 @@ if(width>1000){
   const columns=await page.evaluate(()=>['facts','stage','transcript'].map(id=>document.getElementById(id).getBoundingClientRect().left));
   assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
 }
-assert.equal(await page.locator('#files .file').count(),2);
+assert.equal(await page.locator('#files .file,#heads .file').count(),2);
 const note=page.locator('#story');
 await note.hover();
 await page.mouse.wheel(80,0);
 await page.waitForTimeout(60);
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt','swiping stays in the recording');
-const active=page.locator('#files [aria-current] b');
+const active=page.locator('#heads [aria-current] b');
 await page.keyboard.press('ArrowLeft');
 assert.equal(await page.locator('#episodeTitle').textContent(),'Off the map');
 assert.equal(await active.textContent(),'Take 2.wav');

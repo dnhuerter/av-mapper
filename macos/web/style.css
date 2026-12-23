@@ -106,6 +106,7 @@ body.red{background:var(--red);color:var(--paper)}
 #board header button:hover{opacity:.7}
 .headline{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:20px 0}
 .headline h1{font-size:clamp(32px,4.2vw,68px);min-width:0;letter-spacing:-.055em}
+#title i{color:inherit;font-size:1.18em;line-height:.8;padding:0}
 #title{overflow-wrap:anywhere;line-height:1.04}
 #total{color:inherit;font:clamp(16px,1.42vw,22px)/1.3 Sans;letter-spacing:-.02em;padding:0;margin-top:10px;opacity:.83}
 #meta{text-align:right;flex-shrink:0}
@@ -282,6 +283,10 @@ body:has(#board.single){overflow:hidden}
   background:var(--paper);color:var(--ink);padding:22px 3.1vw 14px;touch-action:pan-y pinch-zoom;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
 #episode :is(h2,h3,h4,p,ul,dl,dd){margin:0;padding:0;font-weight:400}
 #episode .accent{color:var(--red)}
+#episode :is(h2,h3) i{font:1.2em/.8 Italic,Georgia,serif;letter-spacing:-.02em;padding:0}
+#episode h2{overflow:visible}
+#episode h2 i{color:var(--red)}
+#episode h3 i{color:var(--ink)}
 #episode .quiet{color:var(--soft)}
 #episode .file-head{display:grid;grid-template-columns:var(--left) minmax(0,53fr) var(--right);gap:0 40px;align-items:end;border-color:var(--line);padding-bottom:16px}
 #episode .file-head .brand{margin:0;font-size:clamp(19px,1.6vw,26px)}
@@ -293,22 +298,29 @@ body:has(#board.single){overflow:hidden}
 #fileReset{color:var(--soft);border-left:1px solid var(--line)!important;padding-left:14px!important;margin-left:6px!important}
 #episodeContent{flex:1;min-height:0;display:grid;gap:22px 40px;padding-top:20px;position:relative;
   grid-template-columns:var(--left) minmax(0,53fr) var(--right);grid-template-rows:fit-content(45%) minmax(0,1fr) auto;
-  grid-template-areas:"facts stage transcript" "files stage transcript" "files lanes transcript"}
-#facts{grid-area:facts}#files{grid-area:files}#stage{grid-area:stage}#lanes{grid-area:lanes}#transcript{grid-area:transcript}
+  grid-template-areas:"facts stage transcript" "files stage transcript" "heads lanes transcript"}
+#facts{grid-area:facts}#files{grid-area:files}#heads{grid-area:heads}#stage{grid-area:stage}#lanes{grid-area:lanes}#transcript{grid-area:transcript}
 #episodeContent>section{min-width:0;min-height:0}
 #episodeContent>#stage{min-height:auto}
-#facts,#files,#lanes{overflow:auto;scrollbar-width:thin;scrollbar-color:#99978e transparent}
+#facts,#files,#heads,#lanes{overflow:auto;scrollbar-width:thin;scrollbar-color:#99978e transparent}
 #episodeContent::before,#episodeContent::after{content:'';grid-row:1/-1;width:1px;background:var(--line);pointer-events:none}
 #episodeContent::before{grid-column:1;justify-self:end;margin-right:-20px}
 #episodeContent::after{grid-column:3;margin-left:-20px}
 #episode .part-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
 #episode h3{font-size:15px;letter-spacing:-.015em}
 .part-head .accent{white-space:nowrap}
-#facts dl{display:grid;grid-template-columns:40% minmax(0,1fr);gap:4px 10px;font-size:13px}
+#facts dl{display:grid;grid-template-columns:40% minmax(0,1fr);gap:2px 10px;font-size:13px}
 #facts dt{color:var(--soft)}
-#files ul{list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
-#episode .group-name{margin-top:12px;margin-bottom:3px;font-size:11px;line-height:15px;color:var(--soft)}
-#episode .part-head+.group-name{margin-top:0}
+#episode ul{list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+#episode .group-name{height:15.4px;font-size:11px;line-height:15px;color:var(--soft)}
+/* The files in here are the heads of the lanes next to them: same row heights, same gaps. */
+#episode :is(#heads,#lanes) .part-head{height:28px;align-items:center}
+#episode #heads .group-name{margin:5.6px 0 6px}
+#episode #heads .part-head+.group-name{margin-top:0}
+#heads ul{gap:5px}
+.file.head{height:48px;display:grid;grid-template-columns:16px minmax(0,1fr);gap:0 9px;align-content:center}
+.head svg{grid-row:1/3}
+.head .state{font-size:11.5px;line-height:15px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file{width:100%;height:30px;border-radius:6px;display:flex;align-items:center;gap:9px;padding:4px 8px;text-align:left;font-size:13px;letter-spacing:0}
 .file b{display:flex;min-width:0;white-space:pre}
 .file b span:first-child{overflow:hidden;text-overflow:ellipsis}
@@ -343,18 +355,17 @@ button.file:hover{background:#1616141a}
 .part-name{height:28px;line-height:28px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .part.active{color:var(--ink);background:var(--raised);margin:-1px;border-radius:8px;box-shadow:0 0 0 1px var(--ink),0 8px 22px -10px #16161459;z-index:1}
 .part.active:focus-visible{outline-width:2px}
-.cursor{position:absolute;top:28px;bottom:1px;left:clamp(2.5px,calc(var(--at)*100%),calc(100% - 3.5px));width:1px;box-sizing:content-box;margin-left:-1.5px;border:solid var(--paper);border-width:0 1.5px;background:var(--ink) padding-box;pointer-events:none}
-.cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--ink);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
+.cursor{position:absolute;top:28px;bottom:1px;left:clamp(2.5px,calc(var(--at)*100%),calc(100% - 3.5px));width:1px;box-sizing:content-box;margin-left:-1.5px;border:solid var(--paper);border-width:0 1.5px;background:var(--red) padding-box;pointer-events:none}
+.cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--red);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
 .cursor.left::after{left:auto;right:7px}
 .scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}
-.track{border-radius:6px;background:#1616140d;overflow:hidden}
+.track{height:48px;display:flex;flex-direction:column;border-radius:6px;background:#1616140d;overflow:hidden}
 .track+.track{margin-top:5px}
-.track-head{display:flex;justify-content:space-between;gap:16px;height:20px;padding:3px 9px 0;font-size:12px;line-height:17px;white-space:nowrap}
-.track-head span{overflow:hidden;text-overflow:ellipsis}
-.track-name{flex-shrink:0;max-width:60%}
-.track-state{color:var(--soft)}
-.track-body{height:30px;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
-.track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
+.track+.track.group{margin-top:27px}
+.track-head{display:none;flex-shrink:0;padding:4px 9px 0;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.script .track-head{display:block}
+.track-body{flex:1;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+.track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin-block:0}
 .track.active{background:var(--raised);border:1px solid var(--ink)}
@@ -388,12 +399,14 @@ button.script-name:hover{color:var(--red)!important}
 .line[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
 #keys{display:flex;gap:20px;justify-content:center;color:var(--soft);font-size:12px;margin-top:12px!important}
 #keys kbd{font:11px Mono;color:var(--ink);background:#1616140d;border-radius:4px;padding:2px 6px;margin-right:3px}
+/* In a low window the facts and other takes scroll, so that the documents above stay in view. */
+@media(min-width:1001px) and (max-height:860px){#heads{contain:size}#episodeContent{grid-template-rows:minmax(0,1fr) fit-content(22%) auto}}
 @media(max-width:1000px){
   #episode .file-head{grid-template-columns:minmax(0,1fr) auto;gap:14px 24px}
   .file-head>div:first-child{grid-column:1/-1}
-  #facts,#files,#lanes{overflow:visible}
+  #facts,#files,#heads,#lanes{overflow:visible}
   #episodeContent{flex:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:none;
-    grid-template-areas:"stage stage" "files lanes" "facts transcript"}
+    grid-template-areas:"stage stage" "heads lanes" "files transcript" "facts transcript"}
   #episodeContent::before,#episodeContent::after{display:none}
   #wave{min-height:250px}
   .lines{min-height:260px}
@@ -402,6 +415,7 @@ button.script-name:hover{color:var(--red)!important}
   #episode{padding:20px 5vw}
   #episode .file-head{grid-template-columns:minmax(0,1fr)}
   #keys{display:none}
-  #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "facts" "files"}
+  .track-head{display:block}
+  #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "heads" "files" "facts"}
   .lines{flex:none;max-height:60vh}
 }
