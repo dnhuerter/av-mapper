@@ -681,7 +681,7 @@ function placeCursor(){
   part.setAttribute('aria-valuetext',clock(time));
   const cursor=part.querySelector('.cursor');
   cursor.dataset.time=exact(time);
-  cursor.hidden=!share;
+  cursor.hidden=share<=0||share>1;
   cursor.classList.toggle('left',share>.8);
 }
 // The lanes share the session's time axis, so late starts, early stops and dropouts show at a glance.
@@ -739,6 +739,7 @@ function enableZoom(area){
     const part=area.querySelector('.part.active');
     const time=part&&!opened.zoom?start+share(part.getBoundingClientRect(),e.clientX)*opened.track.seconds:a+share(lane,e.clientX)*(b-a);
     zoomAt(factor,time,share(lane,e.clientX));
+    showText(time-start);
   }
   area.addEventListener('wheel',e=>{
     if(e.ctrlKey)return pinch(e,Math.exp(-e.deltaY/100));
@@ -750,7 +751,7 @@ function enableZoom(area){
     const by=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*(e.deltaMode===1?16:1)/area.clientWidth;
     if(!opened.zoom){
       // Nothing to move here, so the position moves. A running playback stays where it is.
-      if(!opened.playing)moveTo(opened.time+by*opened.track.seconds);
+      if(!opened.playing)moveTo(opened.time+by/4*opened.track.seconds);
       return;
     }
     const [a,b]=opened.zoom;

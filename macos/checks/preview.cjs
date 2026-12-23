@@ -204,6 +204,7 @@ if(width>1000){
   await page.mouse.wheel(0,200);
   await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent!==t,before);
   assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),at);
+  assert(await page.locator('.cursor').isHidden(),'no line at the edge for a position outside');
 }
 await page.getByRole('button',{name:'Show all'}).click();
 await page.waitForFunction(t=>document.querySelector('#lanes .scale').textContent===t,whole);
