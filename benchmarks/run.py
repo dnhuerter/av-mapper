@@ -198,6 +198,7 @@ def main() -> None:
     text = "\n".join(lines) + "\n"
     print(text)
     (Path(__file__).parent / "RESULTS.md").write_text(text, encoding="utf-8")
+    sys.exit(not all(scored))
 
 
 if __name__ == "__main__":
