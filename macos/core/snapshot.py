@@ -19,7 +19,7 @@ import detection
 import editorial
 import timeline
 import project_groups
-from drive_preview import DriveError, read_folder
+from drive_preview import DriveError, SignedOut, read_folder
 
 VIDEO = {'.mp4','.mov','.m4v'}  # read for their sound only
 AUDIO = VIDEO | {'.mp3','.m4a','.opus','.ogg','.flac','.wav','.aiff','.aif','.aac','.caf','.bwf','.wma'}
@@ -245,13 +245,13 @@ def duration(p):
         pass
     return 0
 
-def scan(docs,audio):
+def scan(docs,audio,google=None):
     cloud = docs.startswith('drive:')
     remote = []
     links = {}
     if cloud:
         progress('drive')
-        title,names,remote,links = read_folder(docs[6:],DOC,AUDIO,lambda n: progress('drive',done=n))
+        title,names,remote,links = read_folder(docs[6:],DOC,AUDIO,lambda n: progress('drive',done=n),google)
         if not names and audio != docs:
             raise DriveError('No supported documents in this Drive folder. Check the folder and sharing settings.')
     else:
@@ -286,9 +286,14 @@ if __name__=='__main__':
     streaming = sys.argv[1:2] == ['--progress']
     if streaming:
         del sys.argv[1]
+    google = sys.stdin.read() if sys.argv[1:2] == ['--google'] else None  # refresh token from the app's keychain
+    if google is not None:
+        del sys.argv[1]
     try:
-        info=saved(Path(sys.argv[1])) if len(sys.argv)==2 else scan(sys.argv[1],sys.argv[2])
+        info=saved(Path(sys.argv[1])) if len(sys.argv)==2 else scan(sys.argv[1],sys.argv[2],google)
         print(json.dumps(info,ensure_ascii=False,allow_nan=False))
+    except SignedOut as exc:
+        print(json.dumps(dict(error=str(exc),signedOut=True)))
     except DriveError as exc:
         print(json.dumps(dict(error=str(exc))))
     except FileNotFoundError:

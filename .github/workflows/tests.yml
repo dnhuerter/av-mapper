@@ -10,3 +10,11 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest
       - run: pytest -q
+  mac-app:
+    runs-on: macos-latest
+    defaults: {run: {working-directory: macos}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - run: /usr/bin/python3 checks/verify.py
+      - run: swiftc -parse-as-library GoogleLogin.swift checks/GoogleLoginTests.swift -o /tmp/checkGoogle && /tmp/checkGoogle

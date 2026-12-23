@@ -65,7 +65,7 @@ Your steps, once: allow drive access when macOS asks, the mail app password ([se
 
 ## Roadmap
 
-- **avmapper on the team's own Mac:** the Mac app exists and reads the archive on the operator's Mac. Next are trials with real projects, then the team's own Google login, everything local, for confidential material.
+- **avmapper on the team's own Mac:** the Mac app exists and reads the archive on the operator's Mac. The team can sign in with its own Google account, so a private Drive folder is listed without sharing it with anyone. For now that covers names only. Next are trials with real projects, then the full analysis inside the app, everything local, for confidential material.
 - **Project communication:** read Gmail, then Slack and Linear (read-only, filtered) to catch changes like "interview moved to Tuesday".
 - **Smarter search and timeline:** semantic search ("wind at the dike"), the script with its gaps under the timeline.
 - **Deeper analysis:** iXML, duplicate detection across drives and clouds, overlapping speech, markers in AAF and Pro Tools.

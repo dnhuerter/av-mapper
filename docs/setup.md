@@ -16,6 +16,16 @@
 
 7. Projects from other teams (optional): create an OAuth client of type "Desktop app" in Google Cloud, save it as `Credentials/oauth_client.json`, and sign in once as the avmapper account with `python3 shares.py --login` (read-only scope; the token stays in `Credentials/`). From then on every run also handles the shared folders. Receivers per project live in `.cache/projects.json` (`"recipients": [...]`); edit them there.
 
+### Google sign-in for the Mac app
+
+The app operator does this once, users only click `Connect Google`.
+
+1. In [Google Cloud](https://console.cloud.google.com/), enable the Google Drive API and fill in the consent screen (audience: external, scope `drive.metadata.readonly`).
+2. Create an OAuth client of type "Desktop app" and save it as `Credentials/oauth_client.json`, the same file as in step 7. It never enters the repo.
+3. Build the app ([macos/README.md](../macos/README.md)). `build.sh` puts the client into it.
+
+While the consent screen is in testing, only listed test users can sign in and Google ends each sign-in after 7 days. Published but not yet verified, Google shows a warning and allows 100 users in total.
+
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
 
 Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `devices.local.json` (gitignored) and change it, e.g. `{"rode": {"name": "^rec\\d+"}}`. Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.

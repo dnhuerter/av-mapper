@@ -4,12 +4,18 @@ import os
 import re
 from pathlib import Path
 
+import google_login
+
 FOLDER = 'application/vnd.google-apps.folder'
 DOCUMENT = 'application/vnd.google-apps.document'
 METADATA = 'https://www.googleapis.com/auth/drive.metadata.readonly'
 
 
 class DriveError(Exception):
+    pass
+
+
+class SignedOut(DriveError):
     pass
 
 
@@ -28,7 +34,7 @@ def service(root):
     if path:
         key = root / Path(path).expanduser()
     else:
-        key = next(iter(sorted((root / 'Credentials').glob('*.json'))), None)
+        key = next((p for p in sorted((root / 'Credentials').glob('*.json')) if not p.name.startswith('oauth_')), None)
     if not key or not key.is_file():
         raise DriveError('Connect your avmapper archive to use its Drive account.')
     creds = Credentials.from_service_account_file(str(key), scopes=[METADATA])
@@ -80,17 +86,25 @@ def inventory(api, folder_id, docs, audio, on_page=None):
     return folder['name'], names, tracks, links
 
 
-def read_folder(folder_id, docs, audio, on_page=None):
+def read_folder(folder_id, docs, audio, on_page=None, refresh_token=None):
     base = os.environ.get('AVMAPPER_PREVIEW_ROOT')
-    if not base:
-        raise DriveError('Connect your avmapper archive before using Drive links.')
+    if not (base or refresh_token):
+        raise DriveError('Connect Google first. Click the link symbol next to your documents.')
+    email = None
     try:
-        api, email = service(Path(base))
+        if refresh_token:  # the user's own Google account
+            api = google_login.Files(refresh_token)
+        else:
+            api, email = service(Path(base))
         return inventory(api, folder_id, docs, audio, on_page)
     except DriveError:
         raise
+    except google_login.SignedOut as exc:
+        raise SignedOut(str(exc)) from exc
     except Exception as exc:
-        status = getattr(getattr(exc, 'resp', None), 'status', None)
+        status = getattr(getattr(exc, 'resp', None), 'status', None) or getattr(exc, 'code', None)
+        if status in (403, 404) and refresh_token:
+            raise DriveError('Your Google account cannot open this folder. Check the link or connect another account.') from exc
         if status in (403, 404):
             raise DriveError(f'Check the folder link and give {email} Viewer access in Google Drive.') from exc
         raise DriveError('Could not read Drive. Check the connection and your avmapper account.') from exc

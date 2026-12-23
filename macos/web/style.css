@@ -33,7 +33,7 @@ small:empty{display:none}
 .choose .mono{color:var(--red)}
 .choose:hover{color:var(--red)}
 
-#helper,footer{font-size:clamp(13px,1.1vw,17px);margin-top:15px;color:#625f58}
+#helper,#googleLine,footer{font-size:clamp(13px,1.1vw,17px);margin-top:15px;color:#625f58}
 .actions{display:flex;align-items:center;gap:clamp(14px,1.8vw,34px)}
 #scan{background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:2.7vw;padding:15px 20px;min-height:54px;font-size:clamp(17px,1.6vw,24px);white-space:nowrap;transition:background .13s}
 #scan:hover{background:var(--red)}
@@ -53,6 +53,8 @@ small:empty{display:none}
 #driveEntry{display:grid;align-items:center;grid-template-columns:10% minmax(0,1fr) 10% 8%;min-height:var(--question-height);border-top:1px solid var(--line)}
 #driveEntry input{width:100%;border:0;border-bottom:1px solid var(--ink);border-radius:0;background:none;color:var(--ink);font:clamp(14px,1.4vw,22px) Sans;padding:7px 0;letter-spacing:-.03em}
 #driveEntry input:focus{outline:none;border-color:var(--red);box-shadow:0 1px var(--red)}
+#googleLine button{text-decoration:underline;text-underline-offset:3px}
+#googleLine button:hover{color:var(--red)}
 #driveEntry button{font-size:clamp(22px,2vw,32px);min-height:40px}
 @media(max-width:900px){#scan{padding:12px 15px;gap:12px}.hint{font-size:16px}}
 @media(max-width:370px){#scan{padding:10px;gap:6px}.hint{font-size:14px}}

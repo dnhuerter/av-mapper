@@ -6,6 +6,14 @@ Build on a Mac with Xcode Command Line Tools installed. From the macos directory
 
 Click the SD card or Open project for recent projects. The right panel scrolls independently, including its heading. The × beside the update date hides the entry from the list. Files, indexes and Drive permissions remain intact. Undo restores the most recently removed entry for a few seconds. To add it later, select its folders again or use the archive linking command above. Launch with `--projects` to open the list directly.
 
+## Your own Google Drive
+
+Click the link symbol next to the documents question, then `Connect Google`. The browser opens, you sign in with your own account, and Drive folder links open with your own rights. Nothing has to be shared with anyone. avmapper asks for names and folders only (`drive.metadata.readonly`), never for file contents. The sign-in stays in your Mac's keychain, the names go straight from Google to your Mac. `Disconnect` withdraws it at Google and deletes it here. Without a sign-in the app reads Drive through the connected archive, as before.
+
+The line appears only in builds that contain a Google client, see [setup](../docs/setup.md#google-sign-in-for-the-mac-app). After each new build macOS asks once whether avmapper may use its keychain entry.
+
+## Projects
+
 New project checks the selected folders. Choose a folder in either field to check one combined folder, or choose separate folders. Folder preview checks names and available metadata only. The indexed view reads previously computed results. It does not import, change originals, send emails, or initiate a transcription. Refresh reads the current state again.
 
 The status line moves while avmapper looks for files. Once the recording count is known, the line shows how many recordings have been checked. After at least four recordings and two seconds, the app estimates the time left for that step from the average check time so far. Building the overview follows separately.

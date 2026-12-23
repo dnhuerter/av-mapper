@@ -36,6 +36,7 @@ await page.evaluate(()=>{
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
    else if(a.startsWith('play:'))window.accept('playback',{id:a.split(':')[1],playing:true,time:+a.split(':')[2]});
    else if(a.startsWith('aaf:'))window.accept('aaf',{saved:2,clock:true});
+   else if(a.startsWith('google'))window.googleAction=a;
    else if(a.startsWith('open:'))window.openedDocument=a;
    else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
    else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry'],match:.94,voices:['Person A'],
@@ -64,6 +65,14 @@ assert(await page.locator('#message').isHidden());
 assert.deepEqual(await newProject.boundingBox(),button);
 if(width===1200)await page.waitForFunction(()=>!document.querySelector('#folderHint').textContent,null,{timeout:3500});
 await page.locator('#drive').click();await shot('drive');
+assert(await page.locator('#googleLine').isHidden());
+for(const [state,action] of [['waiting','Start again'],['on','Disconnect'],['off','Connect Google']]){
+ await page.evaluate(s=>window.accept('google',s),state);
+ assert.equal(await page.locator('#google').textContent(),action);
+ await shot('google-'+state);
+}
+await page.locator('#google').click();
+assert.equal(await page.evaluate(()=>window.googleAction),'google');
 await page.locator('#driveLink').fill('https://drive.google.com.other.example/drive/folders/SampleFolder123');
 await page.keyboard.press('Enter');
 assert(await page.locator('#driveEntry').isVisible());

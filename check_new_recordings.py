@@ -51,8 +51,8 @@ _env_first = config.get
 
 
 def _default_key_file() -> str:
-    # First JSON file in the local Credentials folder (the folder is excluded via .gitignore)
-    found = sorted((BASE_DIR / "Credentials").glob("*.json"))
+    # First JSON file in the local Credentials folder that is no Google sign-in of shares.py (the folder is excluded via .gitignore)
+    found = [p for p in sorted((BASE_DIR / "Credentials").glob("*.json")) if not p.name.startswith("oauth_")]
     return str(found[0]) if found else str(BASE_DIR / "Credentials/service-account.json")
 
 
