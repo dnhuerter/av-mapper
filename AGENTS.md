@@ -1,0 +1,47 @@
+# Where code belongs
+
+Read this before changing code. Update it in the same pull request when a module is added or its job changes.
+
+## Modules
+
+| Module | Owns |
+|---|---|
+| `check_new_recordings.py` | The nightly run: `scan()` calls the steps in order. Also still holds Drive access, transcription, feedback sync and mail sending. **It must not grow.** |
+| `detection.py` | What a recording is: names and episode codes, device, source, time, content, quality, voices, sessions, script match, confidence |
+| `analyse_audio.py` | Audio models. Runs as a separate process in `.venv-analysis`; nothing imports it |
+| `project_docs.py` | Project documents: scripts, production plan, people, matching sessions to the plan, open points |
+| `editorial.py` | Script coverage and the check for a missing ending |
+| `workspace.py` | The editor's own show folder, read only: what is in the edit, mastered or music |
+| `releases.py` | Podcast feed, release rhythm and deadlines |
+| `questions.py` | Questions to the user and what avmapper learns from the answers |
+| `search.py`, `recall_delivery.py` | Recall: search and mail replies; sending each reply safely |
+| `report_mail.py` | All mail wording and layout, English and German |
+| `timeline.py`, `projectmap.py` | Timeline and charts; project map |
+| `daw.py` | Rough cuts per DAW and AAF |
+| `sources.py`, `shares.py` | Local folders and external drives; shared Drive projects |
+| `storage.py`, `config.py` | Atomic writes and the index lock; settings |
+| `testrun.py` | Test drive and its report |
+| `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell |
+
+## Where new code goes
+
+- **How a recording is recognized or matched:** `detection.py`, or `project_docs.py` if a plan or script decides it. Never in the mail, timeline or app code.
+- **A new sentence in a mail:** `report_mail.py`, in both languages.
+- **A new setting:** read it through `config.py` and add it to `avmapper.config.example.json`.
+- **Drive, mail or transcription code:** a module of its own, called from `check_new_recordings.py`.
+- **A new job that fits no row above:** a new module and a new row.
+- **A module the Mac app imports:** also add it to the copy list in `macos/build.sh`.
+
+## Rules
+
+1. Search for an existing function before writing one. Episode codes, for example, are parsed only in `detection.py`.
+2. Never swallow an error silently. Report it, and leave the recording unprocessed so the next run retries it.
+3. Every recognition mistake found in practice becomes a case in `benchmarks/run.py`, with made-up names.
+4. Original recordings are only read. Never rename, move or change them; link to them.
+5. No real names, project names, folders, IDs, mail addresses or logins in the repo.
+
+## Checked on every pull request
+
+- `python3 -m pytest`
+- `python3 benchmarks/run.py` fails if a recognition case fails. The audio cases need local models and are skipped there.
+- `check_new_recordings.py` may not have more lines than on the target branch. To add something there, move something out.
