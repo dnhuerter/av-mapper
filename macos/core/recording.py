@@ -52,8 +52,40 @@ def silences(audio):
     return [[a,b] for a,b in out if b-a>=3]
 
 
+def muted(audio, quiet):
+    """Share of 50 ms slices below any room tone, without the long stretches of a dead channel."""
+    audio.rewind()
+    low = total = 0
+    while part := array('h',audio.readframes(RATE//20)):
+        total += 1
+        low += max(max(part),-min(part))<=10  # -70 dBFS peak
+    return max(0,low-sum(b-a for a,b in quiet)*20)/total if total else 0
+
+
+def retakes(text):
+    """Passages of at least 8 words that were already said before. An edited recording has none."""
+    words, first, again = editorial._words(text), {}, []
+    for i,gram in enumerate(editorial._grams(words)):
+        again.append(i-first.setdefault(gram,i)>=4)
+    return sum(len(run)>=5 for run in ''.join('x' if a else ' ' for a in again).split())  # 5 sequences are 8 words
+
+
+def condition(track, report, share):
+    """Edited or raw, only for a voice in the studio: remote apps and messengers mute pauses on their own."""
+    if timeline.recording_kind(track)!='studio' or not track.get('transcript'):
+        return ''
+    again = retakes(track['transcript'])
+    if share<.01 and again>=3:
+        return f'Raw recording with {again} repeated passages, needs cleanup.'
+    if share<.05 or again:
+        return ''
+    score = (report.get('quality') or {}).get('score') or track.get('score') or 0
+    return 'Edited, pauses cleaned up'+(', ready for production.' if score>=4 and report.get('cut_off') is False else '.')
+
+
 def waveform(path):
-    """Loudest sample per slice, 0 to 1 relative to the peak of the file, and the stretches without signal."""
+    """Loudest sample per slice, 0 to 1 relative to the peak of the file, the stretches
+    without signal and the share of muted pauses."""
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder)/'mono.wav'
         convert(path, target)
@@ -64,8 +96,9 @@ def waveform(path):
                 part = array('h',audio.readframes((i+1)*total//BINS-i*total//BINS if total>BINS else 1))
                 peaks.append(max(max(part),-min(part)) if part else 0)
             quiet = silences(audio)
+            share = muted(audio,quiet)
     top = max(peaks,default=0) or 1
-    return [round(p/top,3) for p in peaks], quiet
+    return [round(p/top,3) for p in peaks], quiet, share
 
 
 def report_for(path, track):
@@ -179,10 +212,10 @@ def facts(track, report):
     def number(key, unit):
         return '' if quality.get(key) is None else f'{quality[key]:g} {unit}'
     floor = quality.get('noise_floor_dbfs')
-    # Below 16-bit resolution there is no room tone left: a gate or an edit muted the pauses.
+    # No room is that quiet: a gate or an edit muted the pauses.
     rows = [('Quality',f'{score}/5' if score else ''),
-            ('Noise floor','Pauses are muted' if floor is not None and floor<-96 else number('noise_floor_dbfs','dBFS')),
-            ('Speech to noise',number('snr_db','dB') if floor is None or floor>=-96 else ''),
+            ('Noise floor','Pauses are muted' if floor is not None and floor<-80 else number('noise_floor_dbfs','dBFS')),
+            ('Speech to noise',number('snr_db','dB') if floor is None or floor>=-80 else ''),
             ('Level spread',number('level_spread_db','dB')),
             ('Room',REVERB.get(room.get('reverb'),'')),
             ('Speech',f"{report['speech_ratio']:.0%}" if report.get('speech_ratio') is not None else ''),
@@ -253,7 +286,7 @@ def purpose(path, track, voices, seconds, full=False, again=None):
     if code:
         what += ' for season '+code[1:].replace('E',', episode ')
     part = PART.search(name)
-    return what+(', part '+part[1] if part else '')+('.' if code else '. Not assigned to an episode yet.')
+    return what+(', part '+part[1] if part else '')+(', edited from an earlier version' if again is False else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
 def plain(title):
@@ -392,8 +425,6 @@ def detail(key, folders):
     line, done = script_status(cache,path,track,text,title) if cache else ('',False)
     again = read_before(cache,archive,path,track,code) if cache else None
     result['about'] = [t for t in (purpose(path,track,names,track.get('duration_s') or 0,done,again),line) if t]
-    quality = (report.get('quality') or {}).get('score') or track.get('score') or 0
-    result['ready'] = done and quality>=4 and report.get('cut_off') is False
     result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''
     result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():
@@ -401,7 +432,8 @@ def detail(key, folders):
         return result
     result['path'] = str(path)  # for the native player only, the app never passes it to the view
     try:
-        result['peaks'],result['silent'] = waveform(path)
+        result['peaks'],result['silent'],share = waveform(path)
+        result['state'] = condition(track,report,share)
     except (OSError,subprocess.SubprocessError,wave.Error,EOFError):
         result['error'] = 'The waveform could not be read.'
     return result

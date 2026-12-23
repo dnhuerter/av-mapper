@@ -334,9 +334,20 @@ function icon(name){
   pic.append(svg('path',{d:icons[name]}));
   return pic;
 }
-function bars(peaks){
-  const pic=svg('svg',{viewBox:'0 0 '+peaks.length+' 100',preserveAspectRatio:'none',class:'bars','aria-hidden':'true'});
-  pic.append(svg('path',{d:peaks.map((p,i)=>'M'+(i+.5)+' '+(50-Math.max(.6,p*48))+'V'+(50+Math.max(.6,p*48))).join('')}));
+// A pale contour with every pause of the file, fine strokes of its average loudness on top.
+function contour(peaks,strokes){
+  const pic=svg('svg',{viewBox:'0 0 '+(peaks.length-1)+' 100',preserveAspectRatio:'none',class:'contour','aria-hidden':'true'});
+  const edge=(list,sign)=>list.map(([x,p])=>x+' '+(50+sign*Math.max(.4,p*47)).toFixed(1)).join('L');
+  const points=peaks.map((p,i)=>[i,p]);
+  pic.append(svg('path',{class:'skin',d:'M'+edge(points,-1)+'L'+edge(points.reverse(),1)+'Z'}));
+  const step=peaks.length/strokes;
+  let lines='';
+  for(let i=0;i<strokes;i++){
+    const part=peaks.slice(Math.floor(i*step),Math.max(Math.floor(i*step)+1,Math.floor((i+1)*step)));
+    const half=Math.max(.4,part.reduce((a,b)=>a+b,0)/part.length*30);
+    lines+='M'+((i+.5)*step).toFixed(1)+' '+(50-half).toFixed(1)+'V'+(50+half).toFixed(1);
+  }
+  pic.append(svg('path',{class:'strokes',d:lines}));
   return pic;
 }
 function heading(text,side,alert){
@@ -425,9 +436,10 @@ function describe(row,info,number,total){
   const together=parallelTracks(track||{}).length+1;
   if(together>1)lines[0]=(lines[0]||'Recording.').replace(/\.$/,'')+', one of '+together+' tracks recorded together.';
   const check=/^Check /.test(row.status)||!track;
-  const state=check?row.note:row.status==='Mastered'?'Already mastered.':
-    [row.status==='In edit'?'In edit':info.ready?'Ready for production':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
-  if(state)lines.push(check||state.endsWith('.')?state:state[0].toUpperCase()+state.slice(1)+'.');
+  const stage=row.status==='Mastered'?'The episode is already mastered.':
+    [row.status==='In edit'?'the episode is in edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
+  const state=[info.state,check?row.note:stage&&stage[0].toUpperCase()+stage.slice(1).replace(/\.$/,'')+'.'].filter(Boolean).join(' ');
+  if(state)lines.push(state);
   return lines;
 }
 function fillFile(){
@@ -505,19 +517,19 @@ function drawWave(){
   const focused=area.contains(document.activeElement)&&document.activeElement.classList.contains('active');
   area.replaceChildren();
   if(!track){area.append(element('p','No recording yet.','quiet'));return}
-  const takes=takesAround(track),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
+  const takes=takesAround(track),longest=Math.max(...takes.map(x=>x.track.seconds)),strip=element('div',undefined,'takes'),lane=element('div',undefined,'lane');
   for(const {track:t,number} of takes){
     const active=t===track,info=detailOf(t);
     const tab=element('button','Take '+number+(t.seconds?': '+fmt(t.seconds):''),'take-tab');
     tab.setAttribute('aria-pressed',String(active));
     tab.onclick=()=>{if(!active)openEpisode(row,t)};
     // A short pickup next to a long take still needs room for its label.
-    const share=Math.max(t.seconds,Math.max(...takes.map(x=>x.track.seconds))*.36)||1;
+    const width=x=>Math.max(x.seconds,longest*.36)||1,share=width(t);
     const part=element('div',undefined,'part'+(active?' active':''));
     for(const node of [tab,part]){node.style.flexGrow=share}
     strip.append(tab);
     part.append(element('span',active?t.name:'','part-name'));
-    if(info.peaks?.length)part.append(bars(info.peaks));
+    if(info.peaks?.length)part.append(contour(info.peaks,Math.round(120*share/takes.reduce((a,x)=>a+width(x.track),0))));
     else part.append(element('p',info.error||(!t.id?'Refresh the project to load the waveform.':active?'Reading the waveform…':''),'quiet'));
     if(active)makeSeekable(part,t);
     else part.onclick=()=>openEpisode(row,t);
@@ -644,7 +656,7 @@ function drawTracks(){
     const several=tracks.length>1,d=detailOf(t),events=[];
     lane(t.name,body=>{
       const clip=place(element('div',undefined,'clip'),start,end);
-      if(d.peaks?.length)clip.append(bars(d.peaks));
+      if(d.peaks?.length)clip.append(contour(d.peaks,Math.max(1,Math.round(150*(end-start)/length))));
       body.append(clip);
       const missing=(a,b,text)=>{
         const gap=place(element('div',undefined,'missing'),a,b);

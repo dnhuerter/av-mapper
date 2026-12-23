@@ -106,11 +106,35 @@ def test_new_reading_or_edited_copy(tmp_path, monkeypatch):
     say = lambda full, redo: recording.purpose("S02E05 Korrektur.wav", {"source": "studio"}, [], 1800, full, redo)  # noqa: E731
     assert say(True, True) == "Complete new studio recording for season 2, episode 5."
     assert say(True, None) == "Complete corrected studio recording for season 2, episode 5."
-    assert say(True, False) == say(False, None) == "Corrected studio recording for season 2, episode 5."
+    assert say(False, None) == "Corrected studio recording for season 2, episode 5."
+    assert say(True, False) == "Corrected studio recording for season 2, episode 5, edited from an earlier version."
+
+
+def test_condition_edited_raw_or_unknown():
+    said = [" ".join(f"w{n}x{i}" for i in range(12)) for n in range(6)]
+    clean, retaken = " ".join(said), " ".join(t + " " + t for t in said[:3])
+    good = {"quality": {"score": 5}, "cut_off": False}
+
+    def ask(text, share, report=good, source="studio"):
+        return recording.condition({"source": source, "transcript": text}, report, share)
+    assert ask(clean, .15) == "Edited, pauses cleaned up, ready for production."
+    assert ask(clean, .15, {}) == "Edited, pauses cleaned up."
+    assert ask(retaken, 0) == "Raw recording with 3 repeated passages, needs cleanup."
+    # Room tone alone, retakes with muted pauses or a remote app prove nothing.
+    assert ask(clean, 0) == ask(retaken, .15) == ask(clean, .15, source="remote") == ""
+
+
+def test_muted_pauses_without_a_dead_channel(tmp_path):
+    file, tone, mute = tmp_path / "a.wav", [900, -900] * 4000, [0] * 8000
+    with wave.open(str(file), "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+        w.writeframes(array("h", tone * 3 + mute + tone * 2 + mute * 4).tobytes())
+    with wave.open(str(file), "rb") as audio:
+        assert abs(recording.muted(audio, recording.silences(audio)) - .1) < .001  # 1 of 10 s, not the last 4
 
 
 def test_facts_name_muted_pauses_and_a_short_format():
-    rows = dict(recording.facts({}, {"quality": {"noise_floor_dbfs": -120.0, "snr_db": 98.0}, "codec": "pcm_s16le",
+    rows = dict(recording.facts({}, {"quality": {"noise_floor_dbfs": -87.4, "snr_db": 98.0}, "codec": "pcm_s16le",
                                      "sample_rate": 48000, "channels": 1}))
     assert rows == {"Noise floor": "Pauses are muted", "Format": "48 kHz · 16-bit · Mono"}
 

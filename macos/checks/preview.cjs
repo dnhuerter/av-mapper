@@ -170,7 +170,7 @@ await page.keyboard.press('Escape');
 await page.locator('.episode-row').nth(5).click();await shot('detail');
 assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
-await page.locator('.part.active .bars').waitFor();
+await page.locator('.part.active .contour').waitFor();
 assert.equal(await page.locator('#transcript .line').count(),2);
 await page.locator('#files .heads .file').last().click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
