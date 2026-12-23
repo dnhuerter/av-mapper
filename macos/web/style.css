@@ -357,7 +357,7 @@ button.file:hover{background:#1616141a}
 .part-name{height:28px;line-height:28px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .part.active{color:var(--ink);background:var(--raised);margin:-1px;border-radius:8px;box-shadow:0 0 0 1px var(--ink);z-index:1}
 .part.active:focus-visible{outline-width:2px}
-.cursor{position:absolute;top:28px;bottom:1px;left:clamp(2.5px,calc(var(--at)*100%),calc(100% - 3.5px));width:1px;box-sizing:content-box;margin-left:-1.5px;border:solid var(--paper);border-width:0 1.5px;background:var(--red) padding-box;pointer-events:none}
+.cursor{position:absolute;top:28px;bottom:1px;left:clamp(1px,calc(var(--at)*100%),calc(100% - 2px));width:1px;background:var(--red);pointer-events:none}
 .cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--red);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
 .cursor.left::after{left:auto;right:7px}
 .scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}
@@ -367,7 +367,7 @@ button.file:hover{background:#1616141a}
 .track-head{display:none;flex-shrink:0;padding:4px 9px 0;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .script .track-head{display:block}
 .track-body{flex:1;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
-.track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
+.track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin-block:0}
 .track.active{background:var(--raised);border:1px solid var(--ink)}
@@ -387,7 +387,7 @@ button.file:hover{background:#1616141a}
 #transcript{display:flex;flex-direction:column}
 .script-name{font-size:13px;text-align:left;letter-spacing:0}
 button.script-name:hover{color:var(--red)!important}
-.lane-note{position:relative;display:inline-block;line-height:30px;padding:0 10px;font-size:13px;background:var(--paper)}
+.lane-note{position:relative;display:inline-block;line-height:28px;padding:0 10px;font-size:13px;background:#e8e5dc}
 .voices{display:flex;flex-wrap:wrap;gap:6px;padding:8px;margin-top:8px;border:1px solid var(--line);border-radius:5px}
 .voices span{border:1px solid var(--line);border-radius:2em;padding:2px 10px;font-size:13px}
 .voices span:first-child{background:var(--ink);border-color:var(--ink);color:var(--paper)}

@@ -299,6 +299,7 @@ if(width>1000){
   assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
 }
 assert.equal(await page.locator('#files .file,#heads .file').count(),2);
+assert.match(await page.locator('#facts dl').textContent(),/^Length(\d+:)?\d\d:\d\dQuality/);
 const note=page.locator('#story');
 await note.hover();
 await page.mouse.wheel(80,0);

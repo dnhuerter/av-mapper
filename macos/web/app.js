@@ -498,8 +498,9 @@ function drawFacts(info){
   const {row,track}=opened,area=byId('facts');
   area.replaceChildren(heading('Metadata & context'));
   // Until the details arrive, or for a view saved before they existed, show what the overview knows.
-  const known=[['Recorded',day(track?.date||row.date)],['Duration',fmt(track?track.seconds:row.seconds)],['Type',track?.kind]].filter(([,v])=>v&&v!=='–');
-  const rows=info.facts?.length?info.facts:known;
+  const known=[['Recorded',day(track?.date||row.date)],['Type',track?.kind]];
+  const length=['Length',track?track.seconds&&clock(track.seconds):fmt(row.seconds)];
+  const rows=[length,...info.facts?.length?info.facts:known].filter(([,v])=>v&&v!=='–');
   if(!rows.length){area.append(element('p','No recording details yet.','quiet'));return}
   const list=element('dl');
   for(const [k,v] of rows){
