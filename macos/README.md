@@ -16,9 +16,13 @@ The overview progress line follows four equally weighted steps. These group the 
 
 Up to twelve recordings appear individually. Larger timelines group older recordings by date, keeping the latest dated recording directly accessible. Takes from the same day or without dates can be browsed by number. Choose a group to narrow the timeline and list. Use the back arrow or Escape for one level, or select Project again to see the whole project. Today marks the current local date.
 
-Choose a recording or list row to open the full-window view. A list row starts with its most recent recording in the selected range. Recording names appear in red and documents in black.
+Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. The selected take is red.
 
-Swipe over the text or files, left for earlier recordings and right toward today with natural scrolling. Each take is a separate step. Arrow keys work too. Use Back to project, Escape or the selected branch to return. Click the avmapper wordmark to go home or Switch project to open the project list.
+Click the waveform, a transcript paragraph or a point marked off script to move the position in all three. With the waveform focused, the arrow keys move it by five seconds. This is a reading position, there is no playback yet.
+
+Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
+
+Swipe sideways, left for earlier recordings and right toward today with natural scrolling. Each take is a separate step. Arrow keys work too. Use Project, Material or Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
 
 The project includes font license files in web/. The sample UI test uses artificial data and a locally installed Chrome and Playwright. Run `node checks/preview.cjs` with Playwright available in the Node environment. The build is locally signed, without notarization.
 
@@ -32,4 +36,4 @@ Run in background returns to the project chooser while the scan continues. Selec
 
 After a successful scan the app stores a local summary, including file names, dates, status and durations, under the user cache directory. Saved view reopens that snapshot. Refresh explicitly requests a new scan. Removing the project discards its snapshot. Undo restores the project entry, so the next open can require a scan.
 
-Next field test: compare the suggested groups with the editor's expectations across varied projects. Check long recording days, unnamed folders, repeated interview names and mixed episode codes. The Material view still needs its detailed file inspection workflow.
+Next field test: compare the suggested groups with the editor's expectations across varied projects. Check long recording days, unnamed folders, repeated interview names and mixed episode codes.

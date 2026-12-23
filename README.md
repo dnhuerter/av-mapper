@@ -18,6 +18,7 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 - **Tells you the story in one short mail.** Only when something new arrived: *"Person A recorded a new studio interview with Person B on Saturday."* What is missing, cut off or poor, and at most three questions.
 - **Knows where each episode stands.** It finds your own show folder by itself and reads it only as context: which episode or chapter has a session, which is mastered, what is music or SFX, with or without episode codes. None of it is mistaken for new recordings.
 - **Knows the deadlines before you do.** It reads when episodes actually came out from the show's public podcast feed, spots the rhythm (say, every two weeks on Fridays) and works back from the next releases: when the recording, the script and the final cut are due. The timeline shows them ahead as dashed marks, and a reply like *"when is the next cut due?"* gets one line back.
+- **Shows a recording at a glance.** In the Mac app preview, one page per recording: sound values and related files on the left, the takes as waveforms and all parallel tracks in the middle, the transcript with its script match on the right, including every passage that leaves the script.
 - **Finds anything later: Recall.** Reply to any mail with *"the voice memo of Person A in the car"* and get the hits back, including *"on drive B2, not connected right now."* Or ask *"is S5E1 mastered?"*
 
 Sound comes first: video files are read for their sound only. Every capability in detail: [docs/features.md](docs/features.md).

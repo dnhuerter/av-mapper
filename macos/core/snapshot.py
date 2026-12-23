@@ -1,4 +1,5 @@
 """Read-only projection of AVMapper data for the local Mac app."""
+import hashlib
 import json
 import math
 import os
@@ -55,6 +56,10 @@ def load(path, fallback=None):
     if not path.is_file() and fallback is not None:
         return fallback
     return json.loads(path.read_text(encoding="utf-8"))
+
+def ident(value):
+    """Opaque reference, so the view can ask for a recording without knowing its path."""
+    return hashlib.sha256(str(value).encode('utf-8')).hexdigest()[:16]
 
 def pretty(name):
     name = unicodedata.normalize("NFC", Path(name).name)
@@ -164,7 +169,7 @@ def summary(title, tracks, names, states, reviews, when, indexed):
     for path,t in overview_items(tracks.items(), 2):
         row=row_for_track[path]
         date=project_groups.timestamp(t.get('recorded_at')) if t.get('time_source')!='upload' else ''
-        sessions.append(dict(row=row,date=date,seconds=round(t.get("duration_s") or 0),
+        sessions.append(dict(id=ident(path),session=ident(t['session']) if t.get('session') else '',row=row,date=date,seconds=round(t.get("duration_s") or 0),
                              code=result[row]["code"],name=Path(path).name,outside=bool(t.get("outdoors")),
                              kind=timeline.CATEGORIES[timeline.recording_kind(t)][2]))
     progress('overview', done=75, total=100)

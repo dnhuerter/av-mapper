@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory() as name:
  data=scan(docs,audio)
  assert data['tracks']==1 and data['rows'][0]['status']=='Script matched' and data['rows'][0]['seconds']==1,data
  assert len(scan(root,root)['rows'])==1
+ key=data['timeline'][0]['id']
+ info=json.loads(subprocess.check_output(['/usr/bin/python3','-I','-B',app/'Contents/Resources/core/recording.py',key,docs,audio]))
+ assert info['id']==key and info['peaks'] and 'error' not in info,info
  for folder in ('A','B'):
   (audio/folder).mkdir()
   (audio/folder/'Recording.wav').write_bytes((audio/'ABC s2e7_Take1.wav').read_bytes())

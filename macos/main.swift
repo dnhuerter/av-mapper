@@ -161,6 +161,11 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             }
             locations["docs"]=choice
             emit("picked",["field":"docs","value":"Google Drive · …"+String(choice.suffix(6))])
+        case let choice where choice.hasPrefix("detail:"):
+            let id=String(choice.dropFirst(7))
+            guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
+                  let paths=prefs.stringArray(forKey:"last") else{return}
+            detail(id,paths)
         case "docs","audio":
             let panel=NSOpenPanel()
             panel.canChooseDirectories=true; panel.canChooseFiles=false
@@ -200,6 +205,23 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             showProjects()
             if action=="background" {emit("openProjects",true)}
         default: break
+        }
+    }
+    // Waveform, facts and transcript of one recording. Read on request and never saved.
+    func detail(_ id:String,_ paths:[String]){
+        let p=Process(), out=Pipe()
+        p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        p.arguments=["-I","-B",base.appendingPathComponent("core/recording.py").path,id]+paths
+        p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        DispatchQueue.global(qos:.userInitiated).async {
+            var result:[String:Any]?
+            if (try? p.run()) != nil {
+                result=readSnapshot(out.fileHandleForReading){ _ in }
+                p.waitUntilExit()
+            }
+            DispatchQueue.main.async {
+                self.emit("detail",result ?? ["id":id,"error":"Details could not be read. Refresh the project."])
+            }
         }
     }
     func run(_ paths:[String], catalogOnly:Bool=false){

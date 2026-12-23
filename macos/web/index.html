@@ -66,8 +66,18 @@
 <div id="sheet">
 <section id="plot" aria-live="polite"></section>
 <section id="episode" hidden aria-labelledby="episodeTitle">
-  <div class="episode-nav"><button id="all">← All episodes</button><span class="mono" id="episodeMeta"></span></div>
-  <div id="episodeContent" aria-live="polite"></div>
+  <header class="file-head">
+    <div><button class="brand" id="fileHome" aria-label="avmapper home">avmapper</button><p id="episodeMeta"></p></div>
+    <div><h2 id="episodeTitle"></h2><p id="episodeStatus" class="accent"></p></div>
+    <nav aria-label="File view"><button id="all">Project</button><span aria-hidden="true">/</span><button id="fileTypes">Material</button><button id="fileReset">Switch project <span>↗</span></button></nav>
+  </header>
+  <div id="episodeContent">
+    <section id="facts"></section>
+    <section id="files"></section>
+    <section id="stage"><div id="story"></div><div id="wave"></div></section>
+    <section id="lanes"></section>
+    <section id="transcript"></section>
+  </div>
 </section>
 </div>
 <section id="listing">

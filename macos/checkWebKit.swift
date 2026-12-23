@@ -61,16 +61,17 @@ final class Checker: NSObject,WKNavigationDelegate {
         for(let i=0;i<items.length;i++){
           items[i].click();
           document.getAnimations().forEach(a=>a.finish());
-          if(Math.abs(get('.rail').getBoundingClientRect().top)>1)throw Error('timeline position');
-          if(!get('#episode .sources tr[aria-current]').textContent.includes(ordered[i].name))throw Error('current file');
-          if(!get('#listing').hidden||get('#episodeTitle').textContent!==payload.rows[ordered[i].row].name)throw Error('detail');
+          if(!get('#files [aria-current]').textContent.includes(ordered[i].name))throw Error('current file');
+          if(!get('#listing').inert||get('#episodeTitle').textContent!==payload.rows[ordered[i].row].name)throw Error('detail');
         }
-        const swipe=deltaX=>get('#episode .finding').dispatchEvent(new WheelEvent('wheel',{deltaX,bubbles:true,cancelable:true}));
+        const facts=get('#facts').getBoundingClientRect(),stage=get('#stage').getBoundingClientRect(),text=get('#transcript').getBoundingClientRect();
+        if(innerWidth>1000&&(facts.right>stage.left||stage.right>text.left))throw Error('three columns');
+        const swipe=deltaX=>get('#story').dispatchEvent(new WheelEvent('wheel',{deltaX,bubbles:true,cancelable:true}));
         const previous=ordered.at(-2);
         swipe(64);
         swipe(68);
         if(get('#episodeTitle').textContent!==payload.rows[previous.row].name)throw Error('swipe');
-        if(getComputedStyle(get('#episode .recording td')).color!=='rgb(190, 38, 22)')throw Error('recording color');
+        if(getComputedStyle(get('#files [aria-current] b')).color!=='rgb(190, 38, 22)')throw Error('recording color');
         await wait(200);
         swipe(-75);
         if(get('#episodeTitle').textContent!==payload.rows[ordered.at(-1).row].name)throw Error('swipe back');
@@ -78,11 +79,11 @@ final class Checker: NSObject,WKNavigationDelegate {
         const heads=document.querySelectorAll('.episode-row');
         heads[4].click();
         document.getAnimations().forEach(a=>a.finish());
-        if(!get('#listing').hidden||get('#episodeTitle').textContent!==payload.rows[4].name)throw Error('full sheet');
+        if(!get('#listing').inert||get('#episodeTitle').textContent!==payload.rows[4].name)throw Error('full sheet');
         await wait(200);
         swipe(75);
         const first=ordered.find(t=>t.row===4);
-        if(!get('#episode tr[aria-current]').textContent.includes(first.name))throw Error('first take');
+        if(!get('#files [aria-current]').textContent.includes(first.name))throw Error('first take');
         get('#all').click();
         get('#types').click();
         if(!get('#board').classList.contains('dark')||get('#listing').hidden)throw Error('mode');

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),path=require('path'), {pathToFileURL}=require('url'),assert=require('assert');
 (async()=>{
-const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
+const browser=await chromium.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu','--disable-background-networking']});
 try {
 for(const [width,height] of [[1500,917],[1200,780],[710,580],[390,810]]){
 const page=await browser.newPage({viewport:{width,height},offline:true,reducedMotion:width===710?'reduce':'no-preference'});
@@ -15,6 +15,7 @@ await page.evaluate(()=>{
  sample.rows[4].files=['Take 1.wav','Take 2.wav'];
  sample.timeline[4].seconds=1800;
  sample.timeline.push({...sample.timeline[4],name:'Take 2.wav',seconds:1250,date:'2026-11-23'});
+ sample.timeline.forEach((t,i)=>{t.id=String(i).padStart(16,'0')});
  sample.rows[5].note='Another version continues here. Check whether a second part is planned.';
  sample.rows[5].script='A longer version of the script with additional paragraphs and a sign-off.txt';
  const catalog={key:'1',title:sample.title,episodes:7,checks:2,tracks:8,stamp:sample.stamp,indexed:true};
@@ -32,6 +33,9 @@ await page.evaluate(()=>{
      window.accept('projects',list);window.accept('removed',true);
    }
    else if(a==='undoRemove'){list.splice(removed.index,0,removed.entry);window.accept('projects',list)}
+   else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),match:.94,voices:['Person A'],
+     facts:[['Sound',[['Quality','4/5'],['Room','Dry']]]],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
+     segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
    else if(a==='project:1')window.accept('data',sample);
  }}}};
  window.accept('projects',list);
@@ -156,12 +160,20 @@ const latest=await page.locator('.moment.latest').boundingBox();
 assert(Math.abs(latest.x+latest.width/2-width/2)<2,'latest position '+JSON.stringify(latest));
 assert(await page.locator('.today').isVisible());
 await page.locator('.episode-row').nth(4).click();
-await page.locator('#episode [aria-current]').getByText('Take 2.wav').waitFor();
+await page.locator('#files [aria-current]').getByText('Take 2.wav').waitFor();
 await page.keyboard.press('Escape');
 await page.locator('.episode-row').nth(5).click();await shot('detail');
-assert(await page.locator('#listing').isHidden());
-assert(await page.locator('#episode .sources').isVisible());
+assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
+await page.locator('.part.active .bars').waitFor();
+assert.equal(await page.locator('#transcript .line').count(),2);
+await page.getByRole('button',{name:'Off script at 06:40'}).focus();
+await page.keyboard.press('Enter');
+assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
+const position=page.getByRole('slider');
+assert.equal(await position.getAttribute('aria-valuenow'),'400');
+await position.press('ArrowRight');
+assert.equal(await position.getAttribute('aria-valuenow'),'405');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(240);
 const rail=page.locator('.rail');
@@ -172,17 +184,17 @@ await page.waitForFunction(x=>document.querySelector('.rail').scrollLeft<x,pos[0
 const moments=rail.locator('.moment');
 await moments.nth(6).click();
 await shot('episode');
-assert(await page.locator('#listing').isHidden());
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
-assert(await page.evaluate(()=>Math.abs(document.querySelector('.rail').getBoundingClientRect().top)<1));
-assert.equal(await page.locator('#episode .sources tbody tr').count(),2);
-assert(await page.locator('#episode .sources').isVisible());
-assert.deepEqual(await page.locator('#episode tbody td:first-of-type').evaluateAll(cells=>cells.map(c=>getComputedStyle(c).color)),['rgb(22, 22, 20)','rgb(190, 38, 22)']);
-const note=page.locator('#episode .finding p');
+if(width>1000){
+  const columns=await page.evaluate(()=>['facts','stage','transcript'].map(id=>document.getElementById(id).getBoundingClientRect().left));
+  assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
+}
+assert.equal(await page.locator('#files .file').count(),2);
+const note=page.locator('#story');
 await note.hover();
 await page.mouse.wheel(80,0);
 await page.locator('#episodeTitle').getByText('Off the map').waitFor();
-const active=page.locator('#episode [aria-current] td:first-of-type');
+const active=page.locator('#files [aria-current] b');
 assert.equal(await active.textContent(),'Take 2.wav');
 await page.waitForTimeout(185);
 await note.evaluate(el=>{
@@ -208,8 +220,11 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt')
 await page.keyboard.press('ArrowRight');
 await page.keyboard.press('ArrowRight');
 assert.equal(await page.locator('#episodeTitle').textContent(),'On the coast');
+await page.keyboard.press('Escape');
 await moments.nth(4).click();
 assert.equal(await active.textContent(),'Take 1.wav');
+await page.locator('.take-tab').nth(1).click();
+assert.equal(await active.textContent(),'Take 2.wav');
 
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
