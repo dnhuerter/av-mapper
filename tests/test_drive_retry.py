@@ -70,6 +70,8 @@ class DriveHiccupTest(unittest.TestCase):
         export.side_effect = TimeoutError()
         script = {"id": "script", "name": "script", "mimeType": "application/vnd.google-apps.document"}
         items = [{"id": key, "name": key, "path": self.root / key} for key in ("one.wav", "two.wav")]
+        for item in items:
+            item["path"].write_bytes(b"x")
         with mock.patch.object(cnr, "transcribe_with_segments", return_value=[]), \
                 mock.patch.object(cnr, "describe", side_effect=[{"_script": script}, {"_script": None}]), \
                 mock.patch.object(cnr, "notify_macos") as notify:

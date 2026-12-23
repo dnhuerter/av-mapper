@@ -9,6 +9,7 @@ python3 search.py --mail                answers replies to the update mail with 
 """
 from __future__ import annotations
 
+import copy
 import email
 import fcntl
 import imaplib
@@ -21,7 +22,7 @@ from email.utils import parseaddr
 from pathlib import Path
 
 import recall_delivery
-from storage import atomic_text
+from storage import atomic_text, index_lock
 from report_mail import LANG
 
 ARCHIVE_INDEX = Path(__file__).resolve().parent / ".cache" / "archive_index.json"
@@ -210,8 +211,24 @@ def mine(msg, receiver: str, project: str | None, own: str = "") -> bool:
             and (f"[avmapper · {project}]" in subject if project else local))
 
 
+class Busy(Exception):
+    """The nightly run is working on the index. The answer stays unread until the next pass."""
+
+
 def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
     """A reply that answers check list questions (Q12 yes): apply it, save index, memory and timeline, return the reply."""
+    with index_lock(cache, wait=False) as free:
+        index = cache / "archive_index.json"
+        if not free:  # only find out whether it is an answer, without keeping anything
+            archive = copy.deepcopy(archive)
+        elif index.exists():  # a run may have finished since the archive was loaded
+            fresh = json.loads(index.read_text(encoding="utf-8"))
+            archive.clear()
+            archive.update(fresh)
+        return _learn(archive, q, full, cache, free)
+
+
+def _learn(archive: dict, q: str, full: str, cache: Path, free: bool) -> str | None:
     import questions
     import releases
     import timeline
@@ -219,6 +236,8 @@ def learned(archive: dict, q: str, full: str, cache: Path) -> str | None:
     store, voices = questions.load(cache), cache / "voices.json"
     library = json.loads(voices.read_text(encoding="utf-8")) if voices.exists() else {}
     text = questions.reply(store, q, full, archive, library, LANG)
+    if text and not free:
+        raise Busy
     if text:
         questions.save(cache, store)
         atomic_text(voices, json.dumps(library))
@@ -288,7 +307,10 @@ def _answer_pending(archive, receivers, project, cache, folder, c) -> int:
                     text = learned(archive, q, plain(msg), cache) or reply_text(archive, q, cache, paths=not project)
                     return text + "\n" + FOOTER + "\n"
 
-                receipt = recall_delivery.deliver(folder, raw, receiver, subject, build_reply, c.send_email, check_sent)
+                try:
+                    receipt = recall_delivery.deliver(folder, raw, receiver, subject, build_reply, c.send_email, check_sent)
+                except Busy:
+                    continue
                 if receipt is None:
                     continue
                 n += 1

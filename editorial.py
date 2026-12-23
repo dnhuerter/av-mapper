@@ -5,8 +5,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from detection import script_rank
-from workspace import CODE, SHORT, code
+from detection import CODE, SHORT, code, script_rank
 
 _EPISODE = re.compile(f"{CODE.pattern}|{SHORT.pattern}", re.I)
 

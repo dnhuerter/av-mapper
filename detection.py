@@ -65,6 +65,31 @@ def parse_name(name: str) -> dict:
     return out
 
 
+CODE = re.compile(r"(?<![a-z])s0*(\d{1,2})[\s_.-]*e0*(\d{1,3})(?!\d)", re.I)
+SHORT = re.compile(r"(?<![a-z])e(\d)(\d{2})(?!\d)", re.I)  # "E505" = season 5, episode 5
+
+
+def code(text: str) -> str | None:
+    """Episode code in a name, normalised: "SHOW_S05_E01", "S5E1", "E501" -> "S5E1"."""
+    m = CODE.search(text) or SHORT.search(text)
+    return f"S{int(m[1])}E{int(m[2])}" if m else None
+
+
+# "Folge 12", "Ep12", "E05", "Staffel 5 Folge 4": an episode without the S05E04 code
+SEASON = re.compile(r"(?<![a-z])(?:staffel|season)[\s_.-]*0*(\d{1,2})(?!\d)", re.I)
+EPISODE = re.compile(r"(?<![a-z])(?:(?:folge|episode|ep)[\s_.-]*|e)0*(\d{1,3})(?!\d)", re.I)
+
+
+def episode_key(name: str) -> tuple[str | None, int | None, int] | None:
+    """(show, season, episode) as far as the name says, None without an episode number."""
+    show = (parse_name(name)["code"] or "").split(" ")[0] or None
+    if c := code(name):
+        season, episode = c[1:].split("E")
+        return show, int(season), int(episode)
+    m, s = EPISODE.search(name), SEASON.search(name)
+    return (show, int(s[1]) if s else None, int(m[1])) if m else None
+
+
 def tokenize_name(text: str) -> set[str]:
     cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", unicodedata.normalize("NFC", text or "").lower())
     return {tok for tok in cleaned.split() if len(tok) >= 2}
@@ -237,12 +262,12 @@ def script_rank(name: str) -> tuple[bool, bool]:
 def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -> dict:
     """Best script match by file name. Stage C = file name only, D = tie or no match.
     The episode code (show, season, episode) wins over word overlap; it is still only the name signal."""
-    code = parse_name(audio_name)["code"]
+    key = episode_key(audio_name)
     candidates, same = [], []
     for script in scripts:
-        other = parse_name(script.get("name", ""))["code"]
-        if code and other:
-            if code == other:
+        other = episode_key(script.get("name", ""))
+        if key and other:  # an unknown show or season does not contradict, a different one does
+            if all(a == b or None in (a, b) for a, b in zip(key, other)):
                 same.append(script)
             continue  # never let title overlap override a conflicting show or episode
         if not script.get("project_only"):
@@ -255,7 +280,7 @@ def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -
             return {"script": None, "stage": "D", "score": 1.0,
                     "reason": {"code": "tie", "names": [s["name"] for s in winners]}}
         return {"script": winners[0], "stage": "C", "score": 1.0,
-                "reason": {"code": "episode_code", "words": [code]}}
+                "reason": {"code": "episode_code", "words": [parse_name(audio_name)["code"] or f"E{key[2]}"]}}
     audio_tokens = _name_tokens(audio_name)
     scored = []
     for s in candidates:
