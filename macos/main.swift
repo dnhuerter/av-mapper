@@ -83,6 +83,17 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         window.backgroundColor = NSColor(red:0.956,green:0.944,blue:0.91,alpha:1)
         window.minSize=NSSize(width:710,height:590)
         window.contentView=view
+        // WebKit's own gesture events get lost when a redraw replaces the element under the pointer.
+        NSEvent.addLocalMonitorForEvents(matching:.magnify) { [weak self] event in
+            guard let self, event.window==self.window else { return event }
+            let point=self.view.convert(event.locationInWindow,from:nil)
+            let y=self.view.isFlipped ? point.y : self.view.bounds.height-point.y
+            self.view.callAsyncJavaScript("""
+                document.elementFromPoint(x,y)?.dispatchEvent(new WheelEvent('wheel',
+                  {ctrlKey:true,deltaY:-100*Math.log(Math.max(.1,1+by)),clientX:x,clientY:y,bubbles:true,cancelable:true}))
+                """,arguments:["x":point.x,"y":y,"by":event.magnification],in:nil,in:.page,completionHandler:nil)
+            return nil
+        }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)

@@ -310,8 +310,9 @@ body:has(#board.single){overflow:hidden}
 .file .detail{margin-left:auto;color:var(--soft);white-space:nowrap}
 #episode b{font-weight:400;color:var(--ink)}
 .file svg{width:16px;flex-shrink:0;fill:none;stroke:var(--soft);stroke-width:1.5;stroke-linecap:round}
-.file[aria-current]{background:#16161412}
-button.file:hover{background:#16161409}
+.file{background:#16161412}
+.file[aria-current]{outline:1px solid var(--ink);outline-offset:-1px}
+button.file:hover{background:#1616141f}
 .assignment{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;line-height:1.35;color:var(--soft)}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:clamp(15px,1.3vw,20px);line-height:1.4;letter-spacing:-.02em;text-wrap:pretty}

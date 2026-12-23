@@ -345,7 +345,7 @@ function envelope(levels,points,from=0,to=1){
   // Scaled to what is drawn, averages of speech are far below its peaks. A quiet stretch keeps a floor, so zooming in never blows up noise.
   const top=Math.max(means.toSorted((a,b)=>a-b)[Math.floor(points*.98)],.12);
   // Cubed, because leveled speech differs little in loudness and would be a solid block.
-  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**3*40));
+  const at=means.map(mean=>Math.max(.7,Math.min(1,mean/top)**3*32));
   const edge=(list,sign)=>list.map(([x,h],i)=>{
     const [nx,nh]=list[i+1]||[x,h],y=v=>(50+sign*v).toFixed(1);
     return 'Q'+x+' '+y(h)+' '+(x+nx)/2+' '+y((h+nh)/2);
@@ -681,6 +681,7 @@ function zoomAt(factor,time,share){
   const [a,b]=opened.zoom||[0,axisOf().length],size=Math.max(15,(b-a)/factor);
   windowAt(time-size*share,size);
 }
+// Browsers report a trackpad pinch as a wheel event with ctrlKey, the Mac shell sends the same.
 function enableZoom(area){
   const share=(box,x)=>Math.max(0,Math.min(1,(x-box.left)/box.width));
   // The moment under the pointer stays where it is.
@@ -695,9 +696,6 @@ function enableZoom(area){
     const time=part&&!opened.zoom?start+share(part.getBoundingClientRect(),e.clientX)*opened.track.seconds:a+share(lane,e.clientX)*(b-a);
     zoomAt(factor,time,share(lane,e.clientX));
   }
-  let scale=1;
-  area.addEventListener('gesturestart',e=>{e.preventDefault();scale=1});
-  area.addEventListener('gesturechange',e=>{pinch(e,e.scale/scale);scale=e.scale});
   area.addEventListener('wheel',e=>{
     if(e.ctrlKey)return pinch(e,Math.exp(-e.deltaY/100));
     const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
@@ -858,42 +856,6 @@ function changeRecording(direction){
     {transform:'translateX(0)',opacity:1}
   ],{duration:155,easing:'ease-out'});
 }
-
-function enableEpisodeSwipes(area){
-  // On a Mac with natural scrolling, wheel deltas run opposite to finger motion.
-  // Ignore momentum after one step until the gesture ends.
-  let distance=0,last=-Infinity,locked=false,touch;
-  area.addEventListener('wheel',e=>{
-    if(e.ctrlKey||e.metaKey)return;
-    const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
-    const dy=e.shiftKey&&!e.deltaX?0:e.deltaY;
-    if(Math.abs(dx)<=Math.abs(dy)*1.4)return;
-    if(e.cancelable)e.preventDefault();
-    if(e.timeStamp-last>155){
-      distance=0;
-      locked=false;
-    }
-    last=e.timeStamp;
-    if(locked)return;
-    distance-=dx*(e.deltaMode===1?16:e.deltaMode===2?area.clientWidth:1);
-    if(Math.abs(distance)>=45){
-      locked=true;
-      changeRecording(Math.sign(distance));
-    }
-  },{passive:false});
-  area.addEventListener('touchstart',e=>{
-    touch=e.touches.length===1?e.touches[0]:null;
-  },{passive:true});
-  area.addEventListener('touchcancel',()=>{touch=null});
-  area.addEventListener('touchend',e=>{
-    if(!touch)return;
-    const end=e.changedTouches[0];
-    const dx=end.clientX-touch.clientX,dy=end.clientY-touch.clientY;
-    touch=null;
-    if(Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.4)changeRecording(Math.sign(dx));
-  },{passive:true});
-}
-enableEpisodeSwipes(episode);
 
 function episodeRow(r,index){
   const head=element('button',undefined,'row episode-row');
