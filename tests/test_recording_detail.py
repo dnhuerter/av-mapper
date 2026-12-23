@@ -171,24 +171,34 @@ def test_script_of_the_episode_without_a_direct_match(tmp_path):
     assert recording.latest_season({"S01E09.wav": {}, "S02E05.wav": {}}) == 2
 
 
-def test_room_needs_evidence(tmp_path):
+def test_location_needs_evidence(tmp_path):
     def ask(**project):
         (tmp_path / "project_index.json").write_text(json.dumps(project))
-        return recording.room_of(tmp_path, "S02E05.wav", {"recorded_at": "2026-11-10T10:00"}, ["Person A"])
+        return recording.known_place(tmp_path, "S02E05.wav", {"recorded_at": "2026-11-10T10:00"}, ["Person A"])
     assert ask() == ""
-    assert ask(plan=[{"date": "2026-11-10", "location": "Tonstudio"}]) == "Studio"
-    assert ask(plan=[{"date": "2026-11-11", "location": "Tonstudio"}]) == ""
-    assert ask(documents=[{"name": "S02E05 Ferry", "kind": "script", "places": ["Zuhause"]}]) == "Home"
-    assert ask(plan=[{"date": "2026-11-10", "location": x} for x in ("Studio", "Home")]) == ""
+    assert ask(plan=[{"date": "2026-11-10", "location": "Leipzig"}]) == "Leipzig"
+    assert ask(plan=[{"date": "2026-11-11", "location": "Leipzig"}]) == ""
+    assert ask(plan=[{"date": "2026-11-10", "location": x} for x in ("Leipzig", "Halle")]) == ""
+    script = {"name": "S02E05 Ferry", "kind": "script"}
+    assert ask(documents=[dict(script, places=["Zuhause"])]) == "Home"
+    assert ask(documents=[dict(script, places=["Leipzig"])]) == ""  # where the story is set
     (tmp_path / "voices.json").write_text(json.dumps({"Person A": {"records_at": "home"}}))
     assert ask() == "Home"
-    assert recording.recorded_with({"source": "studio"}, {}, "Home") == "Home studio"
-    assert recording.recorded_with({"source": "studio"}, {}) == ""  # any clean WAV without a device
-    assert recording.recorded_with({"source": "field_recorder", "device": "ZOOM F6"}, {}, "Home") == "ZOOM F6"
-    assert recording.recorded_with({"source": "messenger", "source_app": "whatsapp"}, {}) == "WhatsApp"
-    assert recording.recorded_with({"source": "voice_memo"}, {}) == "Phone"
-    assert recording.recorded_with({"source": "field_recorder"}, {"device_group": "zoom"}) == "Zoom recorder"
-    assert recording.recorded_with({"source": "remote", "source_app": "zoom"}, {}) == "Zoom call"
+
+
+def test_location_and_device_lines():
+    studio, field = {"source": "studio"}, {"source": "field_recorder"}
+    walk = {"places": ["outdoors_nature", "outdoors_urban", "outdoors_nature"]}
+    assert recording.location(studio, {"room": {"place": "small_room", "reverb": "dry"}}, "Home") == "Home studio"
+    assert recording.location(studio, {}) == ""  # a clean WAV proves no studio
+    assert recording.location(field, walk) == "Outdoors: nature & street"
+    assert recording.location(field, walk, "Leipzig") == "Leipzig, outdoors: nature & street"
+    assert recording.device(studio, {}) == ""
+    assert recording.device(dict(field, device="ZOOM F6"), {}) == "ZOOM F6"
+    assert recording.device(field, {"device_group": "zoom"}) == "Zoom recorder"
+    assert recording.device({"source": "messenger", "source_app": "whatsapp"}, {}) == "WhatsApp"
+    assert recording.device({"source": "voice_memo"}, {}) == "Phone"
+    assert recording.device({"source": "remote", "source_app": "zoom"}, {}) == "Zoom call"
 
 
 def test_plans_name_the_episodes_they_date():

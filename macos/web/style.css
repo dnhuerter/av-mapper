@@ -324,9 +324,10 @@ button.file:hover{background:#16161409}
 .take-tab[aria-pressed=true],.take-tab:hover{color:var(--ink)}
 .take-tab[aria-pressed=true]{font-family:Heavy,sans-serif}
 .lane{flex:1;min-height:0;border:1px solid var(--line);border-radius:6px;background:#1616140a}
-.part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:#a29e93}
+.part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:#969286}
 .envelope{flex:1 1 0;height:0;min-height:0;width:100%;display:block;margin:8px 0}
 .envelope path{fill:currentColor}
+.active .envelope{color:#57544c}
 .part.active{overflow:hidden}
 .part .quiet{margin:auto!important;padding:8px!important;text-align:center;font-size:13px}
 .part-name{height:32px;line-height:32px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;border-bottom:1px solid var(--line)}
@@ -340,7 +341,7 @@ button.file:hover{background:#16161409}
 .track+.track{margin-top:6px}
 .track+.track.group{margin-top:30.4px}
 .track-name{display:none;flex:0 0 34%;line-height:30px;padding:0 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.track-body{flex:1;position:relative;overflow:hidden;color:#8f8b80;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+.track-body{flex:1;position:relative;overflow:hidden;color:#858176;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--ink);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin:0}

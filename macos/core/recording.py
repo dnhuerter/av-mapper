@@ -26,8 +26,8 @@ from snapshot import AUDIO, VIDEO, files, ident, load, pretty
 
 BINS = 12000
 RATE = 8000
-PLACES = {'small_room':'Small room', 'hall':'Hall', 'public_space':'Public indoor space',
-          'outdoors_urban':'Outdoors, street', 'outdoors_nature':'Outdoors, nature'}
+PLACES = {'small_room':'Small room', 'hall':'Hall', 'public_space':'Public indoor space'}
+OUTDOORS = {'outdoors_urban':'street', 'outdoors_nature':'nature'}
 REVERB = {'dry':'Dry', 'reverberant':'Reverberant', 'very_reverberant':'Very reverberant'}
 
 
@@ -198,20 +198,35 @@ def script_text(cache, name, code=None):
 ROOMS = {'Home':re.compile(r'\b(home|homeoffice|zu ?hause|daheim|wohnung)\b',re.I),'Studio':re.compile(r'studio\b',re.I)}
 
 
-def room_of(cache, path, track, names):
-    """Home or studio, only from the plan of that day, the episode's script or the speakers' known places. The sound
-    does not tell: a treated bedroom is as dry as a studio, and any clean WAV has the source type studio."""
+def known_place(cache, path, track, names):
+    """City or place from the plan of that day, else home or studio from the episode's script or the speakers' profiles.
+    The sound does not tell: a treated bedroom is as dry as a studio, and any clean WAV has the source type studio."""
     project, day = load(cache/'project_index.json',{}), (track.get('recorded_at') or '')[:10]
+    planned = {e['location'] for e in project.get('plan') or [] if day and e.get('date')==day and e.get('location')}
+    if planned:
+        return planned.pop() if len(planned)==1 else ''
     code, voices = editorial.episode(path,track.get('script')), load(cache/'voices.json',{})
-    said = [[e.get('location') or '' for e in project.get('plan') or [] if day and e.get('date')==day],
-            [str(p) for d in project.get('documents') or [] if d.get('kind')=='script' and code
+    # Other places in a script are where the story is set, not where the host reads it.
+    said = [[str(p) for d in project.get('documents') or [] if d.get('kind')=='script' and code
              and editorial.episode(d['name'])==code for p in d.get('places') or []],
-            [str(p) for n in names for p in [(voices.get(n) or {}).get('records_at') or '',*((voices.get(n) or {}).get('locations') or {})]]]
+            [p for n in names for p in [(voices.get(n) or {}).get('records_at') or '',*((voices.get(n) or {}).get('locations') or {})]]]
     for places in said:
         found = {room for room,rx in ROOMS.items() for p in places if rx.search(p)}
         if found:
             return found.pop() if len(found)==1 else ''
     return ''
+
+
+def location(track, report, place=''):
+    """Known place first, then what the recording sounds like, all outdoor scenes in one go."""
+    heard = list(dict.fromkeys(report.get('places') or track.get('places') or [(report.get('room') or {}).get('place')]))
+    outside = [OUTDOORS[p] for p in heard if p in OUTDOORS]
+    if place=='Home' and track.get('source')=='studio':
+        place = 'Home studio'
+    parts = [place] if place else []
+    parts += [PLACES[p] for p in heard if p in PLACES and not (place and p=='small_room')]
+    parts += ['Outdoors: '+' & '.join(outside)] if outside else []
+    return ', '.join([*parts[:1],*(p[0].lower()+p[1:] for p in parts[1:])])
 
 
 DEVICES = {'field_recorder':'Field recorder', 'voice_memo':'Phone', 'messenger':'Voice message', 'camera':'Camera',
@@ -221,18 +236,15 @@ APPS = {'whatsapp':'WhatsApp', 'imessage':'iMessage', 'iphone_memo':'iPhone', 'a
         'zoom':'Zoom call', 'teams':'Teams call'}  # Zoom makes recorders too
 
 
-def recorded_with(track, report, place=''):
-    """The exact device if the file names it, else app or kind of device. A WAV without either could be anything, so
-    it only counts as a studio if the place is known."""
-    app, source = track.get('source_app') or report.get('source_app') or '', track.get('source') or ''
+def device(track, report):
+    """The exact device if the file names it, else app or kind of device. A plain WAV without either stays open."""
+    app = track.get('source_app') or report.get('source_app') or ''
     return (track.get('device') or report.get('device') or APPS.get(app,app.capitalize())
-            or DEVICES.get(report.get('device_group') or '') or DEVICES.get(source)
-            or ({'Home':'Home studio','Studio':'Studio'}.get(place,'') if source=='studio' else ''))
+            or DEVICES.get(report.get('device_group') or '') or DEVICES.get(track.get('source') or '') or '')
 
 
 def facts(track, report, place=''):
     quality, room = report.get('quality') or {}, report.get('room') or {}
-    where = [PLACES[p] for p in report.get('places') or track.get('places') or [room.get('place')] if p in PLACES]
     speakers = [s['name'] for s in report.get('speakers') or [] if s.get('name')] or track.get('people') or []
     score = quality.get('score') or track.get('score')
     rate, channels = report.get('sample_rate'), report.get('channels')
@@ -250,9 +262,9 @@ def facts(track, report, place=''):
             ('Level spread',number('level_spread_db','dB')),
             ('Room',REVERB.get(room.get('reverb'),'')),
             ('Speech',f"{report['speech_ratio']:.0%}" if report.get('speech_ratio') is not None else ''),
-            ('Voices',', '.join(speakers)),('Place',', '.join(dict.fromkeys(where))),
+            ('Voices',', '.join(speakers)),
             ('Recorded',(track.get('recorded_at') or '').replace('T',' ')[:16]),
-            ('Recorded with',recorded_with(track,report,place)),
+            ('Device',device(track,report)),('Location',location(track,report,place)),
             ('Format',' · '.join(f for f in form if f)),('Drive',track.get('drive') or '')]
     return [[k,v] for k,v in rows if v]
 
@@ -463,7 +475,7 @@ def detail(key, folders):
         source,device = detection.source_type(Path(path).name,{})
         track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,{})[0])
     speakers = [v['name'] for v in report.get('speakers') or [] if v.get('name')] or track.get('people') or []
-    result = dict(id=key,facts=facts(track,report,room_of(cache,path,track,speakers) if cache else ''),assignment=assignment(track,report),peaks=[],segments=[])
+    result = dict(id=key,facts=facts(track,report,known_place(cache,path,track,speakers) if cache else ''),assignment=assignment(track,report),peaks=[],segments=[])
     segments = transcript(cache,path,track) if cache else []
     interview = timeline.recording_kind(track)=='interview'  # never compared with a script
     code = editorial.episode(path,track.get('script'))
