@@ -19,7 +19,8 @@ Read this before changing code. Update it in the same pull request when a module
 | `timeline.py`, `projectmap.py` | Timeline and charts; project map |
 | `daw.py` | Rough cuts per DAW and AAF |
 | `sources.py`, `shares.py` | Local folders and external drives; shared Drive projects |
-| `storage.py`, `config.py` | Atomic writes and the index lock; settings |
+| `storage.py`, `config.py` | Atomic writes, reading saved JSON (`read_json`) and the index lock; settings |
+| `problems.py` | Errors: a warning in the log (`warn`), the macOS notification, announcing a stopped run |
 | `testrun.py` | Test drive and its report |
 | `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell |
 
@@ -35,7 +36,7 @@ Read this before changing code. Update it in the same pull request when a module
 ## Rules
 
 1. Search for an existing function before writing one. Episode codes, for example, are parsed only in `detection.py`.
-2. Never swallow an error silently. Report it, and leave the recording unprocessed so the next run retries it.
+2. Never swallow an error silently. Report it with `problems.warn`, and leave the recording unprocessed so the next run retries it.
 3. Every recognition mistake found in practice becomes a case in `benchmarks/run.py`, with made-up names.
 4. Original recordings are only read. Never rename, move or change them; link to them.
 5. No real names, project names, folders, IDs, mail addresses or logins in the repo.
