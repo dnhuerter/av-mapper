@@ -18,7 +18,7 @@ Up to twelve recordings appear individually. Larger timelines group older record
 
 Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. The selected take is red.
 
-Click the waveform, a transcript paragraph or a point marked off script to move the position in all three. With the waveform focused, the arrow keys move it by five seconds. Play or the space bar plays the recording from there and all three follow. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link have no Play button.
+Click the waveform, a transcript paragraph or a point marked off script to move the position in all three. With the waveform focused, the arrow keys move it by five seconds. The space bar plays the recording from there and stops it again, all three follow. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
 
 Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
 

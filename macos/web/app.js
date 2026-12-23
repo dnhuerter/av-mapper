@@ -420,11 +420,9 @@ function fillFile(){
   byId('story').replaceChildren(...[describe(row,track,info),row.note].filter(Boolean).map(t=>element('p',t)));
   drawFacts(info);
   drawFiles(info);
-  byId('player').hidden=!info.playable;
   drawWave();
   drawTracks();
   drawTranscript(info);
-  showPlaying();
 }
 function drawFacts(info){
   const {row,track}=opened,area=byId('facts');
@@ -521,21 +519,18 @@ function stopPlayback(){
 }
 function togglePlayback(){
   const {track,time,playing}=opened;
-  if(!details.get(track?.id)?.playable)return;
+  const info=detailOf(track);
+  if(!info.playable){
+    if(info.error)notice(info.error,4000);
+    return;
+  }
   if(playing)send('pause');
   else send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
-}
-function showPlaying(){
-  byId('play').setAttribute('aria-label',opened.playing?'Pause':'Play');
-  byId('play').querySelector('path').setAttribute('d',opened.playing?'M7 4h4v16H7zM14 4h4v16h-4z':'M7 3.5v17L20 12z');
 }
 function receivePlayback(info){
   if(info.id!==opened?.track?.id)return;
   if(info.error)notice(info.error,4000);
-  if(opened.playing!==info.playing){
-    opened.playing=info.playing;
-    showPlaying();
-  }
+  opened.playing=info.playing;
   if(info.time!==undefined)moveTo(info.time);
 }
 function seek(time){
@@ -555,7 +550,6 @@ function moveTo(time){
 function placeCursor(){
   const {track,time}=opened,share=track?.seconds?time/track.seconds:0;
   episode.style.setProperty('--at',share*100+'%');
-  byId('playTime').textContent=clock(time)+' / '+clock(track?.seconds||0);
   const part=byId('wave').querySelector('.active[role=slider]');
   if(!part)return;
   part.setAttribute('aria-valuenow',Math.round(time));
@@ -651,8 +645,6 @@ function drawTranscript(info){
   area.append(lines);
 }
 byId('all').onclick=()=>{closeEpisode();if(view!=='time')showPlot('time')};
-
-byId('play').onclick=togglePlayback;
 
 function changeRecording(direction){
   const next=opened?.track&&ordered[ordered.indexOf(opened.track)+direction];
@@ -891,9 +883,10 @@ window.addEventListener('keydown',e=>{
     changeRecording(e.key==='ArrowLeft'?-1:1);
     return;
   }
-  if(!episode.hidden&&e.key===' '&&!e.target.closest('button')){
+  // Space always plays and stops here, Enter still presses the focused button.
+  if(!episode.hidden&&e.key===' '){
     e.preventDefault();
-    togglePlayback();
+    if(!e.repeat)togglePlayback();
     return;
   }
   if(e.key!=='Escape')return;
