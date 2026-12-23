@@ -393,14 +393,18 @@ def quality(lv: list[tuple[float, float]], segments: list[dict], room: dict | No
             "level_spread_db": spread, "dnsmos": mos, "deductions": why}
 
 
-def looks_cut_off(segments: list[dict], duration_s: float | None) -> bool:
-    """Does the file end mid-sentence? Last speech segment runs to the end and has no sentence end.
-    shortcut: Whisper punctuation only, no real language understanding; check with an LLM later."""
+def looks_cut_off(segments: list[dict], duration_s: float | None) -> bool | None:
+    """True for a likely cut, False for a sentence ending, None for insufficient evidence."""
     spoken = [s for s in segments or [] if len((s.get("text") or "").strip()) >= 3]
     if not spoken or not duration_s:
-        return False
+        return None
     last = spoken[-1]
-    return float(last.get("end", 0)) >= duration_s - 1.5 and not re.search(r"[.!?…\"»“]$", last["text"].strip())
+    text = last["text"].rstrip(' "»“”’')
+    if text.endswith(("…", "...")):
+        return None
+    if text.endswith((".", "!", "?")):
+        return False
+    return True if float(last.get("end") or 0) >= duration_s - 1.5 else None
 
 
 def room_hint(tags: list[tuple[str, float]], c50: float | None = None) -> dict | None:
