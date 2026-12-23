@@ -1096,9 +1096,26 @@ function listProjects(projects){
 byId('archive').onclick=()=>toggleDrawer(!byId('photo').classList.contains('show'));
 byId('close').onclick=()=>toggleDrawer(false);
 const driveEntry=byId('driveEntry'),driveLink=byId('driveLink');
+let google;
+// The line takes the helper's place while a Drive link is being entered.
+function showGoogle(){
+  const shown=!!google&&!driveEntry.hidden;
+  byId('googleLine').hidden=!shown;
+  byId('helper').hidden=shown;
+  if(!shown)return;
+  const [text,action]={
+    off:['Private folder?','Connect Google'],
+    waiting:['Continue in your browser.','Start again'],
+    on:['Google is connected. I only see names.','Disconnect']
+  }[google];
+  byId('googleLine').querySelector('span').textContent=text;
+  byId('google').textContent=action;
+}
+byId('google').onclick=()=>send(google==='on'?'googleOff':'google');
 function editDrive(open){
   notice('');
   driveEntry.hidden=!open;
+  showGoogle();
   byId('docChoice').hidden=open;
   byId('drive').setAttribute('aria-expanded',String(open));
   if(open){
@@ -1192,6 +1209,7 @@ window.accept=(event,payload)=>{
   if(event==='cancelled')busy(false);
   if(event==='progress'&&!checking.hidden)showProgress(payload);
   if(event==='detail')receiveDetail(payload);
+  if(event==='google'){google=payload;showGoogle()}
   if(event==='playback')receivePlayback(payload);
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}

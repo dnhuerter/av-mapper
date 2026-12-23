@@ -39,6 +39,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var audioPaths=[String:String]()
     var player:(id:String,audio:AVAudioPlayer)?
     var playerTimer:Timer?
+    var signIn:Process?
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -101,7 +102,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         view.loadFileURL(web.appendingPathComponent("index.html"),allowingReadAccessTo:web)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ note:Notification) { for p in jobs.values where p.isRunning {p.terminate()} }
+    func applicationWillTerminate(_ note:Notification) { for p in Array(jobs.values)+[signIn].compactMap({ $0 }) where p.isRunning {p.terminate()} }
     func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
         decisionHandler(action.request.url?.standardizedFileURL == base.appendingPathComponent("web/index.html").standardizedFileURL ? .allow : .cancel)
     }
@@ -151,6 +152,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         switch action {
         case "init":
             showProjects()
+            showGoogle()
             let args = CommandLine.arguments
             if args.contains("--projects") || (!recent.isEmpty && !args.contains("--welcome")) {
                 emit("openProjects",true)
@@ -177,6 +179,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             }
             locations["docs"]=choice
             emit("picked",["field":"docs","value":"Google Drive · …"+String(choice.suffix(6))])
+        case "google":
+            connectGoogle()
+        case "googleOff":
+            disconnectGoogle()
         case let choice where choice.hasPrefix("detail:"):
             let id=String(choice.dropFirst(7))
             guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
@@ -237,6 +243,60 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             showProjects()
             if action=="background" {emit("openProjects",true)}
         default: break
+        }
+    }
+    // Builds without a Google client keep the line hidden and read Drive through the connected archive.
+    func showGoogle(){
+        guard FileManager.default.fileExists(atPath:base.appendingPathComponent("google_client.json").path) else{return}
+        emit("google",signIn != nil ? "waiting" : GoogleLogin.connected ? "on" : "off")
+    }
+    func google(_ arguments:[String],input:String?=nil,done:@escaping([String:Any]?)->Void) -> Process {
+        let p=Process(), out=Pipe()
+        p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        p.arguments=["-I","-B",base.appendingPathComponent("core/google_login.py").path]+arguments
+        p.standardInput=pipe(input)
+        p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        DispatchQueue.global(qos:.userInitiated).async {
+            var result:[String:Any]?
+            if (try? p.run()) != nil {
+                result=readSnapshot(out.fileHandleForReading){ _ in }
+                p.waitUntilExit()
+            }
+            DispatchQueue.main.async { done(result) }
+        }
+        return p
+    }
+    func pipe(_ text:String?) -> Any {
+        guard let text=text else {return FileHandle.nullDevice}
+        let input=Pipe()
+        input.fileHandleForWriting.write(Data(text.utf8))
+        input.fileHandleForWriting.closeFile()
+        return input
+    }
+    func connectGoogle(){
+        // A second click starts over, for example after the browser tab was closed.
+        if let old=signIn,old.isRunning {old.terminate()}
+        var p:Process!
+        p=google([]) { result in
+            guard self.signIn === p else{return}
+            self.signIn=nil
+            let token=result?["refresh_token"] as? String
+            let saved=token.map(GoogleLogin.save) ?? false
+            self.showGoogle()
+            if saved {NSApp.activate(ignoringOtherApps:true)}
+            else {self.emit("driveError",result?["error"] as? String ?? (token==nil ? "Google sign-in could not start." : "The keychain did not accept the sign-in."))}
+        }
+        signIn=p
+        showGoogle()
+    }
+    func disconnectGoogle(){
+        let token=GoogleLogin.token
+        GoogleLogin.clear()
+        showGoogle()
+        _=google(["--revoke"],input:token ?? "") { result in
+            if result?["revoked"]==nil {
+                self.emit("driveError","Removed from this Mac. Google could not be reached, so also remove avmapper at myaccount.google.com/connections.")
+            }
         }
     }
     // Waveform, facts and transcript of one recording. Read on request and never saved.
@@ -328,14 +388,16 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             runningKeys[paths]=recent.first(where:{($0["paths"] as? [String])==paths})?["key"] as? String ?? UUID().uuidString
         }
         let drive = paths.first?.hasPrefix("drive:") == true
-        let python = drive ? "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3" : "/usr/bin/python3"
-        if drive, let archive = prefs.string(forKey:"archive") {
+        let google = drive ? GoogleLogin.token : nil
+        let python = drive && google==nil ? "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3" : "/usr/bin/python3"
+        if let google=google {p.standardInput=pipe(google)}
+        else if drive, let archive = prefs.string(forKey:"archive") {
             var env = ProcessInfo.processInfo.environment
             env["AVMAPPER_PREVIEW_ROOT"] = URL(fileURLWithPath:archive).deletingLastPathComponent().path
             p.environment = env
         }
         p.executableURL=URL(fileURLWithPath:python)
-        p.arguments=[drive ? "-E" : "-I","-B",base.appendingPathComponent("core/snapshot.py").path]+(catalogOnly ? [] : ["--progress"])+paths
+        p.arguments=[drive && google==nil ? "-E" : "-I","-B",base.appendingPathComponent("core/snapshot.py").path]+(catalogOnly ? [] : ["--progress"])+(google==nil ? [] : ["--google"])+paths
         p.standardOutput=out;p.standardError=FileHandle.nullDevice
         DispatchQueue.global(qos:.userInitiated).async {
             let result:[String:Any]?
@@ -360,6 +422,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 guard var snapshot=result,snapshot["rows"] != nil else{
                     self.failures.insert(paths)
                     self.showProjects()
+                    if result?["signedOut"] != nil {
+                        GoogleLogin.clear()
+                        self.showGoogle()
+                    }
                     guard active else{return}
                     self.emit(drive ? "driveError" : "error",result?["error"] as? String ?? "Project unavailable. Check your folders.")
                     return
