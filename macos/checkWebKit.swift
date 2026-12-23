@@ -71,7 +71,7 @@ final class Checker: NSObject,WKNavigationDelegate {
         swipe(64);
         swipe(68);
         if(get('#episodeTitle').textContent!==payload.rows[previous.row].name)throw Error('swipe');
-        if(getComputedStyle(get('#files [aria-current] b')).color!=='rgb(190, 38, 22)')throw Error('recording color');
+        if(getComputedStyle(get('#files [aria-current] b')).color!=='rgb(22, 22, 20)')throw Error('recording color');
         await wait(200);
         swipe(-75);
         if(get('#episodeTitle').textContent!==payload.rows[ordered.at(-1).row].name)throw Error('swipe back');

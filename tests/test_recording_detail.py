@@ -76,11 +76,11 @@ def test_script_line_names_what_is_missing():
 
 def test_script_status_from_the_review(tmp_path):
     take = {"Show_S02E05.wav": {"transcript": "x", "source": "studio"}}
-    status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "", None)  # noqa: E731
+    status = lambda: recording.script_status(tmp_path, "Show_S02E05.wav", take["Show_S02E05.wav"], "", "S02E05 Ferry.docx")  # noqa: E731
     review = {"status": "matched", "remaining": 0, "script": "S02E05 Ferry"}
     (tmp_path / "archive_index.json").write_text(json.dumps(take))
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": review}))
-    assert status() == ("", False)  # reaching the end does not prove the middle
+    assert status() == ("Read to the end of script: S02E05 Ferry", False)  # that does not prove the middle
     (tmp_path / "script_review.json").write_text(json.dumps({"S2E5": {**review, "read": 0.95}}))
     assert status() == ("Full recording of script: S02E05 Ferry", True)
     # Several takes: the review cannot say what this one holds.
@@ -115,6 +115,15 @@ def test_facts_name_muted_pauses_and_a_short_format():
     assert rows == {"Noise floor": "Pauses are muted", "Format": "48 kHz · 16-bit · Mono"}
 
 
+def test_script_of_the_episode_without_a_direct_match(tmp_path):
+    (tmp_path / "project_index.json").write_text(json.dumps({"documents": [
+        {"name": "S02E05 Ferry", "kind": "script"}, {"name": "S02E05 Plan", "kind": "plan"}]}))
+    find = lambda archive: recording.episode_script(tmp_path, archive, "S02E05.wav", {})  # noqa: E731
+    assert find({"S02E05.wav": {}}) == "S02E05 Ferry"
+    assert find({"S02E05 new.wav": {"script": "S02E05 Final"}}) == "S02E05 Final"
+    assert recording.latest_season({"S01E09.wav": {}, "S02E05.wav": {}}) == 2
+
+
 def test_cut_deadline_and_document_links(tmp_path):
     from datetime import date
 
@@ -122,8 +131,11 @@ def test_cut_deadline_and_document_links(tmp_path):
     item = "<item><title>S2E{n} X</title><pubDate>{d} 2026 06:00:00 +0000</pubDate></item>"
     items = "".join(item.format(n=n, d=d) for n, d in ((1, "Fri, 06 Nov"), (2, "Fri, 20 Nov"), (3, "Fri, 04 Dec")))
     (tmp_path / "feed.xml").write_text(f"<rss><channel>{items}</channel></rss>")
-    assert recording.cut_due(tmp_path, "S2E4", date(2026, 12, 5)) == "2026-12-11"
-    assert recording.cut_due(tmp_path, "S2E3", date(2026, 12, 5)) == ""
+    assert recording.cut_due(tmp_path, "S2E4", 2, date(2026, 12, 5)) == "2026-12-11"
+    assert recording.cut_due(tmp_path, "S2E3", 2, date(2026, 12, 5)) == ""
+    (tmp_path / "feed.xml").write_text(f"<rss><channel>{items.replace('S2E1 ', '').replace('S2E2 ', '').replace('S2E3 ', '')}</channel></rss>")
+    assert recording.cut_due(tmp_path, "S2E4", 2, date(2026, 12, 5)) == "2026-12-11"  # no season in the feed
+    assert recording.cut_due(tmp_path, "S1E4", 2, date(2026, 12, 5)) == ""
     links = snapshot.document_links([("a/Script", "id-0123456789"), ("b/Script", "id-9876543210"), ("Plan", None)])
     assert links == {"a/Script": "id-0123456789", "b/Script": "id-9876543210"}  # two copies: the file name alone is no link
 
@@ -160,7 +172,9 @@ def test_session_axis_dropout_and_aaf(tmp_path, monkeypatch):
     target, before = tmp_path / "Session.aaf", Path(paths[0]).read_bytes()
     assert recording.export_aaf(target, info["id"], cache) == {"saved": 2, "clock": True}
     with aaf2.open(str(target)) as f:
-        slots = [list(s.segment.components) for s in next(f.content.compositionmobs()).slots]
+        comp = next(f.content.compositionmobs())
+        assert [s.segment.length for s in comp.slots] == [12 * 48000, 10 * 48000]
+        slots = [list(s.segment.components) for s in comp.slots]
     assert [[c.length for c in parts] for parts in slots] == [[12 * 48000], [2 * 48000, 8 * 48000]]
     assert Path(paths[0]).read_bytes() == before
     Path(paths[0]).unlink()

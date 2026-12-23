@@ -209,7 +209,9 @@ def same_audio(one, two):
     a,b = starts(one),starts(two)
     shifts = [b[k]-a[k] for k in sorted(a.keys()&b.keys(),key=a.get)]
     steps = [abs(y-x)<.5 for x,y in zip(shifts,shifts[1:])]
-    return sum(steps)*4>=len(steps)*3 if len(steps)>=10 else None
+    # In between it could be either, so say nothing.
+    share = sum(steps)/len(steps) if len(steps)>=10 else .6
+    return True if share>=.75 else False if share<=.5 else None
 
 
 def read_before(cache, archive, path, track, code):
@@ -254,9 +256,24 @@ def purpose(path, track, voices, seconds, full=False, again=None):
     return what+(', part '+part[1] if part else '')+('.' if code else '. Not assigned to an episode yet.')
 
 
+def plain(title):
+    return re.sub(r'\.(txt|md|docx?|pdf)$','',title,flags=re.I)
+
+
+def episode_script(cache, archive, path, track):
+    """The script of a recording, else the one its episode has: on another take or in the project documents."""
+    code = editorial.episode(path,track.get('script'))
+    if track.get('script') or not code:
+        return track.get('script')
+    names = [t['script'] for p,t in archive.items() if t.get('script') and editorial.episode(p,t['script'])==code]
+    names = names or [d['name'] for d in load(cache/'project_index.json',{}).get('documents',[])
+                      if d.get('kind')=='script' and editorial.episode(d['name'])==code]
+    return max((Path(n).name for n in names),key=detection.script_rank,default=None)
+
+
 def script_line(title, share, remaining, body=(), said=()):
     """How much of the script is on the recording. Passages can only be named while the script text is here."""
-    title = re.sub(r'\.(txt|md|docx?|pdf)$','',title,flags=re.I)
+    title = plain(title)
     if share>=.9 and not remaining:
         return 'Full recording of script: '+title
     if share<.1:
@@ -291,10 +308,18 @@ def script_status(cache, path, track, text, title):
         if len(takes)==1 and review.get('status')=='matched':
             title = title or review.get('script')
             share, remaining = review.get('read') or 0, review.get('remaining')
+            if 'read' not in review and remaining==0 and title:  # reviews before `read` only know the ending
+                return 'Read to the end of script: '+plain(title), False
     return script_line(title,share,remaining,body,said) if title else '', share>=.9 and not remaining
 
 
-def cut_due(cache, code, today=None):
+def latest_season(archive):
+    """A feed without season numbers plans the season that is being produced."""
+    codes = [editorial.episode(p,t.get('script')) for p,t in archive.items()]
+    return max((int(c[1:].split('E')[0]) for c in codes if c),default=None)
+
+
+def cut_due(cache, code, latest, today=None):
     """Deadline for the final cut from the feed the nightly run saved. No network here."""
     feed = cache/'feed.xml'
     if not code or not feed.is_file():
@@ -306,7 +331,7 @@ def cut_due(cache, code, today=None):
         plan = releases.make_plan(releases.releases(feed.read_text(encoding='utf-8')),today or date.today(),releases.lead_days())
     except (ValueError,SyntaxError):  # a broken feed is an XML ParseError, a SyntaxError
         return ''
-    return next((e['cut'] for e in (plan or {}).get('next',[]) if f"S{e['season']}E{e['episode']}"==code),'')
+    return next((e['cut'] for e in (plan or {}).get('next',[]) if f"S{e['season'] or latest}E{e['episode']}"==code),'')
 
 
 def assignment(track, report):
@@ -353,7 +378,8 @@ def detail(key, folders):
     segments = transcript(cache,path,track) if cache else []
     interview = timeline.recording_kind(track)=='interview'  # never compared with a script
     code = editorial.episode(path,track.get('script'))
-    text, title = script_text(cache,track.get('script'),code) if segments and not interview else ('',track.get('script'))
+    title = episode_script(cache,archive,path,track) if cache else None
+    text, title = script_text(cache,title,code) if segments and not interview else ('',title)
     marks = on_script(segments,text) if text else [None]*len(segments)
     match = report.get('script_fidelity')
     if match is None and text:
@@ -368,7 +394,7 @@ def detail(key, folders):
     result['about'] = [t for t in (purpose(path,track,names,track.get('duration_s') or 0,done,again),line) if t]
     quality = (report.get('quality') or {}).get('score') or track.get('score') or 0
     result['ready'] = done and quality>=4 and report.get('cut_off') is False
-    result['due'] = cut_due(cache,code) if cache else ''
+    result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''
     result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():
         result['error'] = 'The original is not connected right now.'

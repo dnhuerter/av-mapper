@@ -164,6 +164,7 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
     tmp = Path(path).with_suffix(".aaf.part")
     with tempfile.TemporaryDirectory() as d, aaf2.open(str(tmp), "w") as f:
         comp = f.create.CompositionMob(title)
+        comp.usage = "Usage_TopLevel"
         f.content.mobs.append(comp)
         for name, items in _lanes(tracks).items():
             for ch in range(max(1, int(items[0]["channels"]))):
@@ -183,6 +184,7 @@ def aaf(path: Path, title: str, tracks: list[dict], ffmpeg: str = "ffmpeg", rate
                     seq.components.append(clip)
                     at = max(at, start) + clip.length
                     wav.unlink()
+                seq.length = at  # appending does not add up the length, and some programs then show an empty timeline
                 comp.create_sound_slot(edit_rate=rate).segment = seq
     tmp.replace(path)
     return True
