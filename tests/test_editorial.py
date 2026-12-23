@@ -40,8 +40,12 @@ class ScriptTest(unittest.TestCase):
         docs.append(("S1E7 other.txt", END))
         self.assertEqual(editorial.review(docs, {})["S1E7"], {"status": "ambiguous"})
         self.assertEqual(editorial.review(docs, {"S1E7.wav": {"transcript": paragraph("ending")}})["S1E7"]["script"], "S1E7 other.txt")
-        docs.append(("S1E7 third.txt", END+"\n"+BODY))  # fits the recording just as well
-        self.assertEqual(editorial.review(docs, {"S1E7.wav": {"transcript": paragraph("ending")}})["S1E7"], {"status": "ambiguous"})
+        heard = {"S1E7.wav": {"transcript": paragraph("ending")}}
+        both = editorial.review([*docs, ("S1E7 third.txt", BODY+"\n"+END)], heard)["S1E7"]
+        self.assertEqual(both, {"status": "ambiguous"})  # they differ before the last heard passage
+        both = editorial.review([*docs, ("S1E7 third.txt", END+"\n"+BODY)], heard)["S1E7"]
+        self.assertEqual(both["status"], "ambiguous")  # they differ only after it: open, but fit for comparing
+        self.assertIn("text", both)
 
     def test_conflicting_episode_numbers_and_tiny_correction(self):
         self.assertIsNone(editorial.episode("S1E7.wav", "S2E7.txt"))

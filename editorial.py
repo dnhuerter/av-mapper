@@ -195,6 +195,11 @@ def review(scripts: list[tuple[str, str]], archive: dict) -> dict:
             tied = {t: v for t, v in tied.items() if fit[t] == max(fit.values())}
         if len(tied) > 1:
             results[key] = {"status": "ambiguous"}
+            bodies = [split_script(t)[0] for t in tied]
+            spoken = [[_words(p) for p in b[:coverage(b, takes[key])["last"]]] for b in bodies]
+            if spoken[0] and all(s == spoken[0] for s in spoken):  # same up to where the recording ends: either one will do
+                name, text = [*tied.values()][-1]
+                results[key].update(script=Path(name).name, text=text)
             continue
         (name, text), = tied.values()
         body, markers = split_script(text)
