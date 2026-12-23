@@ -352,7 +352,7 @@ def build_index(docs: list[tuple[str, str]]) -> dict:
         kind = classify(name, text)
         doc = {"name": name, "kind": kind, **facts(text)}
         if kind == "plan":
-            index["plan"] += parse_plan(text) or parse_freetext(text)
+            index["plan"] += [dict(e, document=name) for e in parse_plan(text) or parse_freetext(text)]
         if kind == "script":
             doc["setup"] = script_setup(name, text)
             index["homes"] = homes(text) | index["homes"]  # earlier documents win

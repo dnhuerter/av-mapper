@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; font-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>avmapper</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<main id="start">
+<section class="left">
+<header><button class="brand" id="startHome" aria-label="avmapper home">avmapper</button></header>
+<div class="intro">
+<h1><span><span>Your podcast.</span></span><span><i>Sorted.</i></span></h1>
+<p>Show me your files. I’ll take it from here.</p>
+</div>
+<section class="chooser">
+<div id="docChoice">
+<button class="choose" id="docs"><span class="mono">01</span><span>Where are your documents?<small></small></span></button>
+<button id="drive" title="Paste a Google Drive folder link" aria-label="Paste Google Drive folder link" aria-controls="driveEntry" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8a4.6 4.6 0 0 0 6.6 0l3.2-3.2a4.6 4.6 0 0 0-6.5-6.5L11.5 6M14 10.2a4.6 4.6 0 0 0-6.6 0l-3.2 3.2a4.6 4.6 0 0 0 6.5 6.5l1.8-1.9"/></svg></button>
+</div>
+<form id="driveEntry" hidden>
+<span class="mono">01</span>
+<input id="driveLink" type="text" autocomplete="off" spellcheck="false" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link">
+<button type="submit" aria-label="Use Drive folder">→</button>
+<button type="button" id="cancelDrive" aria-label="Cancel">×</button>
+</form>
+<button class="choose" id="audio"><span class="mono">02</span><span>Where are your audio files?<small></small></span></button>
+<p id="helper">All in one place? Just pick one folder.</p>
+</section>
+<div class="actions">
+<button id="scan">New project <span aria-hidden="true">→</span></button>
+<div id="folderHint" class="hint" role="status" aria-live="polite"></div>
+<div id="projectUndo" class="hint" hidden><span role="status">Removed from list.</span> <button id="undoRemove"><i>Undo</i></button></div>
+</div>
+</section>
+<div id="photo"><img alt="SD card on a red background" src="card.png">
+  <button id="archive" aria-controls="drawer" aria-expanded="false"><span class="card-label"><span>Open <i>project</i></span><span aria-hidden="true">↗</span></span></button>
+  <div id="checking" hidden>
+    <div class="check-copy">
+      <div class="card-label">Checking <i>your files…</i></div>
+      <div id="checkLine" role="progressbar" aria-label="Recordings checked"><span></span></div>
+      <p id="checkStep" role="status"></p>
+      <div class="mono" id="checkCount"></div>
+      <div class="check-actions"><button id="backgroundScan">Run in background</button><button id="cancelScan">Cancel</button></div>
+    </div>
+  </div>
+  <aside id="drawer" aria-label="Projects" inert>
+    <div class="drawer-head"><span class="mono">On this Mac</span><button id="close" aria-label="Close projects">×</button></div>
+    <h2>Open <span><i>project.</i></span></h2>
+    <section id="projects"><div id="projectList"></div></section>
+  </aside>
+</div>
+
+</main>
+<main id="board" hidden>
+<div id="overview">
+<header><button class="brand" id="home" aria-label="avmapper home">avmapper</button><span id="mode" class="mono">Project overview</span><button id="refresh" aria-label="Refresh" title="Refresh">↻</button><button id="reset">Switch project <span>↗</span></button></header>
+<section class="headline"><h1><span><span id="title"></span></span><span><i id="total"></i></span></h1>
+<div id="meta"><div id="tracks"></div><div class="mono" id="stamp"></div></div></section>
+<!-- Material waits for field tests: drop the three `hidden` on #types, the slash and #fileTypes to bring it back. -->
+<nav aria-label="View"><button id="time" aria-pressed="true">Project</button><button id="types" hidden aria-pressed="false">Material</button><span id="legend" class="mono"></span></nav>
+</div>
+<div id="sheet">
+<section id="plot" aria-live="polite"></section>
+<section id="episode" hidden aria-labelledby="episodeTitle">
+  <header class="file-head">
+    <div><button class="brand" id="fileHome" aria-label="avmapper home">avmapper</button><p id="episodeMeta"></p></div>
+    <div><h2 id="episodeTitle"></h2></div>
+    <nav aria-label="File view"><button id="all">Project</button><span aria-hidden="true" hidden>/</span><button id="fileTypes" hidden>Material</button><button id="fileReset">Switch project <span>↗</span></button></nav>
+  </header>
+  <div id="episodeContent">
+    <section id="facts"></section>
+    <section id="files"></section>
+    <section id="stage"><div id="story"></div><div id="wave"></div></section>
+    <section id="lanes"></section>
+    <section id="transcript"></section>
+  </div>
+</section>
+</div>
+<section id="listing">
+<div class="row heading mono"><span>Episode</span><span>Title</span><span>Date</span><span>Duration</span><span>Status</span><span></span></div>
+<section id="rows"></section>
+<footer id="foot"></footer>
+</section>
+</main>
+<div id="driveError" hidden><span role="alert"></span><button aria-label="Dismiss Drive message">×</button></div>
+<div id="message" role="status" hidden></div>
+</body></html>
