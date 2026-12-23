@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import io
@@ -11,6 +12,7 @@ import smtplib
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -42,7 +44,7 @@ from project_docs import (build_index, match_by_name, match_plan, missed_recordi
 from report_mail import (LANG, TEXT, display_name, drives_text, feedback_digest, feedback_mail, headline,
                          mail_html, marks, missed_text, plain_html, session_text, status_text, story, subject,
                          update_summary)
-from storage import atomic_text
+from storage import atomic_text, index_lock
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -155,6 +157,7 @@ WHISPER_MODEL = _env_first(
     default="mlx-community/whisper-small-mlx",
 )
 
+TRANSCRIPTION_RUNS = 3  # after this many failed runs a recording is indexed without its text
 RETRIES = 3  # Drive hiccups (timeout, 5xx, rate limit, network): the client retries with backoff
 
 
@@ -356,7 +359,8 @@ def recording_key(source_id: str) -> str:
     return hashlib.sha256(source_id.encode("utf-8")).hexdigest()
 
 
-def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict]:
+def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict] | None:
+    """Timed text of a recording. None if the transcription failed, [] if it is not set up."""
     # Old stem-only entries cannot reliably be attributed to an original. Leave them untouched.
     key = recording_id or recording_key(f"file:{audio_path.resolve()}")
     cache_dir = CACHE_DIR / "transcripts" / "by-id"
@@ -409,9 +413,9 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
         if isinstance(segments, list):
             atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
             return segments
-    except Exception:
-        return []
-    return []
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"Transcription failed for {audio_path.name}: {(getattr(exc, 'stderr', '') or str(exc)).strip()[-300:]}")
+    return None
 
 
 def _extract_script_anchor_quote(comment_text: str, script_text: str | None) -> str:
@@ -679,11 +683,32 @@ def send_email(subject: str, body: str, picture: bytes | None = None, html_body:
                                    or not isinstance(exc, smtplib.SMTPException)):
                     raise recall_delivery.DeliveryUnknown from exc
                 raise
-            accepted = not refused
+            accepted = True  # raises if nobody was accepted; a resend would reach the others twice
+            if refused:
+                print(f"Mail refused for {len(refused)} of the receivers")
     except (OSError, ValueError) as exc:
         # SMTP may fail on QUIT after the server has already accepted the message.
         print(f"Mail transport error ({type(exc).__name__})")
     return accepted
+
+
+def send_or_keep(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
+                 chart: bytes | None = None) -> None:
+    """Send a mail that is only written once. If the server is unreachable, keep it for the next run."""
+    if send_email(subject, body, picture, html_body, chart=chart) or not (EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
+        return
+    pack = lambda data: base64.b64encode(data).decode() if data else None  # noqa: E731
+    atomic_text(CACHE_DIR / "mail-outbox" / f"{time.time_ns()}.json", json.dumps(
+        {"subject": subject, "body": body, "picture": pack(picture), "html": html_body, "chart": pack(chart)}))
+
+
+def resend_mails() -> None:
+    for path in sorted((CACHE_DIR / "mail-outbox").glob("*.json")):
+        mail = json.loads(path.read_text(encoding="utf-8"))
+        picture, chart = (base64.b64decode(mail[k]) if mail[k] else None for k in ("picture", "chart"))
+        if not send_email(mail["subject"], mail["body"], picture, mail["html"], chart=chart):
+            return
+        path.unlink()
 
 
 def load_project_index(service, script_texts: list | None = None, scripts: list | None = None) -> dict:
@@ -699,7 +724,7 @@ def load_project_index(service, script_texts: list | None = None, scripts: list 
                 text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
                 sources.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text, f))
             elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / f["folder"] / name)
+                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / (recording_key(f["id"]) + Path(name).suffix.lower()))
                 sources.append((f["folder"] + name, read_text(local), f))
         except Exception as exc:
             print(f"Project document skipped ({name}): {exc!r}")
@@ -813,7 +838,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     shown = [p["report"].get("display_name") or p["file"].get("name") for p in processed]
     body = "\n\n――――――――――\n\n".join(parts) + "\n"
     if not archive:
-        send_email(subject(shown), body + f"\n{search.FOOTER}\n")
+        send_or_keep(subject(shown), body + f"\n{search.FOOTER}\n")
         return
     new = []
     for group in by_session.values():  # who recorded what with whom: plan names, else known voices, in track order
@@ -847,7 +872,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
                           extra=questions.checklist_html(checks or [], counts, archive, LANG),
                           summary=update_summary([k for k, _, _ in new], len(processed), LANG),
                           rows=rows, chart=bool(chart))
-    send_email(subject(shown), body, picture, html_body, chart=chart)
+    send_or_keep(subject(shown), body, picture, html_body, chart=chart)
 
 
 def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
@@ -855,7 +880,7 @@ def notify_feedback_email(episode_name: str, entries: list[dict]) -> None:
     if not items:  # only resolved points or notes for someone else: no mail
         return
     subj, text, html_body = feedback_mail(episode_name, items)
-    send_email(subj, text, html_body=html_body)
+    send_or_keep(subj, text, html_body=html_body)
 
 
 def sync_episode_feedback(
@@ -887,7 +912,7 @@ def sync_episode_feedback(
     if not new_raw:
         return {"feedback_file": str(feedback_file) if feedback_file.exists() else None, "new_count": 0}
 
-    segments = transcribe_with_segments(audio_path, recording_id)
+    segments = transcribe_with_segments(audio_path, recording_id) or []
 
     resolved_script_text = script_text
     if not resolved_script_text and ep_dir.exists():
@@ -1062,11 +1087,21 @@ def resolve_mirrors(items: list[dict]) -> None:
                 item["mirror"] = path
 
 
-def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: set) -> list[dict]:
-    """Step 3: prepare new recordings. Completion is recorded only after indexing."""
+def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: set,
+                attempts: dict | None = None) -> list[dict]:
+    """Step 3: prepare new recordings. Completion is recorded only after indexing.
+    attempts: failed runs per recording, updated in place. Each failure is announced once."""
+    attempts = {} if attempts is None else attempts
     seen_ids = set(seen_ids)  # deduplicate this batch without acknowledging it on disk
     processed: list[dict] = []
     failed: list[str] = []
+
+    def fail(item, kind=""):
+        entry = kind + item["id"]
+        attempts[entry] = attempts.get(entry, 0) + 1
+        if attempts[entry] == 1:
+            failed.append(item["name"])
+
     if RECORDINGS_DIR and any("mirror" not in f and not f.get("path") for f in new_items):
         resolve_mirrors(new_items)
     for item in new_items:
@@ -1088,10 +1123,19 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                 local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
             except (HttpError, HttpLib2Error, OSError) as exc:
                 print(f"Drive download failed ({type(exc).__name__}). Retrying on the next scan.")
-                failed.append(name)
+                fail(item)
                 continue
         segments = transcribe_with_segments(local_audio, key)
+        # A file that never transcribes (damaged, no sound) must not stay out of the index forever.
+        if segments is None and attempts.get("text:" + file_id, 0) < TRANSCRIPTION_RUNS - 1:
+            fail(item, "text:")
+            continue
+        segments = segments or []
         report = describe(local_audio, scripts, segments)
+        if (item.get("path") or mirrored) and not Path(local_audio).is_file():
+            print(f"{name} disappeared while it was read. Retrying on the next scan.")
+            fail(item)
+            continue
         report["recording_id"] = key
         report["_source_folder"] = str(local_audio.parent) if item.get("path") else item.get("parent_id") or item.get("folder", "")
         if not report.get("recorded_at") and item.get("createdTime"):  # no date in the file or its name: the upload day
@@ -1112,11 +1156,12 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                     target_script.write_bytes(data if isinstance(data, bytes) else str(data).encode("utf-8"))
                     local_script = target_script
                 else:
-                    target_script = DOWNLOAD_DIR / (s_name if Path(s_name).suffix else f"{s_name}{s_ext}")
+                    safe = re.sub(r'[\\/:]+', "_", s_name)  # names from a shared folder must not lead out of downloads
+                    target_script = DOWNLOAD_DIR / (safe if Path(safe).suffix else f"{safe}{s_ext}")
                     local_script = download_file(service, matched_script["id"], target_script)
             except (HttpError, HttpLib2Error, OSError) as exc:
                 print(f"Drive script download failed ({type(exc).__name__}). Retrying on the next scan.")
-                failed.append(name)
+                fail(item)
                 continue
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
@@ -1126,12 +1171,14 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
 
         report["script_fidelity"] = script_fidelity(segments, script_text)
         seen_ids.add(file_id)
+        attempts.pop(file_id, None)
+        attempts.pop("text:" + file_id, None)
         processed.append({"file": item, "script": matched_script, "local_script": local_script, "script_text": script_text,
                           "report": report, "original": local_audio,
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
     if failed:
-        notify_macos("avmapper: Drive error", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
+        notify_macos("avmapper: not readable yet", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
     return processed
 
 
@@ -1381,6 +1428,12 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
 
 
 def main() -> None:
+    with index_lock(CACHE_DIR):  # Recall must not change the index while this run holds an older copy of it
+        scan()
+
+
+def scan() -> None:
+    resend_mails()
     service = None if LOCAL_ONLY else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     state = load_seen_state()
@@ -1405,8 +1458,12 @@ def main() -> None:
         review_scripts(script_texts, archive, [])
         print("No new audio recordings found.")
         return
-    processed = process_new(service, new_items, scripts, seen_ids)
+    attempts = state.pop("attempts", {})
+    processed = process_new(service, new_items, scripts, seen_ids, attempts)
+    if attempts:
+        state["attempts"] = attempts
     if not processed:  # e.g. a video still waiting for its local mirror
+        save_seen_state(state)
         return
 
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)

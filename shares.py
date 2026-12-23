@@ -91,7 +91,7 @@ def discover(folders: list[dict], projects: dict) -> list[str]:
             known[f["id"]] = mine
             continue
         # the name goes into mail subjects: plain characters only, unique, so Recall can tell projects apart
-        base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip() or "Project"
+        base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip(" .") or "Project"
         name, i = base, 2
         while name in names:
             name, i = f"{base} {i}", i + 1

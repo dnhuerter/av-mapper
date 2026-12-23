@@ -12,20 +12,12 @@ import re
 from pathlib import Path
 
 from daw import PROJECT_FILES
+from detection import code
 
 AUDIO = {".wav", ".aif", ".aiff", ".mp3", ".m4a", ".flac", ".aac", ".ogg"}
 # folder name -> role; the first folder on a file's path that matches decides
 ROLES = [("master", re.compile(r"master", re.I)), ("music", re.compile(r"musi[ck]|sfx|sound ?design|score", re.I)),
          ("ads", re.compile(r"(^|[^a-z])ads?([^a-z]|$)|werbung|sponsor", re.I)), ("archive", re.compile(r"archiv", re.I))]
-CODE = re.compile(r"(?<![a-z])s0*(\d{1,2})[\s_.-]*e0*(\d{1,3})(?!\d)", re.I)
-SHORT = re.compile(r"(?<![a-z])e(\d)(\d{2})(?!\d)", re.I)  # "E505" = season 5, episode 5
-
-
-def code(text: str) -> str | None:
-    """Episode code in a name, normalised: "SHOW_S05_E01", "S5E1", "E501" -> "S5E1"."""
-    m = CODE.search(text) or SHORT.search(text)
-    return f"S{int(m[1])}E{int(m[2])}" if m else None
-
 
 GENERIC = set("""kopie copy version final finale skript script draft entwurf folge episode staffel season teststaffel
 korrektur korrekturen master steady ready take bounce edit schnitt""".split())

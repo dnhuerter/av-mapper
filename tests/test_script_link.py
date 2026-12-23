@@ -34,6 +34,19 @@ class ScriptLinkTest(unittest.TestCase):
         for name in ("ABC S2E8 Glück am Meer Teil1", "DEF S2E7 Glück am Meer Teil1"):
             self.assertIsNone(match_script(TAKE, [{"name": name}])["script"])
 
+    def test_episode_number_without_show_code(self):
+        def found(take, *names):
+            return (match_script(take, [{"name": n} for n in names])["script"] or {}).get("name")
+        for take, wrong in (("Folge 13.wav", "Folge 12 Der Hafen"), ("S05E04 Host.wav", "S05E05 Host"),
+                            ("S5E4 Interview.wav", "S5E5 Interview"), ("Ep 3 Berlin.wav", "Ep 4 Berlin"),
+                            ("Staffel 1 Folge 4 Berlin.wav", "S02E04 Berlin")):
+            self.assertIsNone(found(take, wrong), take)
+        for take in ("S5E4.wav", "s05_e04_Host.wav", "Folge 4.wav", "Folge_4_Host.wav", "Ep04.wav", "E04 Host.wav",
+                     "Staffel 5 Folge 4.wav", "Season 5 Episode 4.wav"):
+            self.assertEqual(found(take, "SHOW_S05_E04_Hafen", "SHOW_S05_E05_Wald"), "SHOW_S05_E04_Hafen", take)
+        self.assertIsNone(found("Folge 4.wav", "S04E04 Meer", "S05E04 Hafen"))  # season unknown: ask, never guess
+        self.assertIsNone(found("ZOOM0004_Tr1.WAV", "Folge 4 Hafen"))
+
     def test_identical_priority_copies_remain_ambiguous(self):
         scripts = [{"name": SCRIPT, "id": i} for i in ("one", "two")]
         self.assertEqual(match_script(TAKE, scripts)["reason"]["code"], "tie")

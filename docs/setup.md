@@ -70,4 +70,6 @@ A big documentary drive can take a night: the window shows the progress, and the
 
 To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same mail app password), copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.recall.plist`. It checks the inbox every 5 minutes over IMAP and answers only replies from your own receiver address.
 
+While the daily run is working, Recall still answers searches. Answers to check list questions wait until the run is done, so nothing gets overwritten.
+
 Recall keeps pending replies in the project's private `.cache/recall-outbox/` directory. A rejected reply stays unanswered and reuses the prepared text on the next run. After an interrupted SMTP submission, Recall checks the IMAP folder marked `\Sent` for the same Message-ID. It waits at least ten minutes before retrying an absent message. If the folder cannot be checked, the reply remains pending and Recall logs a warning. A confirmed submission removes the reply text. Only a receipt remains until IMAP confirms the Answered flag.
