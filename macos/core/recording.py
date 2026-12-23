@@ -183,7 +183,7 @@ def on_script(segments, text):
 
 def script_text(cache, name, code=None):
     # shortcut: only scripts exported to the default downloads folder, read AVMAPPER_DOWNLOAD_DIR if someone moves it
-    file = cache.parent/'downloads'/(re.sub(r'[\\/:]+','_',name or '')+'.txt')
+    file = cache.parent/'downloads'/(re.sub(r'[\\/:]+','_',name or '').removesuffix('.txt')+'.txt')
     if not name or not file.is_file():
         # The index may lack the script although a single export carries the episode's code.
         same = [f for f in file.parent.glob('*.txt') if code and editorial.episode(f.name)==code]

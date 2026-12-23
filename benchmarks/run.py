@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import detection as e  # noqa: E402
+import editorial  # noqa: E402
 import project_docs as pd  # noqa: E402
 
 TEXTS = [
@@ -159,6 +160,13 @@ def main() -> None:
     rows.append(("Plan check", "recording on an unplanned day → no plan match",
                  pd.match_plan([dict(one, recorded_at="2026-12-01")], idx["plan"]) is None))
 
+    # Two versions of one script, both marked as recording ready
+    said = [" ".join(f"{topic}{n}" for n in range(20)) for topic in ("harbour", "ferry", "storm", "island")]
+    ready = [("Recording ready A/S1E6.txt", "\n".join(said[:3])), ("Recording ready B/S1E6.txt", "\n".join([*said[:2], said[3]]))]
+    for case, heard, status in (("one version fits the recording better → that one", said[:3], "matched"),
+                                ("recording ends before they differ → open, but compared", said[:2], "ambiguous")):
+        got = editorial.review(ready, {"S1E6.wav": {"transcript": " ".join(heard)}})["S1E6"]
+        rows.append(("Script versions", case, got["status"] == status and got.get("text") == ready[0][1]))
     # File names read against the plan and scripts (made-up names)
     named = pd.parse_plan("Datum;Moderation;Gäste\n02.02.2026;Noa;Kim\n09.02.2026;Noa;Lio\n")
     rows.append(("Plan from file name", "Interview 2.2.26.wav → planned interview Noa & Kim",
