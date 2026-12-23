@@ -426,7 +426,7 @@ function describe(row,info,number,total){
   if(together>1)lines[0]=(lines[0]||'Recording.').replace(/\.$/,'')+', one of '+together+' tracks recorded together.';
   const check=/^Check /.test(row.status)||!track;
   const state=check?row.note:row.status==='Mastered'?'Already mastered.':
-    [row.status==='In edit'?'In edit':info.ready?'Ready to edit':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
+    [row.status==='In edit'?'In edit':info.ready?'Ready for production':'',info.due?'final cut due '+day(info.due):''].filter(Boolean).join(', ');
   if(state)lines.push(check||state.endsWith('.')?state:state[0].toUpperCase()+state.slice(1)+'.');
   return lines;
 }
