@@ -26,6 +26,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `sources.py`, `shares.py` | Local folders and external drives; shared Drive projects |
 | `storage.py`, `config.py` | Atomic writes, reading saved JSON (`read_json`) and the index lock; settings |
 | `problems.py` | Errors: a warning in the log (`warn`), the macOS notification, announcing a stopped run |
+| `background.py` | One local project folder in the background: launchd job, retries, notification and mail when it is done |
 | `testrun.py` | Test drive and its report |
 | `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell |
 

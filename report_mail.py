@@ -66,6 +66,12 @@ TEXT = {
                    "I could not read {n} recordings and will try again on the next run."),
         "no_text": ("One recording could not be transcribed, so it has no text.",
                     "{n} recordings could not be transcribed, so they have no text."),
+        "folder_done": "[avmapper · {name}] Your project is transcribed",
+        "folder_open": "[avmapper · {name}] Not finished yet",
+        "folder_empty": "[avmapper · {name}] No recordings found",
+        "folder_count": "{done} of {total} recordings are transcribed.",
+        "folder_again": "{n} are still open. Start the folder again and I go on from there.",
+        "folder_access": "Either the folder is empty or macOS does not let Python read it.",
         "stopped_subject": "[avmapper] Run stopped",
         "stopped": "avmapper stopped its run because of this problem:\n\n{reason}\n\n"
                    "Your recordings are untouched. The next run tries again. Details are in launchd.err.log.\n",
@@ -173,6 +179,12 @@ TEXT = {
                    "{n} Aufnahmen konnte ich nicht lesen, ich versuche es beim nächsten Lauf wieder."),
         "no_text": ("Eine Aufnahme ließ sich nicht transkribieren und hat deshalb keinen Text.",
                     "{n} Aufnahmen ließen sich nicht transkribieren und haben deshalb keinen Text."),
+        "folder_done": "[avmapper · {name}] Dein Projekt ist transkribiert",
+        "folder_open": "[avmapper · {name}] Noch nicht fertig",
+        "folder_empty": "[avmapper · {name}] Keine Aufnahmen gefunden",
+        "folder_count": "{done} von {total} Aufnahmen sind transkribiert.",
+        "folder_again": "{n} sind noch offen. Starte den Ordner noch einmal, dann mache ich dort weiter.",
+        "folder_access": "Entweder ist der Ordner leer, oder macOS lässt Python ihn nicht lesen.",
         "stopped_subject": "[avmapper] Lauf angehalten",
         "stopped": "avmapper hat den Lauf wegen dieses Problems angehalten:\n\n{reason}\n\n"
                    "Deine Aufnahmen sind unverändert. Der nächste Lauf versucht es wieder. Details stehen in launchd.err.log.\n",
@@ -340,6 +352,18 @@ def unread_text(unread: int, no_text: int, lang: str = LANG) -> str:
 def stopped_text(reason: str, lang: str = LANG) -> tuple[str, str]:
     """Subject and body for the operator when an error ended the run (problems.announce_stop)."""
     return TEXT[lang]["stopped_subject"], TEXT[lang]["stopped"].format(reason=reason)
+
+
+def folder_text(name: str, total: int, done: int, left: int, stopped: bool, lang: str = LANG) -> tuple[str, str]:
+    """Subject and body when a background folder ends (background.py). done: with a transcript, left: not indexed."""
+    t = TEXT[lang]
+    if left or stopped:
+        key, lines = "folder_open", [t["folder_count"].format(done=done, total=total), t["folder_again"].format(n=left)]
+    elif not total:
+        key, lines = "folder_empty", [t["folder_access"]]
+    else:
+        key, lines = "folder_done", [t["folder_count"].format(done=done, total=total), unread_text(0, total - done, lang)]
+    return t[key].format(name=name), " ".join(filter(None, lines))
 
 
 def status_text(archive_status: dict, project: dict, today: date, lang: str = LANG, archive: bool = True) -> str:

@@ -21,12 +21,12 @@ from collections import Counter
 from pathlib import Path
 
 import config
+from background import AGENTS, settings
 
 BASE = Path(__file__).resolve().parent
 CONFIG = config.file()
 CACHE = BASE / ".cache" / "testrun"
 OUT = Path.home() / "Desktop" / "avmapper test run"
-AGENTS = Path.home() / "Library" / "LaunchAgents"
 MEDIA = {".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus",
          ".mp4", ".mov", ".m4v", ".mxf", ".mts"}
 ROUGH = {".rpp": "Reaper", ".dawproject": "DAWproject", ".fcpxml": "FCPXML", ".ptx": "Pro Tools"}
@@ -133,11 +133,8 @@ def run(project: Path, c) -> str:
     shutil.rmtree(edit, ignore_errors=True)
     cache.mkdir(parents=True)
     edit.mkdir(parents=True)
-    env = {**os.environ, "AVMAPPER_LOCAL_ONLY": "1", "AVMAPPER_SOURCES": str(project), "AVMAPPER_PROJECT_DIR": str(project),
-           "AVMAPPER_PROJECT_NAME": f"Test {project.name}", "AVMAPPER_EMAIL_RECEIVER": receiver(c),
-           "AVMAPPER_CACHE_DIR": str(cache), "AVMAPPER_STATE_FILE": str(cache / "seen_recordings.json"),
-           "AVMAPPER_FEEDBACK_STATE_FILE": str(cache / "feedback_state.json"),
-           "AVMAPPER_DOWNLOAD_DIR": str(cache / "downloads"), "AVMAPPER_SCHNITT_DIR": str(edit)}
+    env = {**os.environ, **settings(project, project, cache, edit, f"Test {project.name}"),
+           "AVMAPPER_EMAIL_RECEIVER": receiver(c)}
     template = next(iter(sorted(c.SCHNITT_DIR.glob("*Template*.logicx"))), c.LOGIC_TEMPLATE_PATH)
     env["AVMAPPER_LOGIC_TEMPLATE"] = str(template)  # your own Logic template, as in the daily run
     proc = subprocess.Popen([sys.executable, str(BASE / "check_new_recordings.py")], cwd=BASE, env=env,
