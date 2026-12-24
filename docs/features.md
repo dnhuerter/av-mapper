@@ -102,3 +102,5 @@ The first run found two real bugs (voice memo counters matched episode numbers, 
 
 Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as macOS `say` or `espeak-ng`, and `.venv-analysis`).
 
+**Spoken test project.** `benchmarks/spoken.py` lets two German voices read a made-up script with known mistakes and runs avmapper on the recordings like on a real project: complete, one passage left out, three read twice, one word changed, broken off, two voices. It fails if avmapper misses a mistake or reports one that is not there. The voices are clean and even, so this does not replace real recordings. Setup: [setup.md](setup.md#spoken-test-project-development-only).
+
