@@ -6,9 +6,12 @@ Read this before changing code. Update it in the same pull request when a module
 
 | Module | Owns |
 |---|---|
-| `check_new_recordings.py` | The nightly run: `scan()` calls the steps in order. Also still holds Drive access, transcription, feedback sync and mail sending. **It must not grow.** |
+| `check_new_recordings.py` | The nightly run: `scan()` calls the steps in order. Also still holds Drive access, the transcript cache, feedback sync and mail sending. **It must not grow.** |
 | `detection.py` | What a recording is: names and episode codes, device, source, time, content, quality, voices, sessions, script match, confidence |
 | `analyse_audio.py` | Audio models. Runs as a separate process in `.venv-analysis`; nothing imports it |
+| `transcribe_audio.py` | Whisper. Runs as a separate process in `.venv-whisper`; nothing imports it |
+| `workers.py` | Keeps those two processes up for a whole run: start, question and answer, crash, timeout |
+| `local_copies.py` | Downloaded Drive files: which are complete, which may be deleted |
 | `word_times.py` | Start time of every word in a transcript; transcribing older recordings again to get them |
 | `project_docs.py` | Project documents: scripts, production plan, people, matching sessions to the plan, open points |
 | `editorial.py` | Script coverage and the check for a missing ending |
@@ -31,6 +34,7 @@ Read this before changing code. Update it in the same pull request when a module
 - **How a recording is recognized or matched:** `detection.py`, or `project_docs.py` if a plan or script decides it. Never in the mail, timeline or app code.
 - **A new sentence in a mail:** `report_mail.py`, in both languages.
 - **A new setting:** read it through `config.py` and add it to `avmapper.config.example.json`.
+- **A model that runs in its own venv:** a file with a function `answer(...)`, called through `workers.ask`.
 - **Drive, mail or transcription code:** a module of its own, called from `check_new_recordings.py`.
 - **A new job that fits no row above:** a new module and a new row.
 - **A module the Mac app imports:** also add it to the copy list in `macos/build.sh`.

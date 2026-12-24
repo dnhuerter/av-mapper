@@ -102,9 +102,13 @@ class RecoveryTest(unittest.TestCase):
                 scan.main()
         self.assertTrue(scan.ARCHIVE_INDEX.is_file())
         self.assertEqual(scan.load_seen_state(), self.old)
+        self.items.pop()  # nothing else is waiting
+        leftover = scan.pending_analysis("new")
+        scan.atomic_text(leftover, "{}")
         with patch.object(scan.daw, "write", side_effect=AssertionError("duplicate export")):
             scan.main()
             scan.main()
+        self.assertFalse(leftover.exists())
         self.described.assert_called_once()
         self.assert_complete()
 

@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_new_recordings as c
@@ -29,11 +29,10 @@ class RecordingIdentityTest(unittest.TestCase):
         legacy.parent.mkdir(parents=True)
         legacy.write_text('[{"text":"unattributed"}]')
         paths = [self.root / item["folder"] / item["name"] for item in self.items]
-        outputs = [Mock(stdout=json.dumps([{"text": p.parent.name}])) for p in paths]
-        with patch.object(c.subprocess, "run", side_effect=outputs) as run:
+        with patch.object(c.workers, "ask", side_effect=[[{"text": p.parent.name}] for p in paths]) as ask:
             texts = [c.transcribe_with_segments(p)[0]["text"] for p in paths + paths[::-1]]
         self.assertEqual(texts, ["Monday", "Tuesday", "Tuesday", "Monday"])
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(ask.call_count, 2)
         self.assertEqual(json.loads(legacy.read_text())[0]["text"], "unattributed")
 
     @staticmethod
@@ -43,7 +42,7 @@ class RecordingIdentityTest(unittest.TestCase):
         return path
 
     def process(self, when):
-        def describe(path, scripts, segments):
+        def describe(path, scripts, segments, checkpoint):
             return {"_script": None, "file": path.name, "name_parts": detection.parse_name(path.name),
                     "content": "speech", "source_type": "field_recorder", "duration_s": 30,
                     "recorded_at": when, "time_source": "bwf" if when else None}
@@ -120,8 +119,8 @@ class RecordingIdentityTest(unittest.TestCase):
             path = self.root / item["folder"] / item["name"]
             self.download(None, item["id"], path)
             item.update(path=path, id=f"file:{path}", createdTime=f"2026-11-0{i+1}T12:00:00Z")
-        outputs = [Mock(stdout=json.dumps([{"text": item["path"].read_text(), "start": 0, "end": 1}])) for item in self.items]
-        with patch.object(c.subprocess, "run", side_effect=outputs), \
+        texts = [[{"text": item["path"].read_text(), "start": 0, "end": 1}] for item in self.items]
+        with patch.object(c.workers, "ask", side_effect=texts), \
              patch.object(detection, "analyse", return_value={}), patch.object(detection, "probe", return_value={}), \
              patch.object(detection, "levels", return_value=[]):
             tracks = c.process_new(None, self.items, [], set())

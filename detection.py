@@ -11,7 +11,9 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+import workers
 from problems import warn
+from storage import atomic_text, read_json
 
 FFPROBE = os.environ.get("AVMAPPER_FFPROBE") or shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 FFMPEG = os.environ.get("AVMAPPER_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
@@ -328,19 +330,31 @@ def confidence(rep: dict, planned: bool = False) -> tuple[str, list[str]]:
     return stage, signals
 
 
-def analyse(audio_path: Path) -> dict:
-    """Models from analyse_audio.py (PANNs, Brouhaha, DNSMOS) in their venv. Empty if the venv is missing."""
+def analyse(audio_path: Path, checkpoint: Path | None = None) -> dict:
+    """Models from analyse_audio.py (PANNs, Brouhaha, DNSMOS) in their venv. Empty if the venv is missing.
+    checkpoint: keeps a complete result, so a run that was interrupted does not compute it again."""
     if not ANALYSIS_PYTHON.exists():
         return {}
     try:
-        out = subprocess.run([str(ANALYSIS_PYTHON), "-I", str(Path(__file__).resolve().parent / "analyse_audio.py"),
-                              str(audio_path), FFMPEG], capture_output=True, text=True, check=True, timeout=3600).stdout
-        found = json.loads(out.strip().splitlines()[-1])
+        size = audio_path.stat().st_size  # still being copied during the first try: analyse it again
+        if checkpoint and (saved := _saved_analysis(checkpoint)).get("size") == size:
+            return saved["found"]
+        found = workers.ask(ANALYSIS_PYTHON, "analyse_audio.py", str(audio_path), FFMPEG, timeout=3600)
         if found.get("errors"):
             warn(f"sound analysis incomplete for {audio_path.name}: {found['errors']}")
+        elif checkpoint:
+            atomic_text(checkpoint, json.dumps({"size": size, "found": found}))
         return found
     except Exception as exc:
         warn(f"no sound analysis for {audio_path.name}", exc)
+        return {}
+
+
+def _saved_analysis(checkpoint: Path) -> dict:
+    try:
+        return read_json(checkpoint, {})
+    except (OSError, ValueError) as exc:
+        warn("analysing the sound again", exc)
         return {}
 
 
@@ -582,10 +596,7 @@ def align(remote: str, local: str) -> dict:
     if not ANALYSIS_PYTHON.exists():
         return {}
     try:
-        out = subprocess.run([str(ANALYSIS_PYTHON), "-I", str(Path(__file__).resolve().parent / "analyse_audio.py"),
-                              "--align", remote, local, FFMPEG], capture_output=True, text=True, check=True,
-                             timeout=1800).stdout
-        return json.loads(out.strip().splitlines()[-1])
+        return workers.ask(ANALYSIS_PYTHON, "analyse_audio.py", "--align", remote, local, FFMPEG, timeout=1800)
     except Exception as exc:
         warn(f"not lined up: {Path(remote).name} and {Path(local).name}", exc)
         return {}
@@ -915,10 +926,11 @@ def chain_takes(groups: list[dict], reports: list[dict]) -> list[dict]:
     return out
 
 
-def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None = None) -> dict:
+def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None = None,
+             checkpoint: Path | None = None) -> dict:
     """Everything avmapper knows about a recording, as a report dict (without the script object)."""
     info = probe(audio_path)
-    ana = analyse(audio_path)
+    ana = analyse(audio_path, checkpoint)
     bh = ana.get("brouhaha") or {}
     # Without a Whisper transcript, Brouhaha's speech detection provides the speech passages
     spans = segments or [{"start": a, "end": b, "text": "(speech)"} for a, b in bh.get("speech") or []]

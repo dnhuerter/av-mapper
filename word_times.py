@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+import workers
 from problems import warn
 from storage import atomic_text, index_lock, read_json
 
@@ -76,7 +77,10 @@ def main() -> None:
     import check_new_recordings as c
     if not c.WHISPER_VENV_PYTHON.exists():
         sys.exit(".venv-whisper missing (docs/setup.md, step 1)")
-    count = update_old(c.CACHE_DIR, c.recording_key, lambda path, key: c.transcribe_with_segments(path, key, redo=True))
+    try:
+        count = update_old(c.CACHE_DIR, c.recording_key, lambda path, key: c.transcribe_with_segments(path, key, redo=True))
+    finally:
+        workers.stop_all()
     print("Word times: {done} transcribed again, {unreachable} not reachable, {failed} failed.".format(**count))
 
 

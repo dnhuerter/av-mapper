@@ -1,8 +1,9 @@
 """Word times: from Whisper's pieces to the saved transcript, and older recordings transcribed again."""
+import copy
 import json
 import sys
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "macos" / "core")]
@@ -44,7 +45,7 @@ def run(cache):
 
 
 def whisper(*segments):
-    return patch.object(c.subprocess, "run", return_value=Mock(stdout=json.dumps(segments)))
+    return patch.object(c.workers, "ask", side_effect=lambda *args, **options: copy.deepcopy(list(segments)))
 
 
 SAID = {"start": 0.5, "end": 2.0, "text": "New text.", "words": [[0.5, " New"], [1.25, " text."]]}

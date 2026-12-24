@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import detection  # noqa: E402
@@ -199,16 +200,24 @@ class ContentTest(unittest.TestCase):
         self.assertEqual(room_hint([("Speech", 0.9)])["place"], None)
         self.assertIsNone(room_hint([]))
 
-    def test_analysis_subprocess(self):
-        with tempfile.TemporaryDirectory() as d:
-            fake = Path(d) / "python"
-            fake.write_text('#!/bin/sh\necho \'{"tags": [["Waves, surf", 0.6]], "brouhaha": {"c50_db": 30.0}}\'\n')
-            fake.chmod(0o755)
-            old, detection.ANALYSIS_PYTHON = detection.ANALYSIS_PYTHON, fake
-            try:
-                self.assertEqual(detection.analyse(Path("x.wav"))["tags"][0], ["Waves, surf", 0.6])
-            finally:
-                detection.ANALYSIS_PYTHON = old
+    def test_complete_analysis_is_kept_for_an_interrupted_run(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        audio, saved = root / "x.wav", root / "pending" / "x.json"
+        audio.write_bytes(b"half")
+        found = {"tags": [["Waves, surf", 0.6]], "errors": {}}
+        with mock.patch.object(detection, "ANALYSIS_PYTHON", root), \
+                mock.patch.object(detection.workers, "ask", return_value=dict(found, errors={"voices": "x"})) as ask:
+            detection.analyse(audio, saved)
+            self.assertFalse(saved.exists())  # incomplete: the next run tries again
+            ask.return_value = found
+            self.assertEqual([detection.analyse(audio, saved) for _ in range(2)], [found, found])
+            self.assertEqual(ask.call_count, 2)
+            audio.write_bytes(b"complete")  # the file was still being copied
+            detection.analyse(audio, saved)
+            self.assertEqual(ask.call_count, 3)
+            saved.write_text("{")
+            self.assertEqual(detection.analyse(audio, saved), found)
+            self.assertEqual(ask.call_count, 4)
 
 
 class MailTest(unittest.TestCase):
