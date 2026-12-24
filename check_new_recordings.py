@@ -120,10 +120,10 @@ if SHARED_FOLDER_ID:
     WORKSPACE_DIR = PROJECT_TITLE = ""
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
     PROJECT_FOLDER_ID, SOURCES = SHARED_FOLDER_ID, []
-# Test drive (testrun.py): local folders only, no Drive and no shared projects
+# Test drive (testrun.py) and background folders (background.py): local folders only, no Drive and no shared projects
 LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
 if LOCAL_ONLY:
-    RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = ""
+    RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = PROJECT_TITLE = ""
 
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # avmapper never changes anything in Drive
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
@@ -977,7 +977,7 @@ def load_context(service, scripts: list[dict], audio_items: list[dict],
                      "path": Path(PROJECT_DIR) / d["name"]}
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     # release rhythm from the show's public feed: planned recordings and deadlines on the timeline page
-    planned = [] if SHARED_FOLDER_ID else releases.events(releases.plan(CACHE_DIR))
+    planned = [] if SHARED_FOLDER_ID or LOCAL_ONLY else releases.events(releases.plan(CACHE_DIR))
     archive = read_json(ARCHIVE_INDEX, {})
     if upload_dates(archive, audio_items):  # older undated entries: place them on their upload day once
         atomic_text(ARCHIVE_INDEX, json.dumps(archive, ensure_ascii=False, indent=2))

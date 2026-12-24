@@ -29,6 +29,18 @@ The next run continues an interrupted one: complete downloads stay in `downloads
 
 Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `devices.local.json` (gitignored) and change it, e.g. `{"rode": {"name": "^rec\\d+"}}`. Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.
 
+## One project folder in the background
+
+`python3 background.py "/path/to/project"` (or `background.py <recordings> <documents>` if they are separate) starts the folder and returns at once. Close the window, use the Mac, close the lid: the work pauses while the Mac sleeps, goes on when it wakes and starts again after a restart. On mains power it keeps the Mac from falling asleep on its own, on battery it does not. A macOS notification says when every recording is transcribed, or what is still open.
+
+- **Little space:** originals are read where they are and never copied. Text, results and session files are written, but no AAF, because it would hold all audio a second time.
+- **The Mac stays usable:** low priority for processor and disk, one folder at a time.
+- **External drive:** if it is unplugged, the work waits for it.
+
+Each folder has its own index in `.cache/folders/`, with the log in `run.log`. Rough cuts go to a folder of their own in the editing folder. If macOS asks whether Python may read the folder, allow it. For recordings that arrive later, start the folder again: only new ones are read. For local folders and drives only, Drive folders stay with the daily run.
+
+To stop it early: `launchctl bootout gui/$(id -u)/<name>` and delete `<name>.plist` in `~/Library/LaunchAgents/`; the names start with `com.avmapper.folder.`.
+
 ## Google sign-in for the Mac app
 
 The app operator does this once, users only click `Connect Google`.
