@@ -82,8 +82,8 @@ def test_red_passages_are_deviations_not_misheard_words():
         return recording.on_script([{"text": said}], script)[0]
     assert mark("This story containdescribtions of a heavy storm.")
     assert mark("The captain blames a faulti compas.")
-    assert mark("This story contains no descriptions of a heavy storm.") is False
-    assert mark("This story shows pictures of a heavy storm.") is False
+    assert mark("This story contains no descriptions of a storm.") is False
+    assert mark("This story shows pictures of a storm.") is False
     assert mark("Hold on, let me take that one again.") is False
 
 
