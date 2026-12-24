@@ -22,10 +22,13 @@ class BackgroundTest(unittest.TestCase):
             (self.project / name).touch()  # just written, like a copy that is still running
         for target, name, value in ((background, "FOLDERS", self.base / "folders"), (background, "AGENTS", self.base / "agents"),
                                     (c, "SCHNITT_DIR", self.base / "edit"), (background.time, "sleep", mock.Mock()),
-                                    (background.subprocess, "Popen", mock.Mock()), (background, "notify_macos", mock.Mock())):
+                                    (background.subprocess, "Popen", mock.Mock()), (background, "notify_macos", mock.Mock()), (c, "send_email", mock.Mock())):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        environment = mock.patch.dict(background.os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.key = background.folder_key(self.project, self.project)
         self.cache = background.FOLDERS / self.key
         self.plist = background.AGENTS / f"com.avmapper.folder.{self.key}.plist"
@@ -55,12 +58,13 @@ class BackgroundTest(unittest.TestCase):
 
     def test_goes_on_until_the_whole_folder_is_done(self):
         title, text = self.runs([], None, ["a.wav"], ["a.wav", "b.wav"])
-        self.assertEqual((title, text), ("avmapper: Project is done", "2 of 2 recordings transcribed."))
+        self.assertEqual((title, text), ("[avmapper · Project] Your project is transcribed", "2 of 2 recordings are transcribed."))
+        c.send_email.assert_called_once_with(title, text + "\n")
         background.notify_macos.assert_called_once()
 
     def test_gives_up_when_it_gets_no_further_and_says_so(self):
         title, text = self.runs(["a.wav"], ["a.wav"], ["a.wav"])
-        self.assertIn("not finished", title)
+        self.assertIn("Not finished", title)
         self.assertIn("1 of 2", text)
 
     def test_unplugged_drive_is_not_a_finished_folder(self):
@@ -84,8 +88,8 @@ class BackgroundTest(unittest.TestCase):
             background.run(self.project, self.project)
         background.time.sleep.assert_called_once_with(60)
         title, text = background.notify_macos.call_args.args
-        self.assertIn("done", title)
-        self.assertIn("2 could not be transcribed", text)
+        self.assertIn("is transcribed", title)
+        self.assertIn("2 recordings could not be transcribed", text)
 
     def test_start_leaves_a_job_that_survives_a_restart(self):
         import plistlib
@@ -96,6 +100,20 @@ class BackgroundTest(unittest.TestCase):
         self.assertTrue(job["RunAtLoad"])
         self.assertEqual(job["ProgramArguments"][-3:], ["--run", str(self.project), str(self.project)])
         self.assertEqual([x.args[0][1] for x in launchctl.call_args_list], ["bootstrap", "kickstart"])
+
+    def test_takes_ffmpeg_and_the_mail_password_from_the_daily_job(self):
+        import plistlib
+        (background.AGENTS / "com.avmapper.checkrecordings.plist").write_bytes(plistlib.dumps(
+            {"EnvironmentVariables": {"AVMAPPER_FFMPEG": "/tools/ffmpeg", "AVMAPPER_EMAIL_PASSWORD": "example"}}))
+        seen = []
+
+        def one(_command, env, **_):
+            seen.append(env)
+            return CompletedProcess([], 1)
+        with mock.patch.object(background.subprocess, "run", one):
+            background.run(self.project, self.project)
+        self.assertEqual((seen[0]["AVMAPPER_FFMPEG"], seen[0]["AVMAPPER_EMAIL_PASSWORD"]), ("/tools/ffmpeg", ""))
+        self.assertEqual(background.os.environ["AVMAPPER_EMAIL_PASSWORD"], "example")
 
     def test_start_refuses_without_transcription(self):
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.base / "none"), self.assertRaises(SystemExit):

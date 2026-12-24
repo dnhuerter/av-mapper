@@ -31,7 +31,7 @@ Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `
 
 ## One project folder in the background
 
-`python3 background.py "/path/to/project"` (or `background.py <recordings> <documents>` if they are separate) starts the folder and returns at once. Close the window, use the Mac, close the lid: the work pauses while the Mac sleeps, goes on when it wakes and starts again after a restart. On mains power it keeps the Mac from falling asleep on its own, on battery it does not. A macOS notification says when every recording is transcribed, or what is still open.
+`python3 background.py "/path/to/project"` (or `background.py <recordings> <documents>` if they are separate) starts the folder and returns at once. Close the window, use the Mac, close the lid: the work pauses while the Mac sleeps, goes on when it wakes and starts again after a restart. On mains power it keeps the Mac from falling asleep on its own, on battery it does not. A macOS notification and a short mail say when every recording is transcribed, or what is still open. Mail password and ffmpeg path come from the daily job (step 6), without it there is only the notification.
 
 - **Little space:** originals are read where they are and never copied. Text, results and session files are written, but no AAF, because it would hold all audio a second time.
 - **The Mac stays usable:** low priority for processor and disk, one folder at a time.

@@ -1,4 +1,4 @@
-"""One project folder in the background: start it once, forget it, get a notification when all of it is transcribed.
+"""One project folder in the background: start it once, forget it, get a notification and a mail when all of it is transcribed.
 
 python3 background.py <recordings> [documents]   (one folder is enough if both are in it)
 
@@ -66,17 +66,27 @@ def start(recordings: Path, documents: Path) -> None:
     print(f"Started. You can close this window, a notification comes when the folder is done. Log: {cache / 'run.log'}")
 
 
+def daily_settings() -> dict:
+    """What only the daily job knows, such as the mail password and the path of ffmpeg. Read there, never copied."""
+    plist = AGENTS / "com.avmapper.checkrecordings.plist"
+    return plistlib.loads(plist.read_bytes()).get("EnvironmentVariables", {}) if plist.exists() else {}
+
+
 def run(recordings: Path, documents: Path) -> None:
     """Started by launchd. Runs until every recording is indexed, or TRIES runs in a row got no further."""
+    os.environ.update(daily_settings())  # before these imports, which read them
     import check_new_recordings as c
+    from report_mail import folder_text
     key = folder_key(recordings, documents)
     cache = FOLDERS / key
     siblings = recordings != documents and recordings.parent == documents.parent
     name = recordings.parent.name if siblings else recordings.name
     edit = c.SCHNITT_DIR / f"{name} ({key[:6]})"  # two projects may have the same name
     edit.mkdir(parents=True, exist_ok=True)
-    # The AAF is a second copy of all audio. The Mac app exports it for a single session when it is needed.
-    env = {**os.environ, **settings(recordings, documents, cache, edit, name), "AVMAPPER_SHARE_AAF": "0"}
+    # No AAF: it is a second copy of all audio, and the Mac app exports it for a single session when it is needed.
+    # No password: the update mail with its questions stays out, Recall could not answer replies for this folder.
+    env = {**os.environ, **settings(recordings, documents, cache, edit, name), "AVMAPPER_SHARE_AAF": "0",
+           "AVMAPPER_EMAIL_PASSWORD": ""}
     subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])  # no idle sleep on mains power, normal sleep on battery
     left, tries = None, 0
     while tries < TRIES:
@@ -96,16 +106,10 @@ def run(recordings: Path, documents: Path) -> None:
         if tries < TRIES:
             time.sleep(PAUSE)
     texts = cache / "transcripts" / "by-id"
-    silent = sum(not (texts / f"{c.recording_key(item['id'])}.segments.json").exists() for item in found
-                 if item["id"] not in left)
-    if left or failed:
-        notify_macos(f"avmapper: {name} is not finished", f"{len(left)} of {len(found)} recordings are open. "
-                     "Start the folder again to go on from here.")
-    elif not found:
-        notify_macos(f"avmapper: nothing found in {name}", "No recordings, or macOS does not let Python read this folder.")
-    else:
-        notify_macos(f"avmapper: {name} is done", f"{len(found) - silent} of {len(found)} recordings transcribed."
-                     + (f" {silent} could not be transcribed." if silent else ""))
+    done = sum((texts / f"{c.recording_key(item['id'])}.segments.json").exists() for item in found)
+    title, text = folder_text(name, len(found), done, len(left), bool(failed))
+    notify_macos(title, text)
+    c.send_email(title, text + "\n")
     (AGENTS / f"com.avmapper.folder.{key}.plist").unlink(missing_ok=True)  # done: not again at the next login
 
 

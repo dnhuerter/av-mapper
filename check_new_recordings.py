@@ -793,7 +793,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     figures = timeline.status(archive)
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
-    url = "" if SHARED_FOLDER_ID else pages.link(TIMELINE, TIMELINE_PORT)  # the timeline page lives on this Mac only, so never for customers
+    url = "" if SHARED_FOLDER_ID or not EMAIL_PASSWORD else pages.link(TIMELINE, TIMELINE_PORT)  # on this Mac only, so never for customers
     rows = timeline.distribution(archive, LANG)
     body += f"\n{status_text(figures, project or {}, date.today())}\n"
     if rows:
