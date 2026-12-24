@@ -104,7 +104,8 @@ class BackgroundTest(unittest.TestCase):
     def test_takes_ffmpeg_and_the_mail_password_from_the_daily_job(self):
         import plistlib
         (background.AGENTS / "com.avmapper.checkrecordings.plist").write_bytes(plistlib.dumps(
-            {"EnvironmentVariables": {"AVMAPPER_FFMPEG": "/tools/ffmpeg", "AVMAPPER_EMAIL_PASSWORD": "example"}}))
+            {"EnvironmentVariables": {"AVMAPPER_FFMPEG": "/tools/ffmpeg", "AVMAPPER_EMAIL_PASSWORD": "example",
+                                      "AVMAPPER_SCHNITT_DIR": "/show"}}))
         seen = []
 
         def one(_command, env, **_):
@@ -114,6 +115,7 @@ class BackgroundTest(unittest.TestCase):
             background.run(self.project, self.project)
         self.assertEqual((seen[0]["AVMAPPER_FFMPEG"], seen[0]["AVMAPPER_EMAIL_PASSWORD"]), ("/tools/ffmpeg", ""))
         self.assertEqual(background.os.environ["AVMAPPER_EMAIL_PASSWORD"], "example")
+        self.assertNotIn("AVMAPPER_SCHNITT_DIR", background.os.environ)
 
     def test_start_refuses_without_transcription(self):
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.base / "none"), self.assertRaises(SystemExit):

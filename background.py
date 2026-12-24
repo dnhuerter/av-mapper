@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -67,9 +68,10 @@ def start(recordings: Path, documents: Path) -> None:
 
 
 def daily_settings() -> dict:
-    """What only the daily job knows, such as the mail password and the path of ffmpeg. Read there, never copied."""
+    """Mail access and the path of ffmpeg, which only the daily job knows. Read there, never copied. Its folders stay out."""
     plist = AGENTS / "com.avmapper.checkrecordings.plist"
-    return plistlib.loads(plist.read_bytes()).get("EnvironmentVariables", {}) if plist.exists() else {}
+    saved = plistlib.loads(plist.read_bytes()).get("EnvironmentVariables", {}) if plist.exists() else {}
+    return {k: v for k, v in saved.items() if re.search("MAIL|SMTP|FFMPEG|FFPROBE|^PATH$", k)}
 
 
 def run(recordings: Path, documents: Path) -> None:
