@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from detection import CODE, SHORT, code, script_rank
@@ -22,6 +23,27 @@ def _grams(words, size=4):
 def _hits(words, heard, size=4):
     """Positions of the words that belong to a heard sequence."""
     return {i for start, gram in enumerate(_grams(words, size)) if gram in heard for i in range(start, start + size)}
+
+
+def _alike(one, two):
+    return SequenceMatcher(None, one, two, autojunk=False)
+
+
+def as_scripted(passages: list[str], script: str) -> list[list[str]]:
+    """The words of every spoken passage, a misheard one as the script has it. For comparing only, never to show:
+    a slip of the tongue looks the same. Other words, added ones and "not" stay as they were heard."""
+    text, out = _words(script), []
+    place = _alike([], text)
+    for said in map(_words, passages):
+        place.set_seq1(said)
+        at = place.find_longest_match(0, len(said), 0, len(text))
+        if at.size >= 2:  # a single word is no evidence for the place in the script
+            start = at.b - at.a
+            near = text[max(0, start - 3):start + len(said) + 3]
+            said = [w for tag, i, j, k, m in _alike(said, near).get_opcodes() for w in
+                    (near[k:m] if tag == "replace" and _alike("".join(said[i:j]), "".join(near[k:m])).ratio() >= .7 else said[i:j])]
+        out.append(said)
+    return out
 
 
 def coverage(paragraphs: list[str], takes: list[str]) -> dict:
