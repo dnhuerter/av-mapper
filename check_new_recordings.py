@@ -36,6 +36,7 @@ import releases
 import search
 import sources
 import timeline
+import word_times
 import workers
 import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
@@ -362,15 +363,15 @@ def recording_key(source_id: str) -> str:
     return hashlib.sha256(source_id.encode("utf-8")).hexdigest()
 
 
-def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict] | None:
-    """Timed text of a recording. None if the transcription failed, [] if it is not set up."""
+def transcribe_with_segments(audio_path: Path, recording_id: str | None = None, redo: bool = False) -> list[dict] | None:
+    """Timed text of a recording. None if the transcription failed, [] if it is not set up. redo: replace the saved one."""
     # Old stem-only entries cannot reliably be attributed to an original. Leave them untouched.
     key = recording_id or recording_key(f"file:{audio_path.resolve()}")
     cache_dir = CACHE_DIR / "transcripts" / "by-id"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{key}.segments.json"
     try:
-        if (saved := read_json(cache_file, None, list)) is not None:
+        if not redo and (saved := read_json(cache_file, None, list)) is not None:
             return saved
     except (OSError, ValueError) as exc:
         warn(f"transcribing {audio_path.name} again", exc)
@@ -384,8 +385,10 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
 
     try:
         segments = workers.ask(WHISPER_VENV_PYTHON, "transcribe_audio.py", str(audio_path), WHISPER_MODEL, env=env)
-        atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
-        return segments
+        if segments or not redo:  # no text must not replace an old one
+            word_times.attach(segments)
+            atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
+            return segments
     except (OSError, ValueError, RuntimeError) as exc:
         warn(f"transcription failed for {audio_path.name}", exc)
     return None

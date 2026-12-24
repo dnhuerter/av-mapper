@@ -41,7 +41,7 @@ await page.evaluate(()=>{
    else if(a==='pause'){window.paused=(window.paused||0)+1;window.accept('playback',{id:'0000000000000005',playing:false,time:410})}
    else if(a.startsWith('detail:'))setTimeout(()=>window.accept('detail',{id:a.slice(7),playable:true,about:['Host recording by Person A for episode 6.','Full recording of script: S02E01 The last ferry'],match:.94,voices:['Person A'],
      facts:[['Quality','4/5'],['Room','Dry']],peaks:Array.from({length:480},(_,i)=>Math.abs(Math.sin(i/9))),
-     segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false]]}),5);
+     segments:[[0,8,'We start with the harbour.',true],[400,408,'Let me take that again.',false],[500,508,'Now with word times.',true,[500.2,501,506.31,507]]]}),5);
    else if(a==='project:1')window.accept('data',sample);
  }}}};
  window.accept('projects',list);
@@ -180,7 +180,7 @@ await page.locator('.episode-row').nth(5).click();await shot('detail');
 assert(await page.locator('#listing').evaluate(l=>l.inert));
 assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt');
 await page.locator('.part.active .envelope').waitFor();
-assert.equal(await page.locator('#transcript .line').count(),2);
+assert.equal(await page.locator('#transcript .line').count(),3);
 await page.locator('#files .file').first().click();
 assert.equal(await page.evaluate(()=>window.openedDocument),'open:SampleScript123');
 await page.getByRole('button',{name:/Export 1 track \(AAF\)/}).click();
@@ -234,6 +234,9 @@ await page.locator('#transcript .word',{hasText:'take'}).click();
 const jumped=await page.evaluate(()=>[opened.playing,opened.time]);
 assert(jumped[0]&&jumped[1]>401&&jumped[1]<405,'word '+jumped);
 assert.equal(await page.evaluate(()=>wordTime({peaks:Uint8Array.from({length:400},(_,i)=>i<100||i>=300?200:1)},0,4,.5)),3);
+// With stored word times the click lands exactly there, without an estimate.
+await page.locator('#transcript .word',{hasText:'word'}).click();
+assert.equal(await page.evaluate(()=>opened.time),506.31);
 await page.evaluate(()=>{accept('playback',{id:opened.track.id,playing:false,time:400});seek(400)});
 const position=page.getByRole('slider');
 assert.equal(await position.getAttribute('aria-valuenow'),'400');

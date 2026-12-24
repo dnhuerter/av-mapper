@@ -938,9 +938,9 @@ const runs=segments=>segments.reduce((out,[a,b])=>{
   return out;
 },[]);
 const offScript=info=>runs((info.segments||[]).filter(s=>s[3]===false));
-// The transcript only stores when a passage of a few seconds starts and ends. Inside it a word is placed by its share
-// of the letters, counted over the stretches with sound, so that pauses do not push it away.
-// shortcut: about half a second off, store Whisper's word times in the nightly run if that is not close enough
+// Only for transcripts without word times, see word_times.py: they store when a passage of a few seconds starts and ends.
+// Inside it a word is placed by its share of the letters, counted over the stretches with sound, so that pauses do not
+// push it away. About half a second off.
 function wordTime({peaks},start,end,share){
   const heard=peaks instanceof Uint8Array?peaks.subarray(Math.round(start*100),Math.round(end*100)):[];
   const floor=heard.reduce((a,b)=>Math.max(a,b),0)*.08,sound=heard.reduce((n,p)=>n+(p>floor),0);
@@ -966,13 +966,14 @@ function drawTranscript(info){
   const lines=element('div',undefined,'lines');
   // Whisper cuts every few seconds. Join segments to readable paragraphs.
   const paragraphs=[];
-  for(const [start,end,text,match] of info.segments||[]){
+  for(const segment of info.segments||[]){
+    const [start,end,text]=segment;
     const last=paragraphs.at(-1);
     if(last&&start-last.end<3&&(last.text.length<140||!/[.!?…]["“”»«]?$/.test(last.text))&&last.text.length<420){
       last.text+=' '+text;
       last.end=end;
-      last.parts.push([start,end,text,match]);
-    }else paragraphs.push({start,end,text,parts:[[start,end,text,match]]});
+      last.parts.push(segment);
+    }else paragraphs.push({start,end,text,parts:[segment]});
   }
   for(const p of paragraphs){
     const line=element('button',undefined,'line'),head=element('span',undefined,'line-head');
@@ -981,12 +982,12 @@ function drawTranscript(info){
     if(voices.length===1)head.append(element('b',voices[0]),' ');
     head.append(element('span',clock(p.start),'time'));
     const words=element('span');
-    for(const [start,end,text,match] of p.parts){
+    for(const [start,end,text,match,starts=[]] of p.parts){
       const passage=element('span',undefined,match===false?'off':'');
       if(match===false)passage.title='Not in the script';
-      for(const {0:said,index} of text.matchAll(/\S+/g)){
+      for(const [n,{0:said,index}] of [...text.matchAll(/\S+/g)].entries()){
         const word=element('span',said,'word');
-        word.time=()=>wordTime(info,start,end,index/text.length);
+        word.time=()=>starts[n]??wordTime(info,start,end,index/text.length);
         passage.append(index?' ':'',word);
       }
       words.append(words.childNodes.length?' ':'',passage);

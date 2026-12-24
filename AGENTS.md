@@ -12,6 +12,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `transcribe_audio.py` | Whisper. Runs as a separate process in `.venv-whisper`; nothing imports it |
 | `workers.py` | Keeps those two processes up for a whole run: start, question and answer, crash, timeout |
 | `local_copies.py` | Downloaded Drive files: which are complete, which may be deleted |
+| `word_times.py` | Start time of every word in a transcript; transcribing older recordings again to get them |
 | `project_docs.py` | Project documents: scripts, production plan, people, matching sessions to the plan, open points |
 | `editorial.py` | Script coverage and the check for a missing ending |
 | `workspace.py` | The editor's own show folder, read only: what is in the edit, mastered or music |
