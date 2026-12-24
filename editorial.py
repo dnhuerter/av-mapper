@@ -15,8 +15,13 @@ def _words(text):
     return re.findall(r"[^\W_]+", text.casefold())
 
 
-def _grams(words):
-    return zip(words, words[1:], words[2:], words[3:])
+def _grams(words, size=4):
+    return zip(*(words[i:] for i in range(size)))
+
+
+def _hits(words, heard, size=4):
+    """Positions of the words that belong to a heard sequence."""
+    return {i for start, gram in enumerate(_grams(words, size)) if gram in heard for i in range(start, start + size)}
 
 
 def coverage(paragraphs: list[str], takes: list[str]) -> dict:
@@ -25,10 +30,7 @@ def coverage(paragraphs: list[str], takes: list[str]) -> dict:
     last = remaining = substantial = supported = 0
     for i, paragraph in enumerate(paragraphs, 1):
         words = _words(paragraph)
-        hits = set()
-        for start, gram in enumerate(_grams(words)):
-            if gram in heard:
-                hits.update(range(start, start + 4))
+        hits = _hits(words, heard)
         if len(hits) >= 8:
             supported += len(hits)
             last, remaining, substantial = i, 0, 0
@@ -40,10 +42,10 @@ def coverage(paragraphs: list[str], takes: list[str]) -> dict:
 
 
 def _read(paragraphs, takes):
-    """Per paragraph: True if at least half of its word sequences are heard, None if it is too short to tell."""
-    heard = {g for take in takes for g in _grams(_words(take))}
-    grams = [set(_grams(_words(p))) if len(_words(p)) >= 12 else None for p in paragraphs]
-    return [g and len(g & heard) * 2 >= len(g) for g in grams]
+    """Per paragraph: True if at least half of its words are heard, None if it is too short to tell.
+    Counts words in sequences of three, not the sequences: a single misheard name or number breaks several of them."""
+    heard = {g for take in takes for g in _grams(_words(take), 3)}
+    return [len(_hits(w, heard, 3)) * 2 >= len(w) if len(w) >= 12 else None for w in map(_words, paragraphs)]
 
 
 def read_share(paragraphs: list[str], takes: list[str]) -> float:
