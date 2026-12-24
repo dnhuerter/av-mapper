@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
-import io
 import json
 import os
 import re
@@ -29,6 +28,7 @@ from httplib2 import HttpLib2Error
 import config
 import daw
 import editorial
+import local_copies
 import projectmap
 import questions
 import recall_delivery
@@ -36,6 +36,7 @@ import releases
 import search
 import sources
 import timeline
+import workers
 import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name, track_key)
@@ -182,7 +183,7 @@ def list_files(service, folder_id: str) -> list[dict]:
                 q=f"'{folder_id}' in parents and trashed = false",
                 pageSize=100,
                 pageToken=page_token,
-                fields="nextPageToken, files(id, name, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
+                fields="nextPageToken, files(id, name, size, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
             )
             .execute(num_retries=RETRIES)
         )
@@ -213,12 +214,13 @@ def download_file(service, file_id: str, dest_path: Path) -> Path:
     dest_path = Path(dest_path)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     request = service.files().get_media(fileId=file_id)
-    fh = io.BytesIO()
-    downloader = MediaIoBaseDownload(fh, request)
-    done = False
-    while not done:
-        _, done = downloader.next_chunk(num_retries=RETRIES)
-    dest_path.write_bytes(fh.getvalue())
+    part = dest_path.with_name(".part")  # the real name appears only once the file is complete
+    with part.open("wb") as fh:
+        downloader = MediaIoBaseDownload(fh, request)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk(num_retries=RETRIES)
+    part.replace(dest_path)
     return dest_path
 
 
@@ -376,43 +378,15 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
     if not WHISPER_VENV_PYTHON.exists():
         return []
 
-    code = (
-        "import json, sys, av, numpy as np, mlx_whisper\n"
-        "audio_path, model_repo = sys.argv[1], sys.argv[2]\n"
-        "chunks = []\n"
-        "with av.open(audio_path) as container:\n"
-        "    stream = next((s for s in container.streams if s.type == 'audio'), None)\n"
-        "    if stream is not None:\n"
-        "        resampler = av.AudioResampler(format='flt', layout='mono', rate=16000)\n"
-        "        for frame in container.decode(stream):\n"
-        "            for r_frame in resampler.resample(frame):\n"
-        "                arr = r_frame.to_ndarray()\n"
-        "                chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))\n"
-        "audio_16k = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)\n"
-        "res = mlx_whisper.transcribe(audio_16k, path_or_hf_repo=model_repo, language='de')\n"
-        "segs = []\n"
-        "for s in (res.get('segments') or []):\n"
-        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip(), 'no_speech_prob': float(s.get('no_speech_prob', 0.0) or 0.0)})\n"
-        "print(json.dumps(segs, ensure_ascii=False))\n"
-    )
     env = os.environ.copy()
     if WHISPER_VENV_BIN.exists():
         env["PATH"] = f"{WHISPER_VENV_BIN}:{env.get('PATH', '')}"
 
     try:
-        proc = subprocess.run(
-            [str(WHISPER_VENV_PYTHON), "-c", code, str(audio_path), WHISPER_MODEL],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=True,
-        )
-        last_line = (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else "[]"
-        segments = json.loads(last_line)
-        if isinstance(segments, list):
-            atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
-            return segments
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        segments = workers.ask(WHISPER_VENV_PYTHON, "transcribe_audio.py", str(audio_path), WHISPER_MODEL, env=env)
+        atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
+        return segments
+    except (OSError, ValueError, RuntimeError) as exc:
         warn(f"transcription failed for {audio_path.name}", exc)
     return None
 
@@ -1083,10 +1057,11 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
 
     if RECORDINGS_DIR and any("mirror" not in f and not f.get("path") for f in new_items):
         resolve_mirrors(new_items)
-    for item in new_items:
+    for number, item in enumerate(new_items, 1):
         file_id = item["id"]
         if file_id in seen_ids:
             continue
+        print(f"Recording {number}/{len(new_items)}: {item['name']}", flush=True)  # a run that stops shows where
         key = recording_key(file_id)
         name = item["name"]
         mirrored = item.get("mirror")
@@ -1098,8 +1073,10 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         if not local_audio:
             # One directory per Drive file. Preserve recorder naming patterns for detection.
             filename = name.replace("/", "_") if name not in ("", ".", "..") else "recording"
+            local_audio = DOWNLOAD_DIR / "by-id" / key / filename
             try:
-                local_audio = download_file(service, file_id, DOWNLOAD_DIR / "by-id" / key / filename)
+                if not local_copies.complete(local_audio, item):
+                    download_file(service, file_id, local_audio)
             except (HttpError, HttpLib2Error, OSError) as exc:
                 warn(f"download of {name} failed, retried on the next scan", exc)
                 fail(item)
@@ -1110,7 +1087,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
             fail(item, "text:")
             continue
         no_text, segments = segments is None, segments or []
-        report = describe(local_audio, scripts, segments)
+        report = describe(local_audio, scripts, segments, pending_analysis(key))
         if (item.get("path") or mirrored) and not Path(local_audio).is_file():
             warn(f"{name} disappeared while it was read, retried on the next scan")
             fail(item)
@@ -1159,6 +1136,11 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
     if failed:
         notify_macos("avmapper: not readable yet", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
     return processed
+
+
+def pending_analysis(key: str) -> Path:
+    """Sound analysis of a recording that is not indexed yet: an interrupted run goes on from here."""
+    return CACHE_DIR / "pending_analysis" / f"{key}.json"
 
 
 def pending_edit(session: dict) -> Path:
@@ -1409,7 +1391,10 @@ def review_scripts(script_texts: list, archive: dict, processed: list[dict]) -> 
 def main() -> None:
     # Recall must not change the index while this run holds an older copy of it
     with announce_stop(CACHE_DIR / "stopped.txt", mail_stop), index_lock(CACHE_DIR):
-        scan()
+        try:
+            scan()
+        finally:
+            workers.stop_all()
 
 
 def mail_stop(reason: str) -> bool:
@@ -1439,12 +1424,15 @@ def scan() -> None:
         state["seen_ids"] = sorted(seen_ids)
         save_seen_state(state)
         print(f"Recovered {len(recovered)} already indexed recording(s).")
+    known = seen_ids | {f["id"] for f in audio_items if f.get("id")}
+    local_copies.clean(DOWNLOAD_DIR, indexed | {recording_key(i) for i in known}, RECORDINGS_LINKS_DIR)
     is_initial_run = not seen_ids
     missed = send_heads_ups(state, plan, archive, audio_items, mounted)
 
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
         review_scripts(script_texts, archive, [])
+        local_copies.remove(CACHE_DIR / "pending_analysis")
         print("No new audio recordings found.")
         return
     open_ids = {item["id"] for item in new_items}  # files that are gone are no longer waiting
@@ -1464,6 +1452,7 @@ def scan() -> None:
     state["seen_ids"] = sorted(seen_ids.union(p["file"]["id"] for p in processed))
     save_seen_state(state)
     report(state, processed, project, library, archive, missed)
+    local_copies.remove(CACHE_DIR / "pending_analysis")  # indexed now, and voice fingerprints are private
 
 if __name__ == "__main__":
     main()

@@ -18,6 +18,15 @@
 
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
 
+**When a run stops or is slow.** The log names each recording as it starts (`Recording 3/12: ...`), and every problem is one `Warning:` line with its cause. To look at one recording alone, ask the model process directly:
+
+- Sound: `.venv-analysis/bin/python -I analyse_audio.py take.wav`
+- Text: `echo '["take.wav", "mlx-community/whisper-small-mlx"]' | .venv-whisper/bin/python -I workers.py transcribe_audio.py`
+
+The next run continues an interrupted one: complete downloads stay in `downloads/by-id/`, transcripts in `.cache/transcripts/`, sound analyses in `.cache/pending_analysis/` until the recordings are indexed.
+
+**What gets cleaned up.** Every run deletes the project documents it downloaded once they are read, and downloaded recordings that are older than 30 days, neither on Drive nor indexed, and not linked from `1 Recordings`. Indexed recordings stay, because the rough cuts and the Mac app play them from there. Originals are never touched.
+
 Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `devices.local.json` (gitignored) and change it, e.g. `{"rode": {"name": "^rec\\d+"}}`. Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.
 
 ## Google sign-in for the Mac app

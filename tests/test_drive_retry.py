@@ -87,6 +87,31 @@ class DriveHiccupTest(unittest.TestCase):
             cnr.download_file(mock.Mock(), "item", self.root / "out.wav")
         self.assertEqual(chunk.call_args_list, [mock.call(num_retries=3)] * 2)
 
+    def test_interrupted_run_keeps_complete_downloads_only(self):
+        item = {"id": "a", "name": "a.wav", "size": "5"}
+        target = self.root / "downloads" / "by-id" / cnr.recording_key("a") / "a.wav"
+
+        def client(fh, request):
+            def next_chunk(num_retries):
+                fh.write(b"sound")
+                if lost:
+                    raise TimeoutError()
+                return None, True
+            return mock.Mock(next_chunk=next_chunk)
+
+        self.enterContext(mock.patch.object(cnr, "transcribe_with_segments", return_value=[]))
+        self.enterContext(mock.patch.object(cnr, "describe", side_effect=lambda *args: {"_script": None}))
+        self.enterContext(mock.patch.object(cnr, "notify_macos"))
+        with mock.patch.object(cnr, "MediaIoBaseDownload", side_effect=client) as downloader:
+            lost = True
+            self.assertEqual(cnr.process_new(mock.Mock(), [item], [], set()), [])
+            self.assertFalse(target.exists())
+            lost = False
+            for _ in range(2):  # the second run was interrupted before the index was written
+                self.assertEqual(len(cnr.process_new(mock.Mock(), [item], [], set())), 1)
+            self.assertEqual(downloader.call_count, 2)
+        self.assertEqual(target.read_bytes(), b"sound")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,12 +2,14 @@
 
 Usage: python analyse_audio.py <audio file> [ffmpeg path]  → one JSON line on stdout.
        python analyse_audio.py --align <remote> <local> [ffmpeg path]  → offset and drift as one JSON line.
+A run asks through workers.py, which keeps this process up: models load on first use and stay in memory.
 Each model is optional: if it is missing or fails, only its field is missing.
 - PANNs (AudioSet sound events), model from zenodo
 - Brouhaha (speech, SNR, C50 reverb), checkpoint from its GitHub repo
 - DNSMOS (speech quality 1-5), ONNX model from microsoft/DNS-Challenge
 - WeSpeaker ResNet34 (voice fingerprints, who speaks when), ONNX export from sherpa-onnx's GitHub releases
 """
+import functools
 import json
 import subprocess
 import sys
@@ -36,17 +38,37 @@ def model(name: str, folder: Path = CACHE) -> Path:
     return path
 
 
-def panns(audio_path: str) -> tuple[list, list]:
-    import librosa
-    import numpy as np
+# Loaded once per process. A model that fails to load is tried again with the next recording.
+@functools.cache
+def tagger():
     panns_dir = Path.home() / "panns_data"  # panns_inference expects both exactly there
     model("class_labels_indices.csv", panns_dir)
     model("Cnn14_mAP=0.431.pth", panns_dir)
     from panns_inference import AudioTagging
+    return AudioTagging(device="cpu")
+
+
+@functools.cache
+def speech_pipeline():
+    from brouhaha.pipeline import RegressiveActivityDetectionPipeline
+    from pyannote.audio import Model
+    net = Model.from_pretrained(str(model("brouhaha.ckpt")), strict=False)
+    return RegressiveActivityDetectionPipeline(segmentation=net)
+
+
+@functools.cache
+def onnx(name: str):
+    import onnxruntime as ort
+    return ort.InferenceSession(str(model(name)))
+
+
+def panns(audio_path: str) -> tuple[list, list]:
+    import librosa
+    import numpy as np
+    tag = tagger()  # first: it fetches the label file that the next import reads
     from panns_inference.config import labels
     audio, _ = librosa.load(audio_path, sr=32000, mono=True, duration=600)
-    tagger = AudioTagging(device="cpu")
-    scores, _ = tagger.inference(audio[None, :])
+    scores, _ = tag.inference(audio[None, :])
     tags = sorted([(lb, round(float(x), 3)) for lb, x in zip(labels, scores[0]) if x >= 0.02], key=lambda x: -x[1])
     # where it sounds like, every 30 s: [start_s, best environment class, score], for "first inside, then outside"
     step = 30 * 32000
@@ -54,7 +76,7 @@ def panns(audio_path: str) -> tuple[list, list]:
     scenes, moments = [], []
     if chunks:
         chunks[-1] = np.pad(chunks[-1], (0, step - len(chunks[-1])))
-        per, _ = tagger.inference(np.stack(chunks))
+        per, _ = tag.inference(np.stack(chunks))
         env = [i for i, lb in enumerate(labels) if lb.startswith(("Inside,", "Outside,"))]
         for k, row in enumerate(per):
             best = max(env, key=lambda i: row[i])
@@ -66,10 +88,7 @@ def panns(audio_path: str) -> tuple[list, list]:
 
 def brouhaha(audio_path: str) -> dict:
     import numpy as np
-    from brouhaha.pipeline import RegressiveActivityDetectionPipeline
-    from pyannote.audio import Model
-    net = Model.from_pretrained(str(model("brouhaha.ckpt")), strict=False)
-    out = RegressiveActivityDetectionPipeline(segmentation=net)({"uri": "x", "audio": audio_path})
+    out = speech_pipeline()({"uri": "x", "audio": audio_path})
     speech = [(round(s.start, 2), round(s.end, 2)) for s in out["annotation"].itersegments()]
     snr, c50 = np.asarray(out["snr"]), np.asarray(out["c50"])
     # average over speech frames only: pauses distort SNR and C50
@@ -93,7 +112,6 @@ def brouhaha(audio_path: str) -> dict:
 def dnsmos(audio_path: str, speech: list | None) -> dict | None:
     import librosa
     import numpy as np
-    import onnxruntime as ort
     audio, sr = librosa.load(audio_path, sr=16000, mono=True)
     if speech:  # rate speech passages only
         audio = np.concatenate([audio[int(a * sr):int(b * sr)] for a, b in speech])
@@ -102,7 +120,7 @@ def dnsmos(audio_path: str, speech: list | None) -> dict | None:
         return None
     if len(audio) < win:
         audio = np.pad(audio, (0, win - len(audio)), mode="wrap")
-    sess = ort.InferenceSession(str(model("sig_bak_ovr.onnx")))
+    sess = onnx("sig_bak_ovr.onnx")
     starts = range(0, len(audio) - win + 1, sr)[:600]  # shortcut: at most 600 windows, enough for one score
     raw = np.array([sess.run(None, {"input_1": audio[s:s + win][None, :].astype("float32")})[0][0] for s in starts])
     sig, bak, ovr = raw.mean(axis=0)
@@ -137,7 +155,6 @@ def voices(audio_path: str, speech: list | None, max_windows: int = 4000) -> lis
     Returns [{seconds, spans, vec}] sorted by speaking time; vec is the voice's 256-dim fingerprint."""
     import librosa
     import numpy as np
-    import onnxruntime as ort
     from scipy.cluster.hierarchy import fcluster, linkage
     audio, sr = librosa.load(audio_path, sr=16000, mono=True)
     if not speech:  # no Brouhaha: plain energy-based voice activity
@@ -146,7 +163,7 @@ def voices(audio_path: str, speech: list | None, max_windows: int = 4000) -> lis
     if len(starts) < 3:
         return []
     starts = starts[::-(-len(starts) // max_windows)]  # shortcut: thin out very long files evenly; fine for who-is-who
-    sess = ort.InferenceSession(str(model("wespeaker_resnet34.onnx")))
+    sess = onnx("wespeaker_resnet34.onnx")
     vecs = []
     for t in starts:
         chunk = audio[int(t * sr):int((t + VOICE_WIN) * sr)]
@@ -194,7 +211,8 @@ def _wav(source: str, ffmpeg: str) -> str:
     # uniform 16 kHz mono WAV, so all models can read M4A, Opus and the like
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     tmp.close()
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", source, "-ac", "1", "-ar", "16000", tmp.name], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", source, "-ac", "1", "-ar", "16000", tmp.name],
+                   check=True, stderr=subprocess.PIPE)
     return tmp.name
 
 
@@ -268,14 +286,18 @@ def _analyse(audio_path: str, result: dict) -> dict:
     return result
 
 
+def answer(*args: str) -> dict:
+    """One question from workers.py or the command line, see usage above."""
+    if args[0] != "--align":
+        return main(*args[:2])
+    ff = args[3] if len(args) > 3 else "ffmpeg"
+    a, b = _wav(args[1], ff), _wav(args[2], ff)
+    try:
+        return align(a, b)
+    finally:
+        Path(a).unlink(missing_ok=True)
+        Path(b).unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--align":
-        ff = sys.argv[4] if len(sys.argv) > 4 else "ffmpeg"
-        a, b = _wav(sys.argv[2], ff), _wav(sys.argv[3], ff)
-        try:
-            print(json.dumps(align(a, b)))
-        finally:
-            Path(a).unlink(missing_ok=True)
-            Path(b).unlink(missing_ok=True)
-    else:
-        print(json.dumps(main(*sys.argv[1:3])))
+    print(json.dumps(answer(*sys.argv[1:])))
