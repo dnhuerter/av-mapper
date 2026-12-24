@@ -24,6 +24,7 @@ from storage import index_lock, read_json
 
 BASE = Path(__file__).resolve().parent
 FOLDERS = BASE / ".cache" / "folders"
+EDITS = Path.home() / "avmapper"  # session files per project, not in the editing folder of the main show
 AGENTS = Path.home() / "Library" / "LaunchAgents"
 TRIES = 3  # runs in a row that get no further
 PAUSE = 150  # seconds between runs; sources.SETTLE leaves out files that were still being copied
@@ -48,7 +49,7 @@ def start(recordings: Path, documents: Path) -> None:
     for folder in (recordings, documents):
         if not folder.is_dir() or ";" in str(folder):  # ";" separates folders in AVMAPPER_SOURCES
             sys.exit(f"Not a usable folder: {folder}")
-    if c.SCHNITT_DIR.resolve().is_relative_to(recordings):
+    if any(own.resolve().is_relative_to(recordings) for own in (c.SCHNITT_DIR, EDITS)):
         sys.exit("This folder contains avmapper's own editing folder. Choose the folder with the recordings in it.")
     if not c.WHISPER_VENV_PYTHON.exists():
         sys.exit("Transcription is not set up: .venv-whisper is missing (docs/setup.md, step 1)")
@@ -104,7 +105,7 @@ def run(recordings: Path, documents: Path) -> None:
     cache = FOLDERS / key
     siblings = recordings != documents and recordings.parent == documents.parent
     name = recordings.parent.name if siblings else recordings.name
-    edit = c.SCHNITT_DIR / f"{name} ({key[:6]})"  # two projects may have the same name
+    edit = EDITS / f"{name} ({key[:6]})"  # two projects may have the same name
     edit.mkdir(parents=True, exist_ok=True)
     # No AAF: it is a second copy of all audio, and the Mac app exports it for a single session when it is needed.
     # No password: the update mail with its questions stays out, Recall could not answer replies for this folder.

@@ -21,7 +21,7 @@ class BackgroundTest(unittest.TestCase):
         for name in ("a.wav", "b.wav"):
             (self.project / name).touch()  # just written, like a copy that is still running
         for target, name, value in ((background, "FOLDERS", self.base / "folders"), (background, "AGENTS", self.base / "agents"),
-                                    (c, "SCHNITT_DIR", self.base / "edit"), (background.time, "sleep", mock.Mock()),
+                                    (background, "EDITS", self.base / "edit"), (background.time, "sleep", mock.Mock()),
                                     (background.subprocess, "Popen", mock.Mock()), (background, "notify_macos", mock.Mock()), (c, "send_email", mock.Mock())):
             patch = mock.patch.object(target, name, value)
             patch.start()
