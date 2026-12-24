@@ -1,4 +1,5 @@
 import http.client
+import socket
 import sys
 import tempfile
 import threading
@@ -55,6 +56,24 @@ class PagesTest(unittest.TestCase):
             other = self.cache / "downloads" / "timeline.html"  # a test drive has its own timeline
             other.write_text("<!DOCTYPE html>other", encoding="utf-8")
             self.assertNotEqual(pages.link(other, ours), f"http://localhost:{ours}/timeline.html")
+
+    def test_link_skips_a_port_that_speaks_no_http_or_stays_silent(self):
+        for greeting in (b"SSH-2.0-other\r\n", b""):
+            with self.subTest(greeting=greeting), socket.create_server(("127.0.0.1", 0)) as other, \
+                    mock.patch.object(pages.subprocess, "Popen"):
+                port, held = other.getsockname()[1], []
+
+                def answer():
+                    held.append(other.accept()[0])  # stays open, so the silent one times out
+                    held[0].sendall(greeting)
+
+                thread = threading.Thread(target=answer, daemon=True)
+                thread.start()
+                url = pages.link(self.cache / "timeline.html", port)
+                thread.join(5)
+                held[0].close()
+                self.assertTrue(url)
+                self.assertNotEqual(url, f"http://localhost:{port}/timeline.html")
 
 
 if __name__ == "__main__":

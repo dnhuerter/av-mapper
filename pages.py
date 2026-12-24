@@ -12,6 +12,7 @@ import sys
 import urllib.error
 import urllib.request
 from functools import partial
+from http.client import HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,9 +48,9 @@ def link(page: Path, first_port: int) -> str:
             with urllib.request.urlopen(url.replace("localhost", "127.0.0.1"), timeout=1) as answer:
                 if answer.headers.get("Server") == SERVER and answer.read() == page.read_bytes():
                     return url
-        except urllib.error.HTTPError:
+        except (urllib.error.HTTPError, HTTPException, ConnectionError, TimeoutError):
             continue  # someone else's server on this port
-        except OSError:  # port free
+        except urllib.error.URLError:  # no connection: port free
             subprocess.Popen([sys.executable, __file__, str(port), str(page.parent)], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return url
