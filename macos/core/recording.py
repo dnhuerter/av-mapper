@@ -5,6 +5,7 @@ recording.py <id> <docs> <audio>     a recording from a folder preview
 recording.py --aaf <file> <id> <cache>  all tracks of its session in sync as one AAF
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -155,9 +156,9 @@ def export_aaf(target, key, cache):
 def transcript(cache, path, track):
     """Older transcripts are only named after the file. Use one only if it holds this recording's text."""
     folder = cache/'transcripts'
-    options = [folder/(Path(path).stem+'.segments.json')]
-    if track.get('recording_id'):
-        options.insert(0,folder/'by-id'/(track['recording_id']+'.segments.json'))
+    # Entries without an ID get one from their path when word_times.py transcribes them again.
+    key = track.get('recording_id') or hashlib.sha256(f'file:{path}'.encode()).hexdigest()
+    options = [folder/'by-id'/(key+'.segments.json'),folder/(Path(path).stem+'.segments.json')]
     for file in options:
         segments = load(file,[])
         if segments and ' '.join(s.get('text','') for s in segments)==track.get('transcript'):
@@ -473,7 +474,7 @@ def detail(key, folders):
     if match is None and text:
         match = detection.script_fidelity(segments,text)
     result['match'] = match
-    result['segments'] = [[round(s['start'],1),round(s['end'],1),s['text'].strip(),m] for s,m in zip(segments,marks) if s['text'].strip()]
+    result['segments'] = [[round(s['start'],2),round(s['end'],2),s['text'].strip(),m,s.get('words') or []] for s,m in zip(segments,marks) if s['text'].strip()]
     voices = sorted(report.get('speakers') or [],key=lambda s:-(s.get('share') or 0))
     result['voices'] = [v.get('name') or 'Voice '+str(n) for n,v in enumerate(voices,1)] or track.get('people') or []
     names = [v['name'] for v in voices if v.get('name')] or track.get('people') or []

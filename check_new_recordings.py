@@ -36,6 +36,7 @@ import releases
 import search
 import sources
 import timeline
+import word_times
 import workspace as workspace_scan
 from detection import (ANALYSIS_PYTHON, FFMPEG, chain_takes, confidence, describe, group_sessions, guess_person, learn, link_double_enders,
                        multitrack_check, parse_name, remember, script_fidelity, speakers, tokenize_name, track_key)
@@ -360,15 +361,15 @@ def recording_key(source_id: str) -> str:
     return hashlib.sha256(source_id.encode("utf-8")).hexdigest()
 
 
-def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) -> list[dict] | None:
-    """Timed text of a recording. None if the transcription failed, [] if it is not set up."""
+def transcribe_with_segments(audio_path: Path, recording_id: str | None = None, redo: bool = False) -> list[dict] | None:
+    """Timed text of a recording. None if the transcription failed, [] if it is not set up. redo: replace the saved one."""
     # Old stem-only entries cannot reliably be attributed to an original. Leave them untouched.
     key = recording_id or recording_key(f"file:{audio_path.resolve()}")
     cache_dir = CACHE_DIR / "transcripts" / "by-id"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{key}.segments.json"
     try:
-        if (saved := read_json(cache_file, None, list)) is not None:
+        if not redo and (saved := read_json(cache_file, None, list)) is not None:
             return saved
     except (OSError, ValueError) as exc:
         warn(f"transcribing {audio_path.name} again", exc)
@@ -389,10 +390,10 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
         "                arr = r_frame.to_ndarray()\n"
         "                chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))\n"
         "audio_16k = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)\n"
-        "res = mlx_whisper.transcribe(audio_16k, path_or_hf_repo=model_repo, language='de')\n"
+        "res = mlx_whisper.transcribe(audio_16k, path_or_hf_repo=model_repo, language='de', word_timestamps=True)\n"
         "segs = []\n"
         "for s in (res.get('segments') or []):\n"
-        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip(), 'no_speech_prob': float(s.get('no_speech_prob', 0.0) or 0.0)})\n"
+        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip(), 'no_speech_prob': float(s.get('no_speech_prob', 0.0) or 0.0), 'words': [[float(w['start']), w['word']] for w in s.get('words') or []]})\n"
         "print(json.dumps(segs, ensure_ascii=False))\n"
     )
     env = os.environ.copy()
@@ -402,14 +403,12 @@ def transcribe_with_segments(audio_path: Path, recording_id: str | None = None) 
     try:
         proc = subprocess.run(
             [str(WHISPER_VENV_PYTHON), "-c", code, str(audio_path), WHISPER_MODEL],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=True,
+            capture_output=True, text=True, env=env, check=True,
         )
         last_line = (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else "[]"
         segments = json.loads(last_line)
-        if isinstance(segments, list):
+        if isinstance(segments, list) and (segments or not redo):  # no text must not replace an old one
+            word_times.attach(segments)
             atomic_text(cache_file, json.dumps(segments, ensure_ascii=False, indent=2))
             return segments
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
