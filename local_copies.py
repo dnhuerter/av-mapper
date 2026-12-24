@@ -31,15 +31,18 @@ def clean(folder: Path, needed: set[str], links: Path) -> None:
     linked = {link.resolve().parent.name for link in links.glob("*/*") if link.is_symlink()}
     for entry in (folder / "by-id").glob("*"):
         if (_KEY.fullmatch(entry.name) and entry.name not in needed | linked
-                and entry.stat().st_mtime < time.time() - KEEP_DAYS * 86400):
-            remove(entry)
+                and entry.stat().st_mtime < time.time() - KEEP_DAYS * 86400
+                and remove(entry)):
             print(f"Removed an old download that is neither on Drive nor indexed: {entry.name[:12]}")
 
 
-def remove(path: Path) -> None:
+def remove(path: Path) -> bool:
+    """True if it was there and is gone now."""
     if not path.exists():
-        return
+        return False
     try:
         shutil.rmtree(path) if path.is_dir() else path.unlink()
+        return True
     except OSError as exc:
         warn(f"could not remove {path}", exc)
+        return False

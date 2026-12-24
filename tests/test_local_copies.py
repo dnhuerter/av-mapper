@@ -1,9 +1,12 @@
 """Cleaning up may only remove what avmapper fetched itself and nobody uses."""
+import contextlib
+import io
 import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import local_copies
 
@@ -35,6 +38,15 @@ class LocalCopiesTest(unittest.TestCase):
         local_copies.clean(self.folder, {"b" * 64}, self.links)
         self.assertEqual([p.exists() for p in (unused, plan)], [False, False])
         self.assertTrue(all(p.exists() for p in (indexed, linked, recent, foreign, script, own)))
+
+    def test_failed_removal_is_not_reported_as_done(self):
+        path = self.recording("a" * 64)
+        with mock.patch.object(local_copies.shutil, "rmtree", side_effect=OSError("busy")), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            local_copies.clean(self.folder, set(), self.links)
+        self.assertTrue(path.exists())
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("could not remove", err.getvalue())
 
     def test_complete_means_the_size_on_drive(self):
         path = self.recording("a" * 64)
