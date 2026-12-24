@@ -14,8 +14,6 @@ import sys
 import tempfile
 import time
 import unicodedata
-import urllib.error
-import urllib.request
 from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
@@ -29,6 +27,7 @@ from httplib2 import HttpLib2Error
 import config
 import daw
 import editorial
+import pages
 import projectmap
 import questions
 import recall_delivery
@@ -125,7 +124,7 @@ LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
 if LOCAL_ONLY:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = ""
 
-SCOPES = ["https://www.googleapis.com/auth/drive"]
+SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # avmapper never changes anything in Drive
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
 # Video: only the sound is analysed (ffmpeg reads the audio stream), the original stays where it is
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".avi", ".mkv"}
@@ -763,25 +762,6 @@ def upload_dates(archive: dict, items: list[dict]) -> bool:
     return changed
 
 
-def timeline_link() -> str:
-    """Gmail drops file:// links, so the page is served on this Mac: http://localhost stays clickable in the mail.
-    Starts a tiny server on first use; it lives until the Mac restarts, the next mail starts it again.
-    A port another app already uses is skipped: only a server that really returns the page counts."""
-    for port in range(TIMELINE_PORT, TIMELINE_PORT + 10):
-        url = f"http://localhost:{port}/{TIMELINE.name}"
-        try:
-            if urllib.request.urlopen(url.replace("localhost", "127.0.0.1"), timeout=1).read(15).startswith(b"<!DOCTYPE"):
-                return url
-        except urllib.error.HTTPError:
-            continue  # someone else's server on this port
-        except OSError:  # port free: start ours, bound to 127.0.0.1 only, nobody else on the network sees the page
-            subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
-                              "--directory", str(TIMELINE.parent)], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return url
-    return ""
-
-
 def mail_graphics(archive: dict, new: list[str]) -> tuple[bytes | None, bytes | None]:
     """Render a project-specific snapshot without transcripts, names or paths."""
     fields = ("session", "recorded_at", "kind", "duration_s", "device", "source_app", "source", "outdoors")
@@ -837,7 +817,7 @@ def notify_new_recordings(processed: list[dict], archive: dict | None = None, pr
     figures = timeline.status(archive)
     store = questions.load(CACHE_DIR)
     counts = questions.counts(processed, store, missing + sum(len((p.get("plan") or {}).get("missing") or []) for p in processed))
-    url = "" if SHARED_FOLDER_ID else timeline_link()  # the timeline page lives on this Mac only, so never for customers
+    url = "" if SHARED_FOLDER_ID else pages.link(TIMELINE, TIMELINE_PORT)  # the timeline page lives on this Mac only, so never for customers
     rows = timeline.distribution(archive, LANG)
     body += f"\n{status_text(figures, project or {}, date.today())}\n"
     if rows:
