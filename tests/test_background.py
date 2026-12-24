@@ -117,6 +117,14 @@ class BackgroundTest(unittest.TestCase):
         self.assertEqual(background.os.environ["AVMAPPER_EMAIL_PASSWORD"], "example")
         self.assertNotIn("AVMAPPER_SCHNITT_DIR", background.os.environ)
 
+    def test_status_for_the_app(self):
+        state = background.status(self.project, self.project)
+        self.assertEqual((state["active"], state["indexed"], state["done"], state["total"]), (True, False, 0, 2))
+        self.runs(["a.wav", "b.wav"])
+        (self.cache / "archive_index.json").write_text("{}")
+        state = background.status(self.project, self.project)
+        self.assertEqual((state["active"], state["indexed"], state["done"], state["total"]), (False, True, 2, 2))
+
     def test_start_refuses_without_transcription(self):
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.base / "none"), self.assertRaises(SystemExit):
             background.start(self.project, self.project)
