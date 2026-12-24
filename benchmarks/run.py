@@ -167,6 +167,12 @@ def main() -> None:
                                 ("recording ends before they differ → open, but compared", said[:2], "ambiguous")):
         got = editorial.review(ready, {"S1E6.wav": {"transcript": " ".join(heard)}})["S1E6"]
         rows.append(("Script versions", case, got["status"] == status and got.get("text") == ready[0][1]))
+    # A misheard name and a number written as a digit are still read, a passage that is not there is not
+    script = ["Am Morgen fährt das Schiff Mirella mit genau 3 Gästen aus dem Hafen und nimmt Kurs auf die Insel.",
+              "Der Leuchtturm am Kap blieb in dieser Nacht dunkel, weil niemand das Öl rechtzeitig nachgefüllt hatte."]
+    heard = script[0].replace("Mirella", "Mirela").replace("3", "drei")
+    rows.append(("Script passages", "misheard name and number → read, only the unspoken passage is missing",
+                 editorial.gaps(script, [heard]) == [(1, 1)]))
     # File names read against the plan and scripts (made-up names)
     named = pd.parse_plan("Datum;Moderation;Gäste\n02.02.2026;Noa;Kim\n09.02.2026;Noa;Lio\n")
     rows.append(("Plan from file name", "Interview 2.2.26.wav → planned interview Noa & Kim",
