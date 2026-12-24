@@ -32,6 +32,7 @@ def _alike(one, two):
 def as_scripted(passages: list[str], script: str) -> list[list[str]]:
     """The words of every spoken passage, a misheard one as the script has it. For comparing only, never to show:
     a slip of the tongue looks the same. Other words, added ones and "not" stay as they were heard."""
+    # shortcut: a word misheard at the very start or end of a passage can be missed, 9 of 49 red passages stayed red in all
     text, out = _words(script), []
     place = _alike([], text)
     for said in map(_words, passages):
