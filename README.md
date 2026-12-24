@@ -1,6 +1,6 @@
 # avmapper
 
-**The production memory for big audio projects.** Before anyone opens the DAW, avmapper turns a mountain of raw material into a searchable, edit-ready production map, overnight, without moving or copying a single original.
+**The production memory for big audio projects.** Before anyone opens the DAW, avmapper reads your archive once and keeps it up to date: a mountain of raw material becomes a searchable, edit-ready production map, without moving or copying a single original.
 
 **The principle:** avmapper takes work off your plate and never adds any. No data dumps, no long sorting jobs. When it needs you, it asks at most three short questions that a one-word reply answers, and it learns from every answer.
 
