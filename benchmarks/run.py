@@ -168,7 +168,7 @@ def main() -> None:
         got = editorial.review(ready, {"S1E6.wav": {"transcript": " ".join(heard)}})["S1E6"]
         rows.append(("Script versions", case, got["status"] == status and got.get("text") == ready[0][1]))
     # A misheard name and a number written as a digit are still read, a passage that is not there is not
-    script = ["Am Morgen fährt das Schiff Mirella mit genau 3 Gästen aus dem Hafen und nimmt Kurs auf die Insel.",
+    script = ["Am Morgen fährt das Schiff Mirella mit nur noch 3 Gästen aus dem Hafen zur kleinen Insel.",
               "Der Leuchtturm am Kap blieb in dieser Nacht dunkel, weil niemand das Öl rechtzeitig nachgefüllt hatte."]
     heard = script[0].replace("Mirella", "Mirela").replace("3", "drei")
     rows.append(("Script passages", "misheard name and number → read, only the unspoken passage is missing",
