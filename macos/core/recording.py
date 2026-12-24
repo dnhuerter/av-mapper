@@ -167,14 +167,11 @@ def transcript(cache, path, track):
 
 
 def on_script(segments, text):
-    """Per segment: True if most of its words follow the script, None if it is too short to tell."""
+    """Per segment: True if most of its words follow the script, misheard or not, None if it is too short to tell."""
     grams = set(editorial._grams(editorial._words(text)))
-    owner = [i for i,s in enumerate(segments) for _ in editorial._words(s['text'])]
-    words = [w for s in segments for w in editorial._words(s['text'])]
-    hits = set()
-    for start,gram in enumerate(editorial._grams(words)):
-        if gram in grams:
-            hits.update(range(start,start+4))
+    spoken = editorial.as_scripted([s['text'] for s in segments],text)
+    owner = [i for i,said in enumerate(spoken) for _ in said]
+    hits = editorial._hits([w for said in spoken for w in said],grams)
     size,found = [0]*len(segments),[0]*len(segments)
     for n,i in enumerate(owner):
         size[i] += 1

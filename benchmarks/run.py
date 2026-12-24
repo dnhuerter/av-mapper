@@ -173,6 +173,10 @@ def main() -> None:
     heard = script[0].replace("Mirella", "Mirela").replace("3", "drei")
     rows.append(("Script passages", "misheard name and number → read, only the unspoken passage is missing",
                  editorial.gaps(script, [heard]) == [(1, 1)]))
+    script = "Dieser Bericht enthält Beschreibungen schwerer Stürme auf See."
+    for case, heard, same in (("two words misheard as one → the script's words", "Dieser Bericht entheltbeschreibungen schwerer Stürme", True),
+                              ("an added “keine” → stays as heard", "Dieser Bericht enthält keine Beschreibungen schwerer Stürme", False)):
+        rows.append(("Script passages", case, (editorial.as_scripted([heard], script)[0] == editorial._words(script)[:6]) == same))
     # File names read against the plan and scripts (made-up names)
     named = pd.parse_plan("Datum;Moderation;Gäste\n02.02.2026;Noa;Kim\n09.02.2026;Noa;Lio\n")
     rows.append(("Plan from file name", "Interview 2.2.26.wav → planned interview Noa & Kim",

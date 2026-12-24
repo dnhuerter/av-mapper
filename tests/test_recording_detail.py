@@ -75,6 +75,18 @@ def test_script_line_names_what_is_missing():
     assert line("something else") == ""
 
 
+def test_red_passages_are_deviations_not_misheard_words():
+    script = "The captain blames faulty compasses today. This story contains descriptions of storms."
+
+    def mark(said):
+        return recording.on_script([{"text": said}], script)[0]
+    assert mark("This story containdescribtions of storms.")
+    assert mark("The captain blames faulti compases today.")
+    assert mark("This story contains no descriptions of storms.") is False
+    assert mark("This story shows pictures of storms.") is False
+    assert mark("Hold on, let me take that one again.") is False
+
+
 def test_recurring_intro_and_outro_do_not_count_as_missing(tmp_path):
     def words(name, n=15):
         return " ".join(f"{name}{i}" for i in range(n))
