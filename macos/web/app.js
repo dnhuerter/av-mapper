@@ -250,7 +250,7 @@ function strands(data,dates){
     const y=base+sign*h;
     const label=r.items?r.items.length+' recordings ↗':(r.code||'')+(r.kind && r.kind!=='Other'?(r.code?' · ':'')+r.kind:'')||'Track '+(ordered.indexOf(r)+1);
     const pic=svg('svg',{viewBox:'0 0 222 '+H,'aria-hidden':'true',preserveAspectRatio:'none'});
-    pic.append(svg('path',{d:'M0 17V'+(H-15),stroke:'#c2bfb5','stroke-width':.85}));
+    pic.append(svg('path',{d:'M0 17V'+(H-15),style:'stroke:var(--line)','stroke-width':.85}));
 
     pic.append(svg('text',{x:14,y:30,class:'day'},(r.title||day(r.date)).toUpperCase()));
     if(item.classList.contains('latest'))pic.append(svg('text',{x:203,y:30,class:'day','text-anchor':'end'},'LATEST'));
@@ -472,8 +472,14 @@ function openEpisode(row,track,origin){
     byId('all').focus({preventScroll:true});
   }
   stopPlayback();
-  const muted=opened?.track&&track&&sameSession(opened.track,track)?opened.muted:new Set();
-  opened={row,track,time:0,playing:false,muted,together:false};
+  const before=opened;
+  opened={row,track,time:0,playing:false,muted:new Set(),together:false};
+  // Another track of the same recording shows the same stretch and moment, also when it started at another time.
+  if(before?.track&&track&&sameSession(before.track,track)){
+    const {tracks}=sessionAxis(before.track,detailOf(before.track));
+    const time=tracks[0].start+before.time-tracks.find(t=>t.track===track).start;
+    Object.assign(opened,{muted:before.muted,zoom:before.zoom,time:Math.max(0,Math.min(track.seconds||0,time))});
+  }
   episode.scrollTop=0;
   byId('all').lastChild.textContent=current.title;
   byId('episodeMeta').textContent=[row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
@@ -1416,4 +1422,12 @@ for(const id of ['time','types'])byId(id).onclick=()=>{
   if(id!==view)showPlot(id);
   else if(id==='time'&&ranges.length){ranges=[];showTimeline()}
 };
+// The app keeps the choice and sets the class before the page shows.
+const root=document.documentElement,shades=document.querySelectorAll('.shade');
+function showShade(){for(const button of shades)button.setAttribute('aria-pressed',root.classList.contains('night'))}
+for(const button of shades)button.onclick=()=>{
+  send(root.classList.toggle('night')?'night':'day');
+  showShade();
+};
+showShade();
 send('init');

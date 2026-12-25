@@ -52,6 +52,12 @@ async function shot(name){
  await page.screenshot({path:'checks/'+name+width+'.png',fullPage:true});
 }
 await shot('start');
+const colours=()=>page.evaluate(()=>['.left h1','#drawer'].map(s=>getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.body).backgroundColor));
+const day=await colours(),shade=page.locator('#start .shade');
+await shade.click();await shot('night');
+assert.equal(await shade.getAttribute('aria-pressed'),'true');
+assert.deepEqual(await colours(),['rgb(243, 240, 231)',day[1],'rgb(22, 22, 20)'],'dark page, unchanged project list');
+await shade.click();assert.deepEqual(await colours(),day,'back to light');
 assert.equal(await page.locator('#docs svg,#audio svg').count(),0);
 assert.equal(await page.locator('.left #archive').count(),0);
 const newProject=page.getByRole('button',{name:'New project',exact:true});
@@ -396,15 +402,28 @@ const sent=await page.evaluate(()=>{
   mute.click();
   button.click();
   opened.time=10;togglePlayback();togglePlayback();
+  // Another track of the recording keeps zoom, stretch and moment: 20 s here are 17.5 s in the one that started 2.5 s later.
+  details.get(b.id).session=detailOf(a).session;
+  const show=()=>[opened.track.id,opened.time,opened.zoom,document.querySelector('#lanes .scale').textContent,byId('lanes').style.getPropertyValue('--now')];
+  zoomTo([15,35]);moveTo(20,false);drawTracks();
+  const switched=[show()];
+  openEpisode(opened.row,b);switched.push(show());
+  openEpisode(opened.row,a);switched.push(show());
+  zoomTo(null);
   detailOf(a).session[1].by='';
   drawTracks();
   const unsynced=!!document.querySelector('#together');
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
+  return {switched,a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
 });
 assert.equal(sent.unsynced,false);
+const [first,second,again]=sent.switched;
+assert.deepEqual([first[1],second[1]],[20,17.5]);
+assert.deepEqual(second.slice(2),first.slice(2),'the stretch stays');
+assert.equal(first[4],'0.25');
+assert.deepEqual(again,first);
 // Each box is as long as its recording: 30:00 from 0 and 20:50 from 2.5 s, on an axis of 30:00.
 assert.deepEqual(sent.boxes.map(b=>b.map(n=>+n.toFixed(1))),[[0,100],[.1,69.4]]);
 // Three microphones with their own start and end: only they have lanes, all of them play. The other take stays in the list.
