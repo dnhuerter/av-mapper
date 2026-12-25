@@ -384,7 +384,7 @@ button.file:hover{background:#1616141a}
 #episode #together:hover{color:var(--ink)}
 .together .partner .region{background-color:var(--raised)}
 /* One red frame around all tracks that play together. */
-#lanes{padding-inline:5px;margin-inline:-5px}
+#lanes{padding:0 5px 5px;margin:0 -5px -5px}
 .together .partner{position:relative;overflow:visible}
 .together .partner::before{content:'';position:absolute;inset:-5px;border-inline:2px solid var(--red);pointer-events:none;z-index:1}
 .together .partner.group:not(.first)::before{top:-27px}

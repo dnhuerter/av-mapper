@@ -389,6 +389,14 @@ const sent=await page.evaluate(()=>{
 assert.equal(sent.unsynced,false);
 // Each box is as long as its recording: 30:00 from 0 and 20:50 from 2.5 s, on an axis of 30:00.
 assert.deepEqual(sent.boxes.map(b=>b.map(n=>+n.toFixed(1))),[[0,100],[.1,69.4]]);
+const lanes=await page.evaluate(()=>{
+  const was=ordered,track=(name,session)=>({name,session,seconds:60,row:0,date:'2026-01-16',code:''});
+  ordered=[track('1#02','a'),track('1#04','b'),track('2#02','a')];
+  const names=laneTracks(ordered[0]).map(t=>t.name);
+  ordered=was;
+  return names;
+});
+assert.deepEqual(lanes,['1#02','2#02','1#04']);
 assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
 const alone='play:'+sent.a+':10';
 assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);

@@ -544,7 +544,10 @@ function openDocument(row,name){
 function laneTracks(track){
   if(!track?.seconds)return [];
   const shown=new Set([track,...parallelTracks(track),...otherTakes(track)]);
-  return ordered.filter(t=>shown.has(t)).sort((a,b)=>!!b.video-!!a.video);
+  // Tracks of one session stand next to each other, also when the names alternate between two takes.
+  const found=ordered.filter(t=>shown.has(t)),place=t=>found.findIndex(x=>x===t||sameSession(x,t));
+  const places=new Map(found.map(t=>[t,place(t)]));
+  return found.sort((a,b)=>!!b.video-!!a.video||places.get(a)-places.get(b));
 }
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
 // What the head of a lane says below the name: when the device ran, where it dropped out, how sure the position is.
