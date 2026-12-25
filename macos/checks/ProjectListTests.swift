@@ -29,10 +29,12 @@ struct ProjectListTests {
         precondition(projects.catalogArchive == archive)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defer { try? FileManager.default.removeItem(at:dir) }
-        let cache=ProjectSnapshots(directory:dir)
+        let cache=ProjectSnapshots(build:"1",directory:dir)
         let key=UUID().uuidString
         try! cache.save(["rows":[],"timeline":[],"types":[],"title":"Preview"],key:key)
         precondition(cache.load(key)?["title"] as? String=="Preview")
+        precondition(!cache.outdated(cache.load(key)!) && ProjectSnapshots(build:"2",directory:dir).outdated(cache.load(key)!))
+        precondition(cache.outdated(["title":"Saved before builds were stored"]))
         precondition(cache.load(UUID().uuidString)==nil)
         cache.discard(key)
         precondition(cache.load(key)==nil)

@@ -86,7 +86,12 @@ assert(await page.locator('#driveError').isHidden());
 const photo=await page.locator('#photo').boundingBox();
 await page.mouse.click(photo.x+photo.width*.75,photo.y+photo.height*.33);
 await page.locator('#drawer').waitFor({state:'visible'});
-await page.locator('#close').click();
+assert(await page.locator('#close').isHidden());
+assert(await page.locator('#docs').isHidden());
+await page.keyboard.press('Escape');
+assert(await page.locator('#drawer').isVisible());
+await page.locator('#addProject button').click();
+await page.locator('#drawer').waitFor({state:'hidden'});
 await page.locator('#docs').focus();await page.keyboard.press('Enter');
 assert(await page.locator('#docs small').textContent());
 await page.evaluate(()=>{
@@ -150,7 +155,7 @@ assert(await page.locator('#projectUndo').isVisible());
 await shot('undo');
 const undo=await page.locator('#projectUndo').boundingBox();
 assert(undo.x>=0&&undo.x+undo.width<=width,'undo fits');
-if(width>670)assert(Math.abs(undo.x-hint.x)<1&&undo.x+undo.width<=width/2,'shared hint placement');
+assert(Math.abs(undo.x+undo.width/2-width/2)<1,'undo centred');
 assert(await page.evaluate(()=>getComputedStyle(document.querySelector('#undoRemove i')).fontFamily.includes('Italic')));
 await page.locator('#undoRemove').click();
 assert(await page.locator('#projectUndo').isHidden());
@@ -159,12 +164,25 @@ assert(await page.locator('.project').nth(2).getByText('Daybreak').isVisible());
 await drawer.evaluate(d=>d.scrollTop=d.scrollHeight);
 const end=await page.locator('.project-entry').last().boundingBox();
 assert(end.y>=0&&end.y+end.height<=height+1,'last project reachable');
-await page.keyboard.press('Escape');await page.locator('#archive').click();
+await drawer.evaluate(d=>d.scrollTop=d.scrollHeight);await shot('add');
+await newProject.click();assert(await page.locator('.intro').isVisible());
+await page.locator('#startHome').click();assert(await drawer.isVisible());
+const all=await page.evaluate(()=>{
+  const kept=[...document.querySelector('#projectList').childNodes],seen=[];
+  for(const n of [1,0]){
+    window.accept('projects',[{key:'1',title:'Harbour',episodes:1,checks:0,tracks:3,stamp:'25 Dec 2026 · 09:28',indexed:true}].slice(0,n));
+    seen.push(getComputedStyle(document.querySelector('.left')).visibility);
+  }
+  document.querySelector('#projectList').replaceChildren(...kept);
+  return seen;
+});
+assert.deepEqual(all,['hidden','visible'],'one project is enough, none brings the welcome back');
+await drawer.evaluate(d=>d.scrollTop=0);
 await page.locator('.project').first().click();await shot('board');
 await page.evaluate(()=>{
   const p=(title,more)=>({key:title,title,episodes:9,checks:0,tracks:23,stamp:'25 Dec 2026 · 09:28',indexed:false,...more});
   const run=(done,total)=>({transcription:{available:true,active:true,done,total}});
-  window.moving=[p('Harbour',run(9,36)),p('Island',run(36,36)),p('Ferry',run()),p('Coast',run(0,0)),p('Lighthouse',{transcription:{available:true,done:9,total:36}}),p('Storm',{indexed:true,checks:2})];
+  window.moving=[p('Harbour',run(9,36)),p('Island',run(36,36)),p('Ferry',run()),p('Coast',run(0,0)),p('Drive',run(0,8)),p('Long',{transcription:{available:true,active:true,done:0,total:23,seconds:230000,since:575}}),p('Lighthouse',{transcription:{available:true,done:9,total:36}}),p('Storm',{indexed:true,checks:2})];
 });
 const moved=await page.evaluate(()=>{
   const kept=[...document.querySelector('#projectList').childNodes];
@@ -173,8 +191,8 @@ const moved=await page.evaluate(()=>{
   document.querySelector('#projectList').replaceChildren(...kept);
   return seen;
 });
-assert.deepEqual(moved.map(t=>t.split(' | ')[1]),['scaleX(0.25)','scaleX(1)','','scaleX(0)','none','none']);
-assert(moved[0].includes('Transcribing 9 of 36')&&moved[4].includes('Stopped at 9 of 36')&&moved[5].includes('2 to review'),moved.join());
+assert.deepEqual(moved.map(t=>t.split(' | ')[1]),['scaleX(0.25)','scaleX(1)','','scaleX(0)','','scaleX(0.02)','none','none']);
+assert(moved[0].includes('Transcribing 9 of 36')&&moved[5].includes('~2%')&&moved[6].includes('Stopped at 9 of 36')&&moved[7].includes('2 to review'),moved.join());
 assert(await page.locator('#transcribe').isHidden());
 assert(await page.locator('#basis').isHidden());
 assert.equal(await page.locator('#rows details').count(),0);
@@ -357,7 +375,7 @@ assert.equal(await active.textContent(),'Take 2.wav');
 
 // The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
 const sent=await page.evaluate(()=>{
-  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[];
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[],alone=[];
   a.session=b.session='s';
   openEpisode(opened.row,a);
   details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
@@ -367,8 +385,10 @@ const sent=await page.evaluate(()=>{
     messages.push(m);
     if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
     frames.push(episode.classList.contains('together'));
+    alone.push(episode.classList.contains('alone'));
   };
   moveTo(10);
+  const boxes=[...document.querySelectorAll('#lanes .region')].map(r=>[r.style.left,r.style.width].map(parseFloat));
   const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
   mute.click();
   togglePlayback();togglePlayback();
@@ -382,9 +402,29 @@ const sent=await page.evaluate(()=>{
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {a:a.id,b:b.id,unsynced,frames,messages};
+  return {a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
 });
 assert.equal(sent.unsynced,false);
+// Each box is as long as its recording: 30:00 from 0 and 20:50 from 2.5 s, on an axis of 30:00.
+assert.deepEqual(sent.boxes.map(b=>b.map(n=>+n.toFixed(1))),[[0,100],[.1,69.4]]);
+// Three microphones with their own start and end: only they have lanes, all of them play. The other take stays in the list.
+const three=await page.evaluate(()=>{
+  const was=[ordered,opened],messages=[],post=window.webkit.messageHandlers.av.postMessage;
+  const mic=(id,session,seconds)=>({id,name:id,session,seconds,row:0,date:'2026-01-16',code:''});
+  const [a,other,b,c]=ordered=[mic('a','s',60),mic('other','t',90),mic('b','s',40),mic('c','s',70)];
+  details.set('a',{playable:true,session:[{id:'a',offset:0,by:'reference'},{id:'b',offset:5,by:'sound'},{id:'c',offset:-3,by:'sound'}]});
+  for(const id of ['b','c'])details.set(id,{playable:true});
+  opened={...opened,track:a,together:true,muted:new Set()};
+  window.webkit.messageHandlers.av.postMessage=m=>messages.push(m);
+  startPlayer(10);
+  window.webkit.messageHandlers.av.postMessage=post;
+  const lanes=laneTracks(a).map(t=>t.id);
+  [ordered,opened]=was;
+  for(const id of ['a','b','c'])details.delete(id);
+  return {lanes,play:messages.at(-1)};
+});
+assert.deepEqual(three,{lanes:['a','b','c'],play:'play:a:10:b@5:c@-3'});
+assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
 const alone='play:'+sent.a+':10';
 assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
 assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);
@@ -412,8 +452,8 @@ await page.locator('#reset').click();await page.waitForTimeout(250);assert(await
 assert(await page.locator('#drawer').isVisible());
 await page.locator('.project').first().click();await page.waitForTimeout(250);
 await page.locator('#home').click();await page.waitForTimeout(250);
-assert(await page.locator('#drawer').isHidden());
-assert(await page.locator('#archive').isVisible());
+assert(await page.locator('#drawer').isVisible());
+assert(await page.locator('.left .intro').isHidden());
 assert.deepEqual(errors,[]); console.log('passed',width);await page.close();
 }
 }finally{await browser.close()}

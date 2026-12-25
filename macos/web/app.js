@@ -413,11 +413,12 @@ function takesAround(track){
   const at=all.findIndex(parts=>parts.includes(track)),first=Math.max(0,Math.min(at-1,all.length-4));
   return all.slice(first,first+4).map((tracks,i)=>({tracks,number:first+i+1}));
 }
-function parallelTracks(track){return ordered.filter(t=>sameSession(t,track)).slice(0,6)}
-// Other takes get lanes below too, as long as there is room. The rest stays in the list of files.
+function parallelTracks(track){return ordered.filter(t=>sameSession(t,track))}
+// A recording of several tracks has the lanes to itself, they play together. A single one shares them with other takes,
+// as long as there is room. The rest stays in the list of files.
 function otherTakes(track){
-  const own=1+parallelTracks(track).length;
-  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,Math.max(1,4-own));
+  if(parallelTracks(track).length)return [];
+  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,3);
 }
 // The first line of the description already knows whether a take corrects an earlier one.
 const kindOfTake=info=>/^(?:Complete )?(corrected|new)\b|^Short (correction)/i.exec(info.about?.[0]||'')?.slice(1).find(Boolean)?.toLowerCase().replace('new','new reading');
@@ -690,10 +691,11 @@ function playTogether(){
   opened.follow={};
   startPlayer(opened.time>=opened.track.seconds-.5?0:opened.time);
 }
-// The dark frame shows what plays.
+// The red frame shows what plays: the waveform above or all tracks that play together.
 function drawListening(){
   const button=byId('together'),on=!!button&&opened.together&&opened.playing;
   episode.classList.toggle('together',on);
+  episode.classList.toggle('alone',!!opened.playing&&!on);
   if(button)button.textContent=on?'❚❚ Pause':'▶ Play together';
 }
 function receivePlayback(info){
@@ -918,7 +920,7 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,order=laneTracks(track),several=tracks.filter(isTogether).length>1;
+  const own=tracks[0].start,order=laneTracks(track),several=isTogether(tracks[0])&&tracks.filter(isTogether).length>1;
   if(several&&info.playable){
     const play=element('button',undefined,'mono');
     play.id='together';
@@ -930,7 +932,10 @@ function drawTracks(){
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
     lane(t.name,slide=>{
-      const clip=element('div',undefined,'clip');
+      // The box is as long as its recording, like a region in a DAW. Nothing is drawn before its start or after its end.
+      slide.append(place(element('div',undefined,'region'),start,end));
+      const clip=element('div',undefined,'clip'),at=time=>(time-from)/(to-from)*100;
+      clip.style.clipPath='inset(0 '+(100-at(end))+'% 0 '+at(start)+'%)';
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
       slide.append(clip);
       const missing=(a,b,text)=>{
@@ -939,10 +944,8 @@ function drawTracks(){
         slide.append(gap);
       };
       if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
-      if(start-base>=1)missing(base,start,'Not recording');
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
-      if(length-end>=1)missing(end,length,'Not recording');
     },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(video&&!t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
     video=!!t.video;
   }
@@ -950,6 +953,11 @@ function drawTracks(){
     drawScriptLane(row,track,info,own,lane,place);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
+  }
+  const partner=line=>line?.classList.contains('partner');
+  for(const line of area.querySelectorAll('.partner')){
+    line.classList.toggle('first',!partner(line.previousElementSibling));
+    line.classList.toggle('last',!partner(line.nextElementSibling));
   }
   drawListening();
 }
@@ -1127,11 +1135,9 @@ const projectGuide=new ResizeObserver(()=>{
   if(start.hidden||innerWidth<=670)return;
   const bounds=drawer.getBoundingClientRect();
   const top=chooser.getBoundingClientRect().top-bounds.top;
-  const bottom=bounds.bottom-byId('audio').getBoundingClientRect().bottom;
   drawer.style.setProperty('--snap-top',Math.max(0,top)+'px');
-  drawer.style.setProperty('--snap-bottom',Math.max(0,bottom)+'px');
 });
-for(const node of [drawer,chooser,byId('projects'),byId('audio')])projectGuide.observe(node);
+for(const node of [drawer,chooser,byId('projects')])projectGuide.observe(node);
 
 let undoTimer;
 function hideUndo(){
@@ -1170,10 +1176,18 @@ function toggleDrawer(open,focus=true){
   }
 }
 // Rough on purpose, to plan the day with. Until the speed is measured, 8 minutes of audio per minute of work count.
-function timeLeft({seconds,heard=0,speed,done,total}){
+// The recording in work counts by the time spent on it, at most up to nearly its average length.
+function audioDone({seconds,heard=0,speed=8,since=0,done=0,total}){
   const all=seconds||(done?heard/done*total:0);  // Drive does not tell the lengths
+  if(!all)return {all};
+  const rest=Math.max(0,all-heard);
+  const now=all-rest+(done<total?Math.min(since*speed,.95*rest/(total-done)):0);
+  return {all,now,share:Math.min(.99,now/all)};
+}
+function timeLeft(state){
+  const {all,now}=audioDone(state),{speed}=state;
   if(!all)return '';
-  const minutes=Math.max(0,all-heard)/(speed||8)/60,hours=minutes/60;
+  const minutes=(all-now)/(speed||8)/60,hours=minutes/60;
   const text=minutes<10?'a few minutes left':minutes<55?'about '+Math.ceil(minutes/5)*5+' min left':
     'about '+(hours<3?Math.round(hours*2)/2:Math.round(hours))+' h left';
   return text+(speed?'':', first guess');
@@ -1188,8 +1202,8 @@ function stateOf(state){
   if(active){
     if(total===undefined)return ['Starting…','The transcription is starting.','stopTranscribing','Stop'];
     if(!total)return ['Waiting for the folder','Waiting for the folder with the recordings. Is the drive connected?','stopTranscribing','Stop'];
-    const left=timeLeft({...state,done});
-    if(done<total)return ['Transcribing '+count+(left&&' · '+left),'Transcribing '+count+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
+    const left=timeLeft(state),{share}=audioDone(state),percent=share===undefined?'':'~'+Math.round(share*100)+'%';
+    if(done<total)return [['Transcribing '+count,percent,left].filter(Boolean).join(' · '),'Transcribing '+count+(percent&&' ('+percent+')')+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
     return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
   }
   const next=available?['transcribe',failed?'Try again':'Continue']:[];
@@ -1218,7 +1232,8 @@ function listProjects(projects){
     const info=element('span',undefined,'facts');
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
-    if(!p.temporary)info.append(element('span',p.indexed&&p.episodes?count:p.tracks+(p.tracks===1?' recording':' recordings')));
+    // The running step names the number of recordings itself.
+    if(!p.temporary&&!(p.transcription?.active&&p.transcription.total))info.append(element('span',p.indexed&&p.episodes?count:p.tracks+(p.tracks===1?' recording':' recordings')));
     const [state]=stateOf({missing:p.missing,...p.transcription,indexed:p.indexed});
     const urgent=!p.indexed||p.missing;
     if(p.scanning)info.append(element('span','Scanning…','coral'));
@@ -1235,8 +1250,9 @@ function listProjects(projects){
     if(p.scanning||p.transcription?.active){
       const {done=0,total}=p.scanning?{}:p.transcription,line=element('span',undefined,'progress'),bar=element('span');
       line.setAttribute('aria-hidden','true');
-      line.classList.toggle('open',total===undefined);
-      if(total!==undefined)bar.style.transform='scaleX('+(total?done/total:0)+')';
+      const share=!total?total:done<total?audioDone(p.transcription).share??(done?done/total:undefined):1;
+      line.classList.toggle('open',share===undefined);
+      if(share!==undefined)bar.style.transform='scaleX('+(total?Math.max(.01,share):0)+')';
       line.append(bar);
       row.append(line);
     }
@@ -1250,6 +1266,9 @@ function listProjects(projects){
 }
 byId('archive').onclick=()=>toggleDrawer(!byId('photo').classList.contains('show'));
 byId('close').onclick=()=>toggleDrawer(false);
+byId('addProject').firstElementChild.onclick=()=>{toggleDrawer(false,false);byId('docs').focus({preventScroll:true})};
+// Once there is a project, its list is the start page.
+const hasProjects=()=>!!drawer.querySelector('.project-entry');
 const driveEntry=byId('driveEntry'),driveLink=byId('driveLink');
 let google;
 // The line takes the helper's place while a Drive link is being entered.
@@ -1346,7 +1365,7 @@ window.addEventListener('keydown',e=>{
   }
   if(e.key!=='Escape')return;
   if(!byId('driveError').hidden){notice('');return}
-  if(!start.hidden&&byId('photo').classList.contains('show'))toggleDrawer(false);
+  if(!start.hidden&&byId('photo').classList.contains('show')){if(!hasProjects())toggleDrawer(false)}
   else if(!start.hidden&&!driveEntry.hidden)editDrive(false);
   else if(!episode.hidden)closeEpisode();
   else if(!board.hidden&&view==='time'&&ranges.length)backRange();
@@ -1387,9 +1406,9 @@ function goHome(showProjects){
   for(const el of document.querySelectorAll('.choose small'))el.textContent='';
   driveLink.value='';
   if(!driveEntry.hidden)editDrive(false);
-  toggleDrawer(showProjects,false);
+  toggleDrawer(showProjects||hasProjects(),false);
 }
-byId('startHome').onclick=()=>toggleDrawer(false,false);
+byId('startHome').onclick=()=>toggleDrawer(hasProjects(),false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);
 byId('fileTypes').onclick=()=>{closeEpisode();if(view!=='types')showPlot('types')};

@@ -35,10 +35,10 @@ small:empty{display:none}
 
 #helper,#googleLine,footer{font-size:clamp(13px,1.1vw,17px);margin-top:15px;color:#625f58}
 .actions{display:flex;align-items:center;gap:clamp(14px,1.8vw,34px)}
-#scan{border-radius:8px;background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:2.7vw;padding:15px 20px;min-height:54px;font-size:clamp(17px,1.6vw,24px);white-space:nowrap;transition:background .13s}
-#scan:hover{background:var(--red)}
-#scan span{font-size:1.3em;line-height:.7;transition:transform .16s var(--snap)}
-#scan:hover span{transform:translateX(4px)}
+#scan,#addProject button{border-radius:8px;background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:2.7vw;padding:15px 20px;min-height:54px;font-size:clamp(17px,1.6vw,24px);white-space:nowrap;transition:background .13s}
+#scan:hover,#addProject button:hover{background:var(--red)}
+#scan span,#addProject span{font-size:1.3em;line-height:.7;transition:transform .16s var(--snap)}
+#scan:hover span,#addProject button:hover span{transform:translateX(4px)}
 .hint{font-size:clamp(17px,2.1vw,36px);line-height:1.02;letter-spacing:-.05em;text-wrap:balance;animation:hint-in 180ms ease-out backwards}
 .hint:empty{display:none}
 .hint i{color:inherit;white-space:nowrap}
@@ -56,7 +56,7 @@ small:empty{display:none}
 #googleLine button{text-decoration:underline;text-underline-offset:3px}
 #googleLine button:hover{color:var(--red)}
 #driveEntry button{font-size:clamp(22px,2vw,32px);min-height:40px}
-@media(max-width:900px){#scan{padding:12px 15px;gap:12px}.hint{font-size:16px}}
+@media(max-width:900px){#scan,#addProject button{padding:12px 15px;gap:12px}.hint{font-size:16px}}
 @media(max-width:370px){#scan{padding:10px;gap:6px}.hint{font-size:14px}}
 #archive{position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;color:var(--paper)}
 .card-label{display:flex;align-items:baseline;justify-content:space-between;width:26vw;border-bottom:1px solid currentColor;padding-bottom:.22em;font-size:min(3.35vw,5.6vh);letter-spacing:-.05em}
@@ -239,7 +239,15 @@ nav:has(#types[hidden]) #time{display:none}
 h2{font:normal clamp(40px,5.25vw,96px)/1.12 Sans;letter-spacing:-.06em;overflow:hidden;padding:.15em .05em .26em;margin:8vh -.05em 5vh}
 h2 i{color:#ff563b}
 .show h2,.show #projects{animation:appear 180ms var(--snap)}
-#projectList:has(.project-entry){min-height:92dvh;padding-bottom:4vh}
+#addProject{padding:4vh 0;scroll-snap-align:end}
+#addProject button{background:var(--paper);color:var(--ink)}
+#addProject button:hover{color:var(--paper)}
+#projectList:not(:has(.project-entry))+#addProject{display:none}
+/* The welcome half is for the first project and for New project. Otherwise the list has the page to itself. */
+#start:has(.project-entry) .show #close{display:none}
+#start:has(.project-entry):has(.show) .left{visibility:hidden}
+#start:has(.project-entry):has(.show) #projectUndo{visibility:visible;position:fixed;z-index:6;left:50%;translate:-50% 0;bottom:3vh;background:var(--paper);color:var(--ink);padding:14px 18px;white-space:nowrap}
+@media(max-width:670px){#projectUndo{position:fixed;z-index:6;left:50%;translate:-50% 0;bottom:3vh;background:var(--paper);color:var(--ink);padding:14px 18px;white-space:nowrap}}
 .project-entry{position:relative;display:grid;align-content:center;border-top:1px solid #67655f;padding:18px 0;min-height:calc(2 * var(--question-height))}
 .project-entry:last-child{border-bottom:1px solid #67655f}
 .project{display:block;width:100%;min-width:0;text-align:left}
@@ -252,7 +260,6 @@ h2 i{color:#ff563b}
 #undoRemove{position:relative;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.12em}
 #undoRemove::after{content:'';position:absolute;inset:-6px}
 #undoRemove:hover{color:var(--red)}
-@media(max-width:670px){#projectUndo{position:fixed;z-index:6;left:50%;translate:-50% 0;bottom:3vh;background:var(--paper);color:var(--ink);padding:14px 18px;white-space:nowrap}}
 .project-name{font-size:clamp(24px,2.8vw,48px);letter-spacing:-.045em;line-height:1.15;gap:12px;overflow-wrap:anywhere}
 .project-name span:last-child{font-size:.76em}
 .facts{justify-content:flex-start;gap:20px;margin-top:14px;font-size:clamp(15px,1.42vw,24px)}
@@ -269,8 +276,9 @@ h2 i{color:#ff563b}
   .left,#drawer{padding:clamp(22px,3.8vh,64px) var(--edge) clamp(26px,5vh,80px)}
   .left{grid-column:1}
   #photo{grid-column:2}
+  #start:has(.project-entry) #photo.show{grid-column:1/-1}
   #photo img{inset:0}
-  #drawer{grid-column:1;position:relative;scroll-snap-type:y proximity;scroll-padding-block:var(--snap-top,0px) var(--snap-bottom,0px)}
+  #drawer{grid-column:1;position:relative;scroll-snap-type:y proximity;scroll-padding-top:var(--snap-top,0px)}
   .left header,.drawer-head{grid-row:1}
   .intro,#drawer h2{grid-row:3}
   #drawer h2{font-size:min(6.6vw,11vh);line-height:1;align-self:start;overflow:visible;margin:0;padding:0}
@@ -279,7 +287,6 @@ h2 i{color:#ff563b}
   .chooser{grid-row:5}
   .actions{grid-row:7}
   #projects{grid-row:5/-1;min-height:0;contain:size}
-  #projectList:has(.project-entry){padding-bottom:var(--snap-bottom,4vh)}
   .project-entry{padding:clamp(10px,1.5vh,20px) 0;scroll-snap-align:start}
   .project:focus-visible{outline-offset:-2px}
 }
@@ -375,11 +382,23 @@ button.file:hover{background:#1616141a}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin-block:0}
-.track.active{background:var(--raised);border:1px solid var(--ink)}
+.track:not(.script){background:none}
+.track:not(.script) .track-body{background:none}
+.region{position:absolute;inset-block:0;border-radius:6px;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat,#1616140d}
+.track.active .region{background-color:var(--raised);border:1px solid var(--ink)}
 .track.active .clip{color:#57544c}
 #episode #together{margin-right:auto;font-size:12px;color:var(--soft)}
 #episode #together:hover{color:var(--ink)}
-.together .track.partner{background:var(--raised);border:1px solid var(--ink)}
+.together .partner .region{background-color:var(--raised)}
+/* One red frame around all tracks that play together. */
+#lanes{padding:0 5px 5px;margin:0 -5px -5px}
+.together .partner{position:relative;overflow:visible}
+.together .partner::before{content:'';position:absolute;inset:-5px;border-inline:2px solid var(--red);pointer-events:none;z-index:1}
+.together .partner.group:not(.first)::before{top:-27px}
+.together .partner.first::before{border-top:2px solid var(--red);border-radius:9px 9px 0 0;top:-5px}
+.together .partner.last::before{border-bottom:2px solid var(--red);border-radius:0 0 9px 9px}
+.together .partner.first.last::before{border-radius:9px}
+.alone .part.active{box-shadow:0 0 0 2px var(--red)}
 .together .partner .clip{color:#57544c}
 .together .part.active{box-shadow:0 0 0 1px var(--line)}
 #episode .track-body i{position:absolute;top:14px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}

@@ -69,12 +69,15 @@ class BackgroundTest(unittest.TestCase):
         items = [{"id": f"file:{n}"} for n in range(5)]
         folder = self.cache / "transcripts/by-id"
         folder.mkdir(parents=True)
-        self.assertEqual(background.pace(self.cache, items), {"heard": 0})
+        background.os.utime(self.plist, (900, 900))
+        with mock.patch.object(background.time, "time", return_value=960):  # the first recording is in work
+            self.assertEqual(background.pace(self.cache, items), {"heard": 0, "since": 60})
         for item, finished in zip(items, (1000, 1100, 1200, 40000)):  # the last one is not transcribed yet
             f = folder / f"{c.recording_key(item['id'])}.segments.json"
             f.write_text(json.dumps([{"start": 0, "end": 800, "text": "Hello."}]))
             background.os.utime(f, (finished, finished))
-        self.assertEqual(background.pace(self.cache, items), {"heard": 3200, "speed": 8})
+        with mock.patch.object(background.time, "time", return_value=40030):
+            self.assertEqual(background.pace(self.cache, items), {"heard": 3200, "speed": 8, "since": 30})
 
     def test_gives_up_when_it_gets_no_further_and_says_so(self):
         title, text = self.runs(["a.wav"], ["a.wav"], ["a.wav"])
