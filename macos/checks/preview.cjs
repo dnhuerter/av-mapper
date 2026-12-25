@@ -161,6 +161,20 @@ const end=await page.locator('.project-entry').last().boundingBox();
 assert(end.y>=0&&end.y+end.height<=height+1,'last project reachable');
 await page.keyboard.press('Escape');await page.locator('#archive').click();
 await page.locator('.project').first().click();await shot('board');
+await page.evaluate(()=>{
+  const p=(title,more)=>({key:title,title,episodes:9,checks:0,tracks:23,stamp:'25 Dec 2026 · 09:28',indexed:false,...more});
+  const run=(done,total)=>({transcription:{available:true,active:true,done,total}});
+  window.moving=[p('Harbour',run(9,36)),p('Island',run(36,36)),p('Ferry',run()),p('Coast',run(0,0)),p('Lighthouse',{transcription:{available:true,done:9,total:36}}),p('Storm',{indexed:true,checks:2})];
+});
+const moved=await page.evaluate(()=>{
+  const kept=[...document.querySelector('#projectList').childNodes];
+  window.accept('projects',window.moving);
+  const seen=[...document.querySelectorAll('.project')].map(n=>n.querySelector('.facts').innerText.replace(/\s+/g,' ')+' | '+(n.querySelector('.progress span')?.style.transform??'none'));
+  document.querySelector('#projectList').replaceChildren(...kept);
+  return seen;
+});
+assert.deepEqual(moved.map(t=>t.split(' | ')[1]),['scaleX(0.25)','scaleX(1)','','scaleX(0)','none','none']);
+assert(moved[0].includes('Transcribing 9 of 36')&&moved[4].includes('Stopped at 9 of 36')&&moved[5].includes('2 to review'),moved.join());
 assert(await page.locator('#transcribe').isHidden());
 assert(await page.locator('#basis').isHidden());
 assert.equal(await page.locator('#rows details').count(),0);

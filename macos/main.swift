@@ -123,9 +123,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         let episodes=rows.filter{ !($0["code"] as? String ?? "").isEmpty }.count
         let checks=rows.filter{ ($0["status"] as? String ?? "").hasPrefix("Check ") }.count
         let previous=recent.first{ ($0["paths"] as? [String])==paths }
+        let seconds=(snapshot["timeline"] as? [[String:Any]] ?? []).reduce(0){ $0+($1["seconds"] as? Int ?? 0) }
         let info:[String:Any]=["key":previous?["key"] as? String ?? UUID().uuidString,"paths":paths,
                               "title":snapshot["title"] as? String ?? "Project","stamp":snapshot["stamp"] as? String ?? "",
-                              "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1,"missing":previous?["missing"] as? Int ?? 0]
+                              "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1,"missing":previous?["missing"] as? Int ?? 0,"seconds":seconds]
         if let key=info["key"] as? String {
             do {try snapshots.save(snapshot,key:key)}
             catch {snapshots.discard(key)}
@@ -342,11 +343,13 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     }
     // The view never gets a path, so only these values pass.
     func transcription(_ paths:[String]) -> [String:Any] {
-        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem"].contains($0.key) }
+        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed"].contains($0.key) }
         state["available"]=canTranscribe(paths)
         state["active"]=transcribing.contains(paths)
         state["failed"]=stalled.contains(paths)
-        state["missing"]=recent.first{ ($0["paths"] as? [String])==paths }?["missing"]
+        let entry=recent.first{ ($0["paths"] as? [String])==paths }
+        state["missing"]=entry?["missing"]
+        state["seconds"]=entry?["seconds"]
         return state
     }
     func transcribe(_ paths:[String]){
