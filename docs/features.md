@@ -48,12 +48,20 @@ The short version is in the [README](../README.md). This page lists every capabi
 - **A tidy project folder:** `1 Recordings` holds every session's tracks as links named by display name (the originals never move), `2 Edit` the session folder with the rough cut, the script and `avmapper_report.json` with everything it detected.
 - **A rough cut in your own DAW, ready before you sit down:** avmapper sees which DAW you work in from the Mac itself (the newest Logic, Reaper, Pro Tools, Ableton, Cubase, Studio One, Bitwig or Audacity project, else the installed app) and builds the session there, every track already in sync on the timeline. Reaper gets a native `.rpp` that opens ready, with clock drift corrected; Bitwig, Studio One and Cubase get a DAWproject; Pro Tools gets a real session built through its scripting interface while it runs; Logic keeps its template and gets an FCPXML that places every region in one import. **Stopped recorders are put back together:** when one mic was stopped while the other ran on, its parts sit at their real place under the running track with the gap visible; when the whole recorder was stopped and restarted, the clock (a break of at most 15 minutes) and the transcript (the first part ends mid-sentence, or the break was a minute or two) tell that it is one take, and the parts go back to back in recording order, each mic on its own track. **The timeline already tells you what you will hear:** coloured regions where the place changes (the interview starts in the flat, then they walk out into the street), the speakers named where they talk, and every heads-up as a marker at the spot where it happens: the 10 seconds with the most noise or reverb, the first siren or wind gust, the sentence a take breaks off in. Every session also gets an AAF with the audio embedded to send to collaborators in Pro Tools, Nuendo, Resolve or Premiere. Which way works for which DAW: [docs/daws.md](daws.md).
 - Places comments from the script Google Doc on the timeline via the transcript (`Feedback_Marker.txt`), from every person's copy of that script.
-- The timeline and distribution chart are embedded in the update email. Both use the current project’s archive and require matplotlib in `.venv-analysis`. The plain-text alternative includes the durations and Recall instructions.
+- The timeline and [distribution chart](distribution.png) are embedded in the update email. Both use the current project’s archive and require matplotlib in `.venv-analysis`. The plain-text alternative includes the durations and Recall instructions.
 - The feedback mail is a short read, not the raw comment list: one line on who commented and how much, then one clear list per kind (sound, pronunciation, notes) with the timecode. The same comment in several script copies counts once, resolved comments and notes meant for someone else ("memo for Person B") stay out; set `AVMAPPER_RECEIVER_NAME` to your first name for that. Local paths in any mail show as a calm folder trail, and with `AVMAPPER_PROJECT_TITLE` set the subject reads "Show Title (TAG): New recording …" instead of "[avmapper · TAG] …" (Recall still knows the replies by the tag). The timeline link points to `http://localhost:8765` (a tiny local server avmapper starts on this Mac only, `AVMAPPER_TIMELINE_PORT`; a port another app uses is skipped), because Gmail drops `file://` links.
 - Sends one short, personal update per session (not per file), in English or German (`AVMAPPER_MAIL_LANG=en|de`).
 
 - **Projects shared by other teams** (`shares.py`): every folder shared with the avmapper Google account becomes its own project, read only (`drive.readonly`), with its own index, voice memory, state and downloads under `.cache/projects/<folder>/`, a welcome mail on the first share, update mails tagged with the project name (`[avmapper · Talk Show]`) to that project's receivers, and Recall answers routed by sender and project tag. A project without a receiver is never run, so nothing falls back to the local receiver.
 
+
+## Checking a script ending
+
+Keep one series per project and use a season and episode code such as `S02E04` in script and recording names. A linked script can also supply the code. Put versions in the project folder. Mark the intended version with `recording ready` or `aufnahmebereit` in its path. Equally ranked conflicting versions stay unresolved.
+
+On a scan, avmapper compares transcripts across takes with the narrative paragraphs. It flags a possible missing ending after at least 50 matched word positions if at least 100 words remain with two substantial paragraphs. A later pickup can clear that flag. This checks the ending only. It also checks for a longer draft continuing the same text and for an outro or sign-off seen in at least 75% of three or more earlier scripts that season.
+
+Local English and German rules check a small set of explicit promises and answer cues. Implicit endings, paraphrases and editorial intent still need human review. The checks run on existing text without a language model. Results go to `.cache/script_review.json` and the recording report. New recording emails for the operator include brief hints. Shared-folder emails omit them.
 
 ## How Recall searches
 
@@ -78,7 +86,7 @@ During the alpha avmapper runs on the operator's Mac with one Google account for
 
 Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session) and uses made-up project documents in `benchmarks/fixtures`, runs avmapper on them and checks the results. It writes [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md).
 
-| Area | Cases | Result (2026-12-17) |
+| Area | Cases | Result (2026-12-25) |
 |---|---|---|
 | Script matching by file name | 6 | 6 pass |
 | Source type and date from file names | 5 | 5 pass |
@@ -96,8 +104,10 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Confidence stages A–D | 4 | 4 pass |
 | Plan and script from the file name, ambiguity asked in the mail | 4 | 4 pass |
 | Voice register and place from sounds | 2 | 2 pass |
+| Script versions | 2 | 2 pass |
+| Script passages: misheard, left out, off script | 3 | 3 pass |
 | Device type and plan | 3 | 3 pass |
-| **Total** | **64** | **57 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
+| **Total** | **70** | **63 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
