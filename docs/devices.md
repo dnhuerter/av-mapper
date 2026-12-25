@@ -1,6 +1,6 @@
 # Device groups: what the recorders leave behind
 
-avmapper recognizes the device first from embedded data (BWF `bext` originator, encoder tag), then from the
+audiomap recognizes the device first from embedded data (BWF `bext` originator, encoder tag), then from the
 factory file names below. The patterns live in `DEVICE_GROUPS` in `detection.py`; override any group in
 `devices.local.json`. Checked against the makers' manuals in December 2026, not yet against real files.
 

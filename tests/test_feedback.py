@@ -27,7 +27,7 @@ class FeedbackTest(unittest.TestCase):
                          [("sound", "echo here & credits sound at the end"), ("pronunciation", "English"),
                           ("note", "check this")])
         subject, text, html = feedback_mail("2026-12-17_Kopie von Kopie von Show__S01E02 _Test_", items, "de")
-        self.assertEqual(subject, "[avmapper] 3 Anmerkungen zu Show S01E02 Test")
+        self.assertEqual(subject, "[audiomap] 3 Anmerkungen zu Show S01E02 Test")
         self.assertIn("1 × Sound, 1 × Aussprache, 1 × sonstige Hinweise", text)
         self.assertIn("- 02:02  echo here", text)
         self.assertIn("- Swiss-Air: English\n", text)  # a guessed time is not shown, a short quote leads

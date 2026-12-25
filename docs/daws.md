@@ -1,6 +1,6 @@
 # Rough-cut sessions per DAW
 
-avmapper finds the editor's DAW on the Mac: the newest project file (`.logicx`, `.rpp`, `.ptx`, `.als`, `.aup3`, `.cpr`, `.song`, `.bwproject`) in the editing folder, the project folder, `~/Music` and `~/Documents`, templates left out; without one, the first installed app in `/Applications`. `AVMAPPER_DAW` overrides it.
+audiomap finds the editor's DAW on the Mac: the newest project file (`.logicx`, `.rpp`, `.ptx`, `.als`, `.aup3`, `.cpr`, `.song`, `.bwproject`) in the editing folder, the project folder, `~/Music` and `~/Documents`, templates left out; without one, the first installed app in `/Applications`. `AVMAPPER_DAW` overrides it.
 
 Every session then gets, in `2 Edit/<session>/`:
 
@@ -11,7 +11,7 @@ Every session then gets, in `2 Edit/<session>/`:
 
 ## Markers on the timeline
 
-Every rough cut also shows what avmapper heard, at the spot:
+Every rough cut also shows what audiomap heard, at the spot:
 
 - **Places** as regions: where the recording happens and where it changes (every 30 s, e.g. indoors in the flat, then out in the street), coloured warm indoors, green in nature, grey-blue in the street. A place that several mics heard counts once.
 - **Speakers** by name (plan, voice library, else "voice 2"): turns of 3 s or more, short pauses bridged; the same person heard on two mics is one turn.

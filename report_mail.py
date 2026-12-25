@@ -66,20 +66,20 @@ TEXT = {
                    "I could not read {n} recordings and will try again on the next run."),
         "no_text": ("One recording could not be transcribed, so it has no text.",
                     "{n} recordings could not be transcribed, so they have no text."),
-        "folder_done": "[avmapper · {name}] Your project is transcribed",
-        "folder_open": "[avmapper · {name}] Not finished yet",
-        "folder_empty": "[avmapper · {name}] No recordings found",
+        "folder_done": "[audiomap · {name}] Your project is transcribed",
+        "folder_open": "[audiomap · {name}] Not finished yet",
+        "folder_empty": "[audiomap · {name}] No recordings found",
         "folder_count": "{done} of {total} recordings are transcribed.",
         "folder_again": "{n} are still open. Start the folder again and I go on from there.",
         "folder_access": "Either the folder is empty or macOS does not let Python read it.",
-        "stopped_subject": "[avmapper] Run stopped",
-        "stopped": "avmapper stopped its run because of this problem:\n\n{reason}\n\n"
+        "stopped_subject": "[audiomap] Run stopped",
+        "stopped": "audiomap stopped its run because of this problem:\n\n{reason}\n\n"
                    "Your recordings are untouched. The next run tries again. Details are in launchd.err.log.\n",
-        "missed_subject": "[avmapper] Planned recording missing",
+        "missed_subject": "[audiomap] Planned recording missing",
         "missed": "Heads-up: no recording has arrived for {what} on {day}{time}. Was it moved, or is the upload still pending?",
         "missed_kind": {"interview": "the planned interview", "host": "the planned host recording"},
         "missed_any": "the planned recording", "missed_time": " at {time}",
-        "drives_subject": "[avmapper] External drive not connected",
+        "drives_subject": "[audiomap] External drive not connected",
         "drive_away": "Heads-up: the drive “{name}” has not been connected since {day}. It holds {n} recording(s) from the "
                       "archive; they stay in the index and searchable, plug the drive in to open them.",
         "head_archive": "The archive holds {n} sessions.", "head_archive_one": "The archive holds one session.", "head_who": "{a} recorded {what}{with_}{day}.",
@@ -88,11 +88,11 @@ TEXT = {
         "head_kind": {"interview": "a new interview", "studio_interview": "a new studio interview", "studio": "a new studio recording",
                       "field": "a new field recording", "memo": "a new voice memo", "ambience": "a new ambience recording",
                       "whatsapp": "a new WhatsApp message", "other": "a new recording"},
-        "kicker": "avmapper · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
+        "kicker": "audiomap · archive update · {when}", "figures": ("sessions", "hours of material", "tracks"),
         "open_timeline": "Open the whole archive as a timeline",
         "status": "Archive: {sessions} sessions, {hours:.1f} h, {tracks} tracks.",
         "status_project": " Project: {scripts} scripts", "status_next": ", next planned recording {day}",
-        "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
+        "subject_one": "[audiomap] New recording: {file}", "subject_many": "[audiomap] {n} new recordings",
         "tips": {
             "noise_floor": "noise floor {value} dBFS (target ≤ {limit:.0f}): check gain staging, denoise with DeepFilterNet if needed",
             "snr": "little distance between voice and noise: move the mic closer, DeepFilterNet if needed",
@@ -179,20 +179,20 @@ TEXT = {
                    "{n} Aufnahmen konnte ich nicht lesen, ich versuche es beim nächsten Lauf wieder."),
         "no_text": ("Eine Aufnahme ließ sich nicht transkribieren und hat deshalb keinen Text.",
                     "{n} Aufnahmen ließen sich nicht transkribieren und haben deshalb keinen Text."),
-        "folder_done": "[avmapper · {name}] Dein Projekt ist transkribiert",
-        "folder_open": "[avmapper · {name}] Noch nicht fertig",
-        "folder_empty": "[avmapper · {name}] Keine Aufnahmen gefunden",
+        "folder_done": "[audiomap · {name}] Dein Projekt ist transkribiert",
+        "folder_open": "[audiomap · {name}] Noch nicht fertig",
+        "folder_empty": "[audiomap · {name}] Keine Aufnahmen gefunden",
         "folder_count": "{done} von {total} Aufnahmen sind transkribiert.",
         "folder_again": "{n} sind noch offen. Starte den Ordner noch einmal, dann mache ich dort weiter.",
         "folder_access": "Entweder ist der Ordner leer, oder macOS lässt Python ihn nicht lesen.",
-        "stopped_subject": "[avmapper] Lauf angehalten",
-        "stopped": "avmapper hat den Lauf wegen dieses Problems angehalten:\n\n{reason}\n\n"
+        "stopped_subject": "[audiomap] Lauf angehalten",
+        "stopped": "audiomap hat den Lauf wegen dieses Problems angehalten:\n\n{reason}\n\n"
                    "Deine Aufnahmen sind unverändert. Der nächste Lauf versucht es wieder. Details stehen in launchd.err.log.\n",
-        "missed_subject": "[avmapper] Geplante Aufnahme fehlt",
+        "missed_subject": "[audiomap] Geplante Aufnahme fehlt",
         "missed": "Heads-up: Für {what} am {day}{time} ist noch keine Aufnahme da. Wurde sie verschoben, oder fehlt nur der Upload?",
         "missed_kind": {"interview": "das geplante Interview", "host": "die geplante Moderation"},
         "missed_any": "die geplante Aufnahme", "missed_time": " um {time} Uhr",
-        "drives_subject": "[avmapper] Externe Platte nicht angeschlossen",
+        "drives_subject": "[audiomap] Externe Platte nicht angeschlossen",
         "drive_away": "Heads-up: Die Platte „{name}“ war seit {day} nicht mehr angeschlossen. Darauf liegen {n} Aufnahme(n) "
                       "aus dem Archiv; sie bleiben im Index und auffindbar, zum Öffnen die Platte anschließen.",
         "head_archive": "Das Archiv umfasst {n} Sessions.", "head_archive_one": "Das Archiv umfasst eine Session.", "head_who": "{a} hat{day} {what}{with_} aufgenommen.",
@@ -201,11 +201,11 @@ TEXT = {
         "head_kind": {"interview": "ein neues Interview", "studio_interview": "ein neues Studio-Interview",
                       "studio": "eine neue Studioaufnahme", "field": "eine neue Feldaufnahme", "memo": "ein neues Sprachmemo",
                       "ambience": "eine neue Atmo", "whatsapp": "eine neue WhatsApp-Nachricht", "other": "eine neue Aufnahme"},
-        "kicker": "avmapper · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
+        "kicker": "audiomap · Archiv-Update · {when}", "figures": ("Sessions", "Stunden Material", "Spuren"),
         "open_timeline": "Das ganze Archiv als Zeitleiste öffnen",
         "status": "Archiv: {sessions} Sessions, {hours:.1f} h, {tracks} Spuren.",
         "status_project": " Projekt: {scripts} Skripte", "status_next": ", nächste geplante Aufnahme {day}",
-        "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
+        "subject_one": "[audiomap] Neue Aufnahme: {file}", "subject_many": "[audiomap] {n} neue Aufnahmen",
         "tips": {
             "noise_floor": "Grundrauschen {value} dBFS (Ziel ≤ {limit:.0f}): Gain-Staging prüfen, im Schnitt notfalls mit DeepFilterNet entrauschen",
             "snr": "wenig Abstand zwischen Stimme und Rauschen: Mikro näher an die Quelle, ggf. DeepFilterNet",
@@ -480,7 +480,7 @@ def mail_html(title: str, body: str, figures: dict, timeline_url: str, picture: 
 style="max-width:760px;width:100%;background:#f3f0e7;color:#161614;font:16px/1.48 {sans};overflow-wrap:anywhere">
 <tr><td class="pad" style="padding:26px 32px 32px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #aba89f">
-<tr><td style="font:bold 19px {sans};letter-spacing:-.8px;padding-bottom:12px">avmapper</td>
+<tr><td style="font:bold 19px {sans};letter-spacing:-.8px;padding-bottom:12px">audiomap</td>
 <td align="right" style="font:11px {mono};text-transform:uppercase;padding-bottom:12px">{kicker}</td></tr></table>
 <h1 class="heading" style="font:400 42px/1.05 {sans};letter-spacing:-1.6px;margin:24px 0 28px">{heading}</h1>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font:16px/1.4 {sans};color:#161614"><tr>
@@ -655,13 +655,13 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
 
 
 FEEDBACK_TEXT = {
-    "en": {"subject": "[avmapper] {n} notes on {episode}", "kicker": "avmapper · script feedback · {when}",
+    "en": {"subject": "[audiomap] {n} notes on {episode}", "kicker": "audiomap · script feedback · {when}",
            "title": "{n} new notes on {episode}",
            "intro": "{who} commented the script. For you: {parts}. Done and private notes are left out.",
            "more": "All points with timecodes are in Feedback_Marker.txt in the edit folder.",
            "groups": {"sound": "sound", "pronunciation": "pronunciation", "note": "other notes"},
            "headings": {"sound": "Sound", "pronunciation": "Pronunciation", "note": "Notes"}},
-    "de": {"subject": "[avmapper] {n} Anmerkungen zu {episode}", "kicker": "avmapper · Skript-Feedback · {when}",
+    "de": {"subject": "[audiomap] {n} Anmerkungen zu {episode}", "kicker": "audiomap · Skript-Feedback · {when}",
            "title": "{n} neue Anmerkungen zu {episode}",
            "intro": "{who} hat das Skript kommentiert. Für dich: {parts}. Erledigtes und private Notizen sind raus.",
            "more": "Alle Punkte mit Timecode stehen in Feedback_Marker.txt im Edit-Ordner.",

@@ -35,7 +35,7 @@ def announce_stop(marker: Path, tell):
         yield
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"
-        notify_macos("avmapper stopped", reason[:180])
+        notify_macos("audiomap stopped", reason[:180])
         if not (marker.exists() and marker.read_text(encoding="utf-8") == reason) and tell(reason):
             atomic_text(marker, reason)
         raise

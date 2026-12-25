@@ -26,7 +26,7 @@ def service(root):
         from google_auth_httplib2 import AuthorizedHttp
         from httplib2 import Http
     except ImportError as exc:
-        raise DriveError('Install the avmapper Google Drive dependencies for Python 3.11.') from exc
+        raise DriveError('Install the audiomap Google Drive dependencies for Python 3.11.') from exc
     config = root / 'avmapper.local.json'
     settings = json.loads(config.read_text()) if config.is_file() else {}
     names = ('AVMAPPER_KEY_FILE', 'PODCAST_HELPER_KEY_FILE')
@@ -36,7 +36,7 @@ def service(root):
     else:
         key = next((p for p in sorted((root / 'Credentials').glob('*.json')) if not p.name.startswith('oauth_')), None)
     if not key or not key.is_file():
-        raise DriveError('Connect your avmapper archive to use its Drive account.')
+        raise DriveError('Connect your audiomap archive to use its Drive account.')
     creds = Credentials.from_service_account_file(str(key), scopes=[METADATA])
     http = AuthorizedHttp(creds, http=Http(timeout=18))
     client = build('drive', 'v3', http=http, cache_discovery=False, static_discovery=True)
@@ -107,4 +107,4 @@ def read_folder(folder_id, docs, audio, on_page=None, refresh_token=None):
             raise DriveError('Your Google account cannot open this folder. Check the link or connect another account.') from exc
         if status in (403, 404):
             raise DriveError(f'Check the folder link and give {email} Viewer access in Google Drive.') from exc
-        raise DriveError('Could not read Drive. Check the connection and your avmapper account.') from exc
+        raise DriveError('Could not read Drive. Check the connection and your audiomap account.') from exc

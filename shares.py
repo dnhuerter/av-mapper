@@ -1,11 +1,11 @@
-"""Shared projects: a team invites the avmapper Google account to its project folder, view only, like a colleague.
+"""Shared projects: a team invites the audiomap Google account to its project folder, view only, like a colleague.
 
 Every folder shared with that account ("Shared with me") becomes a project of its own: its own index, timeline,
 voice memory and update-mail receivers (first the person who shared it). Recall answers a reply from that
 project's index only, so no team ever sees another team's data. Everything stays local and gitignored:
 .cache/projects.json (folder -> name, receivers) and .cache/projects/<folder id>/ (index, state, downloads).
 
-python3 shares.py --login   one-time Google sign-in of the avmapper account (read only), token in Credentials/
+python3 shares.py --login   one-time Google sign-in of the audiomap account (read only), token in Credentials/
 python3 shares.py           find new shares, send the welcome mail, run check_new_recordings.py per project
                             (also runs at the end of every check_new_recordings.py run once the sign-in exists)
 """
@@ -22,25 +22,25 @@ from problems import warn
 from storage import read_json
 
 BASE_DIR = Path(__file__).resolve().parent
-SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # read only: avmapper never changes a customer's folder
+SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # read only: audiomap never changes a customer's folder
 CLIENT_FILE = BASE_DIR / "Credentials" / "oauth_client.json"  # OAuth client (desktop app) from Google Cloud
 TOKEN_FILE = BASE_DIR / "Credentials" / "oauth_token.json"
 PROJECTS_FILE = BASE_DIR / ".cache" / "projects.json"
 
 WELCOME = {
-    "en": ("[avmapper · {name}] avmapper is on board",
-           "Hi,\n\nthanks for inviting avmapper to “{name}”. I can read the folder, never change it.\n\n"
+    "en": ("[audiomap · {name}] audiomap is on board",
+           "Hi,\n\nthanks for inviting audiomap to “{name}”. I can read the folder, never change it.\n\n"
            "From now on I map every recording, script and plan in it: who speaks, where, with which device, for which "
            "episode. Whenever new recordings arrive you get an update mail like a short session report.\n"),
-    "de": ("[avmapper · {name}] avmapper ist dabei",
-           "Hallo,\n\ndanke, dass du avmapper zu „{name}“ eingeladen hast. Ich kann den Ordner lesen, nie ändern.\n\n"
+    "de": ("[audiomap · {name}] audiomap ist dabei",
+           "Hallo,\n\ndanke, dass du audiomap zu „{name}“ eingeladen hast. Ich kann den Ordner lesen, nie ändern.\n\n"
            "Ab jetzt ordne ich jede Aufnahme, jedes Skript und jeden Plan darin zu: wer spricht, wo, mit welchem Gerät, "
            "für welche Folge. Wenn neue Aufnahmen kommen, bekommst du eine Update-Mail wie einen kurzen Session-Bericht.\n"),
 }
 
 
 def credentials():
-    """The avmapper account's saved sign-in, refreshed when it has expired."""
+    """The audiomap account's saved sign-in, refreshed when it has expired."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
@@ -59,7 +59,7 @@ def login() -> None:
 
 
 def shared_folders(service) -> list[dict]:
-    """Folders shared directly with the avmapper account (their subfolders come with them)."""
+    """Folders shared directly with the audiomap account (their subfolders come with them)."""
     out, token = [], None
     while True:
         resp = service.files().list(

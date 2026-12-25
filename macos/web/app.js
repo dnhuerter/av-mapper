@@ -1124,7 +1124,7 @@ function render(data){
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));
   showState({});
   listRows(main,data.rows.filter(row=>!main.includes(row)));
-  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata.')+
+  byId('foot').textContent=(data.indexed?'From your local audiomap archive.':'Preview based on filenames and metadata.')+
     ' Durations include every track.'+(data.unknown?' Unknown duration · '+data.unknown:'');
   swap(board);showPlot(view);
 }
