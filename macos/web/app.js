@@ -1127,11 +1127,9 @@ const projectGuide=new ResizeObserver(()=>{
   if(start.hidden||innerWidth<=670)return;
   const bounds=drawer.getBoundingClientRect();
   const top=chooser.getBoundingClientRect().top-bounds.top;
-  const bottom=bounds.bottom-byId('audio').getBoundingClientRect().bottom;
   drawer.style.setProperty('--snap-top',Math.max(0,top)+'px');
-  drawer.style.setProperty('--snap-bottom',Math.max(0,bottom)+'px');
 });
-for(const node of [drawer,chooser,byId('projects'),byId('audio')])projectGuide.observe(node);
+for(const node of [drawer,chooser,byId('projects')])projectGuide.observe(node);
 
 let undoTimer;
 function hideUndo(){
@@ -1250,6 +1248,9 @@ function listProjects(projects){
 }
 byId('archive').onclick=()=>toggleDrawer(!byId('photo').classList.contains('show'));
 byId('close').onclick=()=>toggleDrawer(false);
+byId('addProject').firstElementChild.onclick=()=>{toggleDrawer(false,false);byId('docs').focus({preventScroll:true})};
+// Once there is a project, its list is the start page.
+const hasProjects=()=>!!drawer.querySelector('.project-entry');
 const driveEntry=byId('driveEntry'),driveLink=byId('driveLink');
 let google;
 // The line takes the helper's place while a Drive link is being entered.
@@ -1346,7 +1347,7 @@ window.addEventListener('keydown',e=>{
   }
   if(e.key!=='Escape')return;
   if(!byId('driveError').hidden){notice('');return}
-  if(!start.hidden&&byId('photo').classList.contains('show'))toggleDrawer(false);
+  if(!start.hidden&&byId('photo').classList.contains('show')){if(!hasProjects())toggleDrawer(false)}
   else if(!start.hidden&&!driveEntry.hidden)editDrive(false);
   else if(!episode.hidden)closeEpisode();
   else if(!board.hidden&&view==='time'&&ranges.length)backRange();
@@ -1387,9 +1388,9 @@ function goHome(showProjects){
   for(const el of document.querySelectorAll('.choose small'))el.textContent='';
   driveLink.value='';
   if(!driveEntry.hidden)editDrive(false);
-  toggleDrawer(showProjects,false);
+  toggleDrawer(showProjects||hasProjects(),false);
 }
-byId('startHome').onclick=()=>toggleDrawer(false,false);
+byId('startHome').onclick=()=>toggleDrawer(hasProjects(),false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);
 byId('fileTypes').onclick=()=>{closeEpisode();if(view!=='types')showPlot('types')};

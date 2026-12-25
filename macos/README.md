@@ -4,7 +4,7 @@ Local demo for Apple Silicon. The Swift shell hosts a local WebKit view. A read-
 
 Build on a Mac with Xcode Command Line Tools installed. From the macos directory in this repository, run `./build.sh "$PWD/avmapper.app"`. Open the resulting app. To link an existing archive, run `open -n "$PWD/avmapper.app" --args --welcome --connect "/path/to/av-mapper/.cache"` with your own local cache path. The app looks up the project title in the adjacent local configuration and keeps the selected folder paths and summary metadata in local app preferences.
 
-Click the SD card or Open project for recent projects. The right panel scrolls independently, including its heading. The × beside the update date hides the entry from the list. Files, indexes and Drive permissions remain intact. Undo restores the most recently removed entry for a few seconds. To add it later, select its folders again or use the archive linking command above. Launch with `--projects` to open the list directly.
+The welcome page with the two folder questions is the start page until there is a first project. From then on the app starts with the list of projects across the whole window. New project below the list opens the welcome page again, a click on the SD card, Open project or the avmapper name leads back to the list. The × beside the update date hides the entry from the list. Files, indexes and Drive permissions remain intact. Undo restores the most recently removed entry for a few seconds. To add it later, select its folders again or use the archive linking command above. Launch with `--projects` to open the list directly.
 
 ## Your own Google Drive
 

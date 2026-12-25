@@ -30,15 +30,13 @@ final class Checker: NSObject,WKNavigationDelegate {
         if(delta('.intro','#drawer h2')>1||delta('.chooser','#projects')>1||delta('.intro i','#drawer h2 i')>1)throw Error(report());
         const panel=get('#drawer');
         const left=get('.intro').getBoundingClientRect().top;
-        panel.scrollTop=panel.scrollHeight;
-        if(get('#drawer h2').getBoundingClientRect().bottom>1)throw Error('short list title');
-        panel.scrollTop=0;
+        if(getComputedStyle(get('.left')).visibility!=='hidden'||panel.getBoundingClientRect().width<innerWidth-1)throw Error('list has the page');
         window.accept('projects',Array.from({length:10},(_,i)=>({key:String(i),title:'Example '+i,episodes:7,checks:2,tracks:8,stamp:payload.stamp,indexed:true})));
         panel.scrollTop=get('.project-entry').getBoundingClientRect().height-14;
         await wait(350);
         if(delta('.project-entry:nth-child(2)','.chooser')>1)throw Error('project snap '+panel.scrollTop+' '+report());
         window.accept('removed',true);
-        if(get('#projectUndo').hidden||get('#projectUndo').getBoundingClientRect().right>innerWidth/2)throw Error('undo position');
+        if(get('#projectUndo').hidden||getComputedStyle(get('#projectUndo')).visibility!=='visible')throw Error('undo position');
         get('#undoRemove').click();
         if(!get('#projectUndo').hidden)throw Error('undo still visible');
         panel.scrollTop=panel.scrollHeight;
@@ -79,7 +77,7 @@ final class Checker: NSObject,WKNavigationDelegate {
         if(!get('#board').classList.contains('dark')||get('#listing').hidden)throw Error('mode');
         get('#home').click();
         await wait(220);
-        if(get('#start').hidden||get('#photo').classList.contains('show'))throw Error('home');
+        if(get('#start').hidden||!get('#photo').classList.contains('show'))throw Error('home');
         return 'Passed WebKit';
         """, arguments:["payload":data],in:nil,in:.page){ result in
             switch result{
