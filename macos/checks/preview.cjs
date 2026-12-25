@@ -162,6 +162,8 @@ assert(end.y>=0&&end.y+end.height<=height+1,'last project reachable');
 await page.keyboard.press('Escape');await page.locator('#archive').click();
 await page.locator('.project').first().click();await shot('board');
 assert(await page.locator('#transcribe').isHidden());
+assert(await page.locator('#basis').isHidden());
+assert.equal(await page.locator('#rows details').count(),0);
 await page.evaluate(()=>window.accept('transcription',{available:true,active:true,done:12,total:43}));
 assert(await page.locator('#transcribe').isDisabled());
 assert.equal(await page.locator('#transcribe').textContent(),'Transcribing 12 of 43');
