@@ -1383,9 +1383,8 @@ def scan() -> None:
     audio_items, scripts, mounted = gather_sources(service)
     seen_ids = set(state.get("seen_ids", []))
     if LOCAL_ONLY:  # the text first: reading a big document folder can take long, and the app shows how many are done
-        for item in audio_items:
-            if item.get("path") and item["id"] not in seen_ids and "text:" + item["id"] not in state.get("attempts", {}):
-                transcribe_with_segments(item["path"], recording_key(item["id"]))
+        tried = seen_ids | {k.removeprefix("text:") for k in state.get("attempts", {})}
+        sources.transcribe_first(audio_items, tried, CACHE_DIR / "transcripts/by-id", recording_key, transcribe_with_segments)
     script_texts = []
     project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
     # An interrupted state save must not cause another DAW export or voice sample.

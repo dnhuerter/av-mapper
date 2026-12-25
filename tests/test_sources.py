@@ -41,6 +41,22 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(found, ["Cut.logicx/Media/Audio Files/Guest.wav", "Cut.logicx/Media/Audio Files/Pickup.wav",
                                  "Guest.wav", "Host.wav"])
 
+    def test_bit_identical_copy_is_transcribed_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            items = [{"id": n, "path": Path(tmp) / n} for n in ("a.wav", "copy.wav", "other.wav", "tried.wav")]
+            for item, text in zip(items, ("same", "same", "else", "same"), strict=True):
+                item["path"].write_text(text)
+            heard = []
+
+            def transcribe(path, key):
+                saved = Path(tmp) / f"{key}.segments.json"
+                if not saved.exists():
+                    heard.append(path.name)
+                    saved.write_text(path.name)
+            sources.transcribe_first(items, {"tried.wav"}, Path(tmp), str, transcribe)
+            self.assertEqual(heard, ["a.wav", "other.wav"])
+            self.assertEqual((Path(tmp) / "copy.wav.segments.json").read_text(), "a.wav")
+
     def test_drive_id_survives_rename(self):
         self.assertEqual(sources.mount_of(Path("/Volumes/Drive A/Interviews/x.wav")), Path("/Volumes/Drive A"))
         self.assertIsNone(sources.mount_of(Path("/Users/someone/Dropbox/x.wav")))

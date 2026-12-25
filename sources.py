@@ -8,7 +8,9 @@ UUID, so the index knows a drive even while it is unplugged, and the update mail
 """
 from __future__ import annotations
 
+import filecmp
 import plistlib
+import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -53,6 +55,25 @@ def volume_uuid(mount: Path) -> str:
     except Exception as exc:  # e.g. a network volume: it has no UUID
         warn(f"no volume UUID for {mount.name}, using its name", exc)
         return f"name:{mount.name}"
+
+
+def transcribe_first(items: list[dict], tried: set[str], transcripts: Path, key, transcribe) -> None:
+    """The words of all local recordings. The same file twice in a project takes them from its copy."""
+    saved = {i["path"]: transcripts / f"{key(i['id'])}.segments.json" for i in items if i.get("path")}
+    for item in items:
+        path = item.get("path")
+        if not path or item["id"] in tried:
+            continue
+        try:
+            twin = None if saved[path].exists() else next(
+                (p for p, file in saved.items() if file.exists() and p.stat().st_size == path.stat().st_size
+                 and filecmp.cmp(p, path, shallow=False)), None)
+            if twin:
+                print(f"{path.name}: same file as another recording, transcript taken from there", flush=True)
+                shutil.copyfile(saved[twin], saved[path])
+        except OSError as exc:  # e.g. unplugged: handled like any other
+            warn(f"{path.name} not compared with its copies", exc)
+        transcribe(path, key(item["id"]))
 
 
 def _packed(path: Path) -> bool:
