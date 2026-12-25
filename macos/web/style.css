@@ -72,9 +72,10 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 .check-copy{width:32vw}
 #checking .card-label{display:block;width:auto;border:0;white-space:nowrap}
 #checkLine{height:2px;background:var(--thin);overflow:hidden}
-#checkLine span{display:block;height:100%;background:currentColor;transform-origin:left;transition:transform 180ms ease-out}
+.progress{display:block;height:1px;margin-top:14px;background:#67655f;overflow:hidden}
+:is(#checkLine,.progress) span{display:block;height:100%;background:currentColor;transform-origin:left;transition:transform 180ms ease-out}
 #checkLine[aria-valuenow="0"] span{transition:none}
-#checkLine:not([aria-valuenow]) span{width:32%;animation:searching 1.6s ease-in-out infinite alternate}
+#checkLine:not([aria-valuenow]) span,.progress.open span{width:32%;animation:searching 1.6s ease-in-out infinite alternate}
 @keyframes searching{from{transform:translateX(0)}to{transform:translateX(213%)}}
 #checkStep{margin-top:.75em;font-size:clamp(15px,1.48vw,25px);line-height:1.28;letter-spacing:-.03em;text-wrap:pretty}
 #photo #checkStep{min-height:2.56em}
@@ -115,7 +116,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #meta{text-align:right;flex-shrink:0}
 #tracks{font-size:clamp(16px,1.42vw,22px);letter-spacing:-.025em;margin-bottom:7px}
 #stamp,#legend,footer{color:var(--soft)}
-#basis{margin-bottom:7px}
+#basis{margin:0 0 7px auto;max-width:27em;text-wrap:balance}
 nav{display:flex;gap:26px;align-items:center;border-bottom:1px solid var(--thin)}
 nav button{font-size:clamp(16px,1.55vw,24px);padding:8px 0 11px;opacity:.72;border-bottom:2px solid transparent;margin-bottom:-1px}
 nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentColor}

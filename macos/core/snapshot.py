@@ -178,6 +178,8 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=(), plan
             label=entry['name']
             note=entry['note']
             label_status=str(len(tg))+(' recording' if len(tg)==1 else ' recordings')
+        elif not indexed and label_status=='Check match':
+            label_status='Audio and script'  # nothing to check before there is a transcript
         shown=docs or ([Path(doc).name] if doc else [])
         planned=[Path(n).name for n,days in (plans or {}).items() if days&set(dates)]
         ids={}
