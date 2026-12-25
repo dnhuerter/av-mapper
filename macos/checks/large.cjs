@@ -66,7 +66,8 @@ assert(await page.locator('#basis').isVisible());
 assert(await page.locator('#plot').isHidden());
 // Every moment up to the finished project says where it stands and what can be done.
 for(const [name,state,text,button] of [
- ['new',{available:true},'Based on file names. No transcripts yet.','Transcribe in background'],
+ ['new',{available:true},'Based on file names. Transcripts are next.',''],
+ ['alone',{available:false},'Based on file names. No transcripts yet.',''],
  ['starting',{available:true,active:true},'The transcription is starting.','Stop'],
  ['running',{available:true,active:true,done:5,total:14},'Transcribing 5 of 14. Until then, the list is based on file names.','Stop'],
  ['guess',{available:true,active:true,done:0,total:14,seconds:125000},'Transcribing 0 of 14, about 4 h left, first guess. Until then, the list is based on file names.','Stop'],
@@ -75,6 +76,7 @@ for(const [name,state,text,button] of [
  ['unplugged',{available:true,active:true,done:0,total:0},'Waiting for the folder with the recordings. Is the drive connected?','Stop'],
  ['sorting',{available:true,active:true,done:14,total:14},'Everything is transcribed. I’m sorting the recordings now.','Stop'],
  ['stopped',{available:true,done:5,total:14},'Stopped at 5 of 14. Finished transcripts are kept.','Continue'],
+ ['stopped-early',{available:true,stopped:true,done:0,total:14},'Stopped at 0 of 14. Finished transcripts are kept.','Continue'],
  ['failed',{available:true,failed:true,done:5,total:14},'A problem stopped the transcription at 5 of 14. Finished transcripts are kept.','Try again'],
  ['refused',{available:true,failed:true,problem:'Share the folder with reader@example.org.'},'The transcription could not start. Share the folder with reader@example.org.','Try again'],
  ['ready',{ready:true},'Transcripts are ready. The recordings are sorted.','Show results'],
@@ -82,6 +84,7 @@ for(const [name,state,text,button] of [
  await page.evaluate(s=>window.accept('transcription',s),state);
  assert.equal(await page.locator('#basis').textContent(),text);
  assert.equal(await page.locator('#transcribe').textContent(),button);
+ assert.equal(await page.locator('#transcribe').isHidden(),!button);
  await page.screenshot({path:'checks/state-'+name+'.png'});
 }
 await page.waitForTimeout(330);

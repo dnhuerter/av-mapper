@@ -1181,7 +1181,7 @@ function timeLeft({seconds,heard=0,speed,done,total}){
 // Each moment between the file search and the finished project: a word for the list, a sentence for the project and
 // the one thing to do next. No total means the first look is still running, 0 that the folder cannot be reached.
 function stateOf(state){
-  const {indexed,available,active,ready,failed,problem,done=0,total,missing}=state;
+  const {indexed,available,active,ready,failed,stopped,problem,done=0,total,missing}=state;
   const count=done+' of '+total,without=missing+(missing===1?' recording has':' recordings have')+' no transcript.';
   if(ready)return ['Ready','Transcripts are ready. '+(missing?without:'The recordings are sorted.'),'refresh','Show results'];
   if(indexed)return missing?[missing+' without transcript',without]:['Ready',''];
@@ -1192,11 +1192,11 @@ function stateOf(state){
     if(done<total)return ['Transcribing '+count+(left&&' · '+left),'Transcribing '+count+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
     return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
   }
-  const next=available?['transcribe',failed?'Try again':done?'Continue':'Transcribe in background']:[];
+  const next=available?['transcribe',failed?'Try again':'Continue']:[];
   if(problem!==undefined)return ['Transcription not started',('The transcription could not start. '+problem).trim(),...next];
   if(failed)return ['Transcription stopped','A problem stopped the transcription'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
-  if(done)return ['Stopped at '+count,'Stopped at '+count+'. Finished transcripts are kept.',...next];
-  return ['Not transcribed yet','Based on file names. No transcripts yet.',...next];
+  if(done||stopped)return ['Stopped'+(total?' at '+count:''),'Stopped'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
+  return ['Not transcribed yet','Based on file names. '+(available?'Transcripts are next.':'No transcripts yet.')];
 }
 function showState(state){
   const [,text,action,label]=stateOf({...state,indexed:current.indexed});
