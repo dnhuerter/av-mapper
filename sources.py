@@ -20,6 +20,11 @@ SETTLE = timedelta(minutes=2)  # still syncing or copying if changed more recent
 MISSING_AFTER = timedelta(days=1)  # unplugging for a session is normal; a day away is worth a heads-up
 
 
+def folders(setting: str) -> list[str]:
+    """The folders in AVMAPPER_SOURCES. Spaces around a name are dropped, unless the folder really is called that."""
+    return [s if Path(s).is_dir() else s.strip() for s in setting.split(";") if s.strip()]
+
+
 def is_recording(file: dict, extensions: set[str]) -> bool:
     """A Drive file with sound, by its name or by what Drive says it is."""
     return (Path(file.get("name", "")).suffix.lower() in extensions

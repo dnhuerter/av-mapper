@@ -38,7 +38,7 @@ Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `
 - **External drive:** if it is unplugged, the work waits for it.
 - **Google Drive:** `python3 background.py drive:<folder id>`, with the ID from the end of the folder's link. If only the documents are on Drive: `python3 background.py <recordings> drive:<folder id>`. The folder has to be shared with the service account of step 4 above as a viewer. Recordings, videos included, are fetched in batches of up to 10 GB and deleted from the Mac as soon as they are indexed, and 5 GB always stay free. Drive itself is only read. Transcripts and reports stay, but playing a recording or opening its rough cut needs the original on the Mac.
 
-Each folder has its own index in `.cache/folders/`, with the log in `run.log`. Rough cuts go to `~/avmapper/`, one folder per project. If macOS asks whether Python may read the folder, allow it. For recordings that arrive later, start the folder again: only new ones are read.
+Each folder has its own index in `.cache/folders/`, with the log in `run.log`. Rough cuts go to `~/avmapper/`, one folder per project. If macOS asks whether Python may read the folder, allow it. Recordings that arrive later are found by themselves: a small job looks into finished folders every hour and starts the ones with new recordings. A stopped folder stays stopped.
 
 To stop it early: the same command with `--stop`, or Stop in the Mac app. A later start goes on from there.
 
