@@ -20,7 +20,7 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 
 - **Every recording explained.** Device, time and place, who speaks (by voice), what is said, how good it sounds and why. avmapper finds the scripts, plans and roles in your project folder on its own, even when there is no proper plan.
 - **Everything in its place.** Each track is matched to its episode, script, person and session, with a confidence and the reason. Microphones and cameras that ran together become one session. What fits nowhere is described in plain words instead of guessed.
-- **One page per recording.** The Mac app shows the recording on top and the tracks recorded with it below, as its context. The space bar plays the recording alone, `Play together` adds the other synced microphones, each with its own mute. Click a word and the audio jumps there. Passages that leave the script are red, and gaps in the script and dropouts are named.
+- **One page per recording.** The Mac app shows the recording on top and the tracks recorded with it below, as its context. The space bar plays the recording alone, `Play together` adds the other synced microphones, each with its own mute, and a red frame shows which of the two you hear. Click a word and the audio jumps there. Passages that leave the script are red, and gaps in the script and dropouts are named.
 - **A rough cut in your DAW.** Logic, Reaper, Pro Tools, Cubase, Studio One, Bitwig and more: tracks named and in sync, stopped recorders pieced back together, notes as markers, plus an AAF to share. The edit starts where the listening used to.
 - **The whole project on one map.** Episodes, scripts, recordings, people and places, and what is still loose: the memo no episode claims, the script without a take, the guest who was planned but never heard.
 - **Status and deadlines.** Which episode is in the edit or mastered, read from your own show folder. When the next script, recording and final cut are due, worked out from the rhythm of the public podcast feed.
@@ -33,6 +33,13 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 Every capability in detail: [docs/features.md](docs/features.md). The app: [macos/README.md](macos/README.md).
 
 ## How it works for you
+
+<p>
+<img src="docs/mac-start.jpg" width="49%" alt="Start page of the Mac app: where are your documents, where are your audio files">
+<img src="docs/mac-progress.jpg" width="49%" alt="Project list of the Mac app: 88 of 214 recordings transcribed, about 5 hours left">
+</p>
+
+*Show it the folders, then watch the progress, or don't.*
 
 1. **Hand over the project.** Choose the project folder in the Mac app, on the Mac, on a drive or in Google Drive, and the transcription starts by itself. avmapper needs a Drive folder shared with it as **Viewer**, like inviting a colleague. Other teams can also just share theirs: they install nothing, and no team sees another team's material.
 2. **Carry on.** From the first minute the project shows its recordings, sorted by file name for now, and says in one sentence where it stands. The project list shows how far each one is and roughly how long it still takes. A folder on the Mac or an external drive is read in place, without copying audio. Recordings from Drive are fetched in batches and deleted from the Mac once they are indexed, so it does not fill up. You can close the app and keep using the Mac. The work picks up again after sleep, a restart or an unplugged drive. Folders shared by other teams, Dropbox, OneDrive and connected drives are checked once a day.
