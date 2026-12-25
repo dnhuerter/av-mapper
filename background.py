@@ -178,13 +178,17 @@ def transcribed(cache: Path, items: list[dict]) -> int:
 
 
 def pace(cache: Path, items: list[dict]) -> dict:
-    """Seconds of audio transcribed so far and seconds of audio per second of work. The median leaves out sleep and pauses."""
+    """Seconds of audio transcribed so far, seconds of audio per second of work and seconds since the last recording was done
+    or the work was started. The median leaves out sleep and pauses."""
     from check_new_recordings import recording_key
     files = (cache / "transcripts" / "by-id" / f"{recording_key(i['id'])}.segments.json" for i in items)
     read = sorted((f.stat().st_mtime, segments[-1]["end"] if (segments := read_json(f, [], list)) else 0)
                   for f in files if f.exists())
     speeds = [length / (now - before) for (before, _), (now, length) in zip(read, read[1:]) if length and now > before]
-    return {"heard": sum(length for _, length in read), **({"speed": median(speeds[-9:])} if speeds else {})}
+    plist = AGENTS / f"com.avmapper.folder.{cache.name}.plist"
+    steps = [when for when, _ in read[-1:]] + ([plist.stat().st_mtime] if plist.exists() else [])
+    return {"heard": sum(length for _, length in read), "since": max(0, time.time() - max(steps)) if steps else 0,
+            **({"speed": median(speeds[-9:])} if speeds else {})}
 
 
 def status(recordings: Path, documents: Path) -> dict:

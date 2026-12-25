@@ -1168,10 +1168,18 @@ function toggleDrawer(open,focus=true){
   }
 }
 // Rough on purpose, to plan the day with. Until the speed is measured, 8 minutes of audio per minute of work count.
-function timeLeft({seconds,heard=0,speed,done,total}){
+// The recording in work counts by the time spent on it, at most up to nearly its average length.
+function audioDone({seconds,heard=0,speed=8,since=0,done=0,total}){
   const all=seconds||(done?heard/done*total:0);  // Drive does not tell the lengths
+  if(!all)return {all};
+  const rest=Math.max(0,all-heard);
+  const now=all-rest+(done<total?Math.min(since*speed,.95*rest/(total-done)):0);
+  return {all,now,share:Math.min(.99,now/all)};
+}
+function timeLeft(state){
+  const {all,now}=audioDone(state),{speed}=state;
   if(!all)return '';
-  const minutes=Math.max(0,all-heard)/(speed||8)/60,hours=minutes/60;
+  const minutes=(all-now)/(speed||8)/60,hours=minutes/60;
   const text=minutes<10?'a few minutes left':minutes<55?'about '+Math.ceil(minutes/5)*5+' min left':
     'about '+(hours<3?Math.round(hours*2)/2:Math.round(hours))+' h left';
   return text+(speed?'':', first guess');
@@ -1186,8 +1194,8 @@ function stateOf(state){
   if(active){
     if(total===undefined)return ['Starting…','The transcription is starting.','stopTranscribing','Stop'];
     if(!total)return ['Waiting for the folder','Waiting for the folder with the recordings. Is the drive connected?','stopTranscribing','Stop'];
-    const left=timeLeft({...state,done});
-    if(done<total)return ['Transcribing '+count+(left&&' · '+left),'Transcribing '+count+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
+    const left=timeLeft(state),{share}=audioDone(state),percent=share===undefined?'':'~'+Math.round(share*100)+'%';
+    if(done<total)return [['Transcribing '+count,percent,left].filter(Boolean).join(' · '),'Transcribing '+count+(percent&&' ('+percent+')')+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
     return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
   }
   const next=available?['transcribe',failed?'Try again':'Continue']:[];
@@ -1216,7 +1224,8 @@ function listProjects(projects){
     const info=element('span',undefined,'facts');
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
-    if(!p.temporary)info.append(element('span',p.indexed&&p.episodes?count:p.tracks+(p.tracks===1?' recording':' recordings')));
+    // The running step names the number of recordings itself.
+    if(!p.temporary&&!(p.transcription?.active&&p.transcription.total))info.append(element('span',p.indexed&&p.episodes?count:p.tracks+(p.tracks===1?' recording':' recordings')));
     const [state]=stateOf({missing:p.missing,...p.transcription,indexed:p.indexed});
     const urgent=!p.indexed||p.missing;
     if(p.scanning)info.append(element('span','Scanning…','coral'));
@@ -1233,8 +1242,9 @@ function listProjects(projects){
     if(p.scanning||p.transcription?.active){
       const {done=0,total}=p.scanning?{}:p.transcription,line=element('span',undefined,'progress'),bar=element('span');
       line.setAttribute('aria-hidden','true');
-      line.classList.toggle('open',total===undefined);
-      if(total!==undefined)bar.style.transform='scaleX('+(total?done/total:0)+')';
+      const share=!total?total:done<total?audioDone(p.transcription).share??(done?done/total:undefined):1;
+      line.classList.toggle('open',share===undefined);
+      if(share!==undefined)bar.style.transform='scaleX('+(total?Math.max(.01,share):0)+')';
       line.append(bar);
       row.append(line);
     }
