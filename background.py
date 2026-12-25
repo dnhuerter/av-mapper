@@ -5,6 +5,7 @@ python3 background.py drive:<folder id>          a Google Drive folder with ever
 python3 background.py <recordings> drive:<folder id>       recordings on the Mac, documents on Drive
 python3 background.py --status <recordings> [documents]   how far it is, as JSON for the Mac app
 python3 background.py --stop <recordings> [documents]     stop here, a later start goes on from this point
+python3 background.py --watch    start every finished folder that has new recordings (runs by itself every hour)
 
 launchd keeps the work going without a window, after sleep and after a restart of the Mac. The originals are read where
 they are. Only text, results and small session files are written, never audio. One folder is read at a time.
@@ -95,6 +96,32 @@ def folder_key(recordings: Path, documents: Path) -> str:
     return recording_key(f"{recordings}\n{documents}")[:12]
 
 
+def launch(label: str, arguments: list[str], log: Path, **when) -> None:
+    AGENTS.mkdir(parents=True, exist_ok=True)
+    plist = AGENTS / f"{label}.plist"
+    plist.write_bytes(plistlib.dumps({
+        "Label": label, "WorkingDirectory": str(BASE),
+        "ProgramArguments": [sys.executable, str(BASE / "background.py"), *arguments],
+        "RunAtLoad": True, "Nice": 10, "LowPriorityIO": True,  # whatever you do on the Mac goes first
+        "StandardOutPath": str(log), "StandardErrorPath": str(log), **when}))
+    subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist)], capture_output=True)  # fails if it is loaded already
+
+
+def watch() -> None:
+    """New recordings in a finished folder start its work again. Only ones it has not tried yet, so nothing is announced twice."""
+    for saved in FOLDERS.glob("*/finished.json"):
+        folder = read_json(saved, {})
+        recordings, documents = Path(folder["recordings"]), Path(folder["documents"])
+        if (AGENTS / f"com.avmapper.folder.{saved.parent.name}.plist").exists():
+            continue
+        found = recordings_in(recordings, saved.parent) or []  # unplugged or offline: next time
+        if {item["id"] for item in found}.difference(folder["known"]):
+            try:
+                start(recordings, documents)
+            except (SystemExit, OSError, subprocess.CalledProcessError) as exc:  # the other folders still get their turn
+                warn(f"{saved.parent.name} not started, tried again in an hour", exc)
+
+
 def start(recordings: Path, documents: Path) -> None:
     import check_new_recordings as c
     drive = drive_id(documents)
@@ -111,18 +138,11 @@ def start(recordings: Path, documents: Path) -> None:
     if drive:
         listing = cache / "drive_folder.json"
         atomic_text(listing, json.dumps({**read_json(listing, {}), "name": drive_name(drive)}))
-        drive_recordings(drive, listing)  # the app shows the number right away
-    AGENTS.mkdir(parents=True, exist_ok=True)
-    plist = AGENTS / f"{label}.plist"
-    plist.write_bytes(plistlib.dumps({
-        "Label": label, "WorkingDirectory": str(BASE),
-        "ProgramArguments": [sys.executable, str(BASE / "background.py"), "--run", str(recordings), str(documents)],
-        "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
-        "Nice": 10, "LowPriorityIO": True,  # whatever you do on the Mac goes first
-        "StandardOutPath": str(cache / "run.log"), "StandardErrorPath": str(cache / "run.log")}))
-    domain = f"gui/{os.getuid()}"
-    subprocess.run(["launchctl", "bootstrap", domain, str(plist)], capture_output=True)  # fails if it is loaded already
-    subprocess.run(["launchctl", "kickstart", f"{domain}/{label}"], check=True, capture_output=True)
+        if recordings == documents:
+            drive_recordings(drive, listing)  # the app shows the number right away
+    launch(label, ["--run", str(recordings), str(documents)], cache / "run.log",
+           KeepAlive={"SuccessfulExit": False}, ThrottleInterval=60)
+    subprocess.run(["launchctl", "kickstart", f"gui/{os.getuid()}/{label}"], check=True, capture_output=True)
     print(f"Started. You can close this window, a notification comes when the folder is done. Log: {cache / 'run.log'}")
 
 
@@ -219,15 +239,22 @@ def run(recordings: Path, documents: Path) -> None:
     title, text = folder_text(name, len(found), transcribed(cache, found), len(left), bool(failed))
     notify_macos(title, text)
     c.send_email(title, text + "\n")
+    atomic_text(cache / "finished.json", json.dumps({"recordings": str(recordings), "documents": str(documents),
+                                                     "known": [item["id"] for item in found]}))
+    launch("com.avmapper.folders", ["--watch"], FOLDERS / "watch.log", StartInterval=3600)
     stop(recordings, documents)  # last, it ends this process too. A job left loaded would make the next start wait a minute
 
 
 if __name__ == "__main__":
     arguments = [a for a in sys.argv[1:] if a not in ("--run", "--status", "--stop")]
+    if arguments == ["--watch"]:
+        sys.exit(watch())
     if len(arguments) not in (1, 2):
         sys.exit(__doc__)
     folders = [Path(a) if a.startswith("drive:") else Path(a).expanduser().resolve() for a in (arguments * 2)[:2]]
     if "--status" in sys.argv:
         print(json.dumps(status(*folders)))
     else:
+        if "--stop" in sys.argv:  # stopped by the user: watch() leaves it alone
+            (FOLDERS / folder_key(*folders) / "finished.json").unlink(missing_ok=True)
         (run if "--run" in sys.argv else stop if "--stop" in sys.argv else start)(*folders)

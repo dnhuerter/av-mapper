@@ -68,7 +68,7 @@ RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELP
 RECORDINGS_DIR = _env_first("AVMAPPER_RECORDINGS_DIR")
 # More sources as local folders, separated by ";": Dropbox/OneDrive sync folders, folders on external drives,
 # or /Volumes for every external drive that is plugged in
-SOURCES = [s.strip() for s in _env_first("AVMAPPER_SOURCES").split(";") if s.strip()]
+SOURCES = sources.folders(_env_first("AVMAPPER_SOURCES"))
 CACHE_DIR = Path(_env_first("AVMAPPER_CACHE_DIR", default=str(BASE_DIR / ".cache")))  # local only, gitignored
 DRIVES_FILE = CACHE_DIR / "drives.json"  # drive memory: which external drive holds what, local only
 ARCHIVE_INDEX = CACHE_DIR / "archive_index.json"  # display name -> original, local only

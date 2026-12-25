@@ -23,6 +23,8 @@ LOST = 3  # documents in a row without a connection: the run stops and is tried 
 def read(service, files: list[dict], texts: Path, key, download, retries: int) -> list[tuple[str, str, dict]]:
     """(folder and name, text, Drive file) per readable document. key and download come from check_new_recordings.py."""
     readable = READABLE if shutil.which("pdftotext") else READABLE - {".pdf"}  # else fetched for nothing
+    if readable != READABLE and any(Path(f.get("name", "")).suffix.lower() == ".pdf" for f in files):
+        print("Note: PDFs are not read, pdftotext is missing (brew install poppler).", flush=True)
     documents = [f for f in files if f.get("mimeType") in EXPORTS or Path(f.get("name", "")).suffix.lower() in readable]
     keep = {f"{key(f['id'])}.json" for f in documents}
     for old in texts.glob("*.json"):  # no longer in the folder
