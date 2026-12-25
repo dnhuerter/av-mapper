@@ -14,9 +14,9 @@ The line appears only in builds that contain a Google client, see [setup](../doc
 
 ## Projects
 
-New project checks the selected folders. Choose a folder in either field to check one combined folder, or choose separate folders. Folder preview checks names and available metadata only. The indexed view reads previously computed results. It does not import, change originals, send emails, or initiate a transcription. Refresh reads the current state again.
+New project checks the selected folders. Choose a folder in either field to check one combined folder, or choose separate folders. The folder preview itself checks names and available metadata only. The indexed view reads previously computed results. It does not import, change originals, send emails, or initiate a transcription. Refresh reads the current state again.
 
-Transcribe in background, at the top of a folder preview, hands the whole folder to the Mac ([how it works](../docs/setup.md#one-project-folder-in-the-background)). The app can be closed. The project list shows how many recordings have their text, a macOS notification says when the folder is done, and the entry then opens as an indexed project. This needs a connected archive, because the work runs in its avmapper folder, and local folders or drives. Removing the entry from the list does not stop the work.
+New project looks for the recordings and then hands the whole folder to the Mac by itself ([how it works](../docs/setup.md#one-project-folder-in-the-background)). From then on the app can be closed. Stop, at the top of the preview, ends the work, and Transcribe in background goes on from there. The project list shows how many recordings have their text, a macOS notification says when the folder is done, and the entry then opens as an indexed project. This needs a connected archive, because the work runs in its avmapper folder, and local folders or drives. Removing the entry from the list does not stop the work.
 
 The status line moves while avmapper looks for files. Once the recording count is known, the line shows how many recordings have been checked. After at least four recordings and two seconds, the app estimates the time left for that step from the average check time so far. Building the overview follows separately.
 

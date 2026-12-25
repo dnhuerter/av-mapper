@@ -1054,7 +1054,7 @@ function render(data){
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));
   const rows=byId('rows');
   rows.replaceChildren(...data.rows.map(episodeRow));
-  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata. No transcription or emails.')+
+  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata.')+
     ' Durations include every track.'+(data.unknown?' Unknown duration · '+data.unknown:'');
   swap(board);showPlot(view);
 }
@@ -1261,8 +1261,8 @@ window.accept=(event,payload)=>{
   if(event==='transcription'){
     const button=byId('transcribe');
     button.hidden=!payload.available;
-    button.disabled=!!payload.active;
-    button.textContent=payload.active?transcribing(payload):'Transcribe in background';
+    button.textContent=payload.active?transcribing(payload)+' · Stop':'Transcribe in background';
+    button.onclick=()=>send(payload.active?'stopTranscribing':'transcribe');
   }
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
@@ -1286,7 +1286,6 @@ function goHome(showProjects){
   if(!driveEntry.hidden)editDrive(false);
   toggleDrawer(showProjects,false);
 }
-byId('transcribe').onclick=()=>send('transcribe');
 byId('startHome').onclick=()=>toggleDrawer(false,false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);
