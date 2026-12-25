@@ -339,28 +339,39 @@ assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 
 await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
-// Tracks of one session play together from their own start and can be muted. Without sync they stay silent.
-const sent=await page.evaluate(async()=>{
-  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[];
+// The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
+const sent=await page.evaluate(()=>{
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[];
   a.session=b.session='s';
   openEpisode(opened.row,a);
   details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
   details.set(b.id,{...detailOf(b),playable:true});
   fillFile();
-  window.webkit.messageHandlers.av.postMessage=m=>messages.push(m);
-  const mutes=[...document.querySelectorAll('#lanes .mute')];
-  mutes[1].click();
-  startPlayer(10);
-  mutes[1].click();
+  window.webkit.messageHandlers.av.postMessage=m=>{
+    messages.push(m);
+    if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
+    frames.push(episode.classList.contains('together'));
+  };
+  moveTo(10);
+  const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
+  mute.click();
+  togglePlayback();togglePlayback();
+  opened.time=10;button.click();
+  mute.click();
+  button.click();
+  opened.time=10;togglePlayback();togglePlayback();
   detailOf(a).session[1].by='';
-  startPlayer(10);
+  drawTracks();
+  const unsynced=!!document.querySelector('#together');
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {ids:[a.id,b.id],count:mutes.length,messages};
+  return {a:a.id,b:b.id,unsynced,frames,messages};
 });
-assert.equal(sent.count,2);
-assert.deepEqual(sent.messages,['mute:'+sent.ids[1],'mute:'+sent.ids[1],'play:'+sent.ids[0]+':10:'+sent.ids[1]+'@2.5','mute:','mute:','play:'+sent.ids[0]+':10']);
+assert.equal(sent.unsynced,false);
+const alone='play:'+sent.a+':10';
+assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
+assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);
 assert.equal(await page.locator('#all b').textContent(),'North & South');
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
