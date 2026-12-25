@@ -228,7 +228,7 @@ assert.notEqual(await page.getByRole('slider').getAttribute('aria-valuenow'),'40
 await page.getByRole('button',{name:/Click for the next one/}).click();
 assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
 assert.equal(await page.locator('#transcript [aria-current] .off').textContent(),'Let me take that again.');
-await page.getByRole('button',{name:/^06:40 – said/}).focus();
+await page.getByRole('button',{name:/^00:06:40 – said/}).focus();
 assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
@@ -240,7 +240,8 @@ assert(jumped[0]&&jumped[1]>401&&jumped[1]<405,'word '+jumped);
 assert.equal(await page.evaluate(()=>wordTime({peaks:Uint8Array.from({length:400},(_,i)=>i<100||i>=300?200:1)},0,4,.5)),3);
 // With stored word times the click lands exactly there, without an estimate.
 await page.locator('#transcript .word',{hasText:'word'}).click();
-assert.equal(await page.evaluate(()=>opened.time),506.31);
+// The recording is playing, so the line may already have moved on by a few milliseconds.
+assert(Math.abs(await page.evaluate(()=>opened.time)-506.31)<.1);
 await page.evaluate(()=>{accept('playback',{id:opened.track.id,playing:false,time:400});seek(400)});
 const position=page.getByRole('slider');
 assert.equal(await position.getAttribute('aria-valuenow'),'400');
@@ -311,6 +312,8 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt')
 if(width>1000){
   const columns=await page.evaluate(()=>['facts','stage','transcript'].map(id=>document.getElementById(id).getBoundingClientRect().left));
   assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
+  const name=await page.locator('#all b').evaluate(b=>b.getBoundingClientRect().left);
+  assert(Math.abs(name-columns[1])<1,'project name above the title '+name+' '+columns[1]);
 }
 assert.equal(await page.locator('#files .file,#heads .file').count(),2);
 assert.match(await page.locator('#facts dl').textContent(),/^Length(\d+:)?\d\d:\d\dQuality/);
@@ -331,10 +334,44 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'On the coast');
 await page.keyboard.press('Escape');
 await moments.nth(4).click();
 assert.equal(await active.textContent(),'Take 1.wav');
-assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 · 30:00','Take 2 · 20:50']);
+assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 · 00:30:00','Take 2 · 00:20:50']);
 await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
+// The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
+const sent=await page.evaluate(()=>{
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[];
+  a.session=b.session='s';
+  openEpisode(opened.row,a);
+  details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
+  details.set(b.id,{...detailOf(b),playable:true});
+  fillFile();
+  window.webkit.messageHandlers.av.postMessage=m=>{
+    messages.push(m);
+    if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
+    frames.push(episode.classList.contains('together'));
+  };
+  moveTo(10);
+  const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
+  mute.click();
+  togglePlayback();togglePlayback();
+  opened.time=10;button.click();
+  mute.click();
+  button.click();
+  opened.time=10;togglePlayback();togglePlayback();
+  detailOf(a).session[1].by='';
+  drawTracks();
+  const unsynced=!!document.querySelector('#together');
+  window.webkit.messageHandlers.av.postMessage=post;
+  a.session=b.session=undefined;
+  details.delete(a.id);details.delete(b.id);
+  return {a:a.id,b:b.id,unsynced,frames,messages};
+});
+assert.equal(sent.unsynced,false);
+const alone='play:'+sent.a+':10';
+assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
+assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);
+assert.equal(await page.locator('#all b').textContent(),'North & South');
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
 await page.waitForTimeout(230);
