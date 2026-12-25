@@ -125,6 +125,13 @@ class BackgroundTest(unittest.TestCase):
         state = background.status(self.project, self.project)
         self.assertEqual((state["active"], state["indexed"], state["done"], state["total"]), (False, True, 2, 2))
 
+    def test_stop_ends_the_job_for_good(self):
+        with mock.patch.object(background.subprocess, "run") as launchctl:
+            background.stop(self.project, self.project)
+        self.assertFalse(self.plist.exists())
+        self.assertEqual(launchctl.call_args.args[0][1], "bootout")
+        self.assertTrue(launchctl.call_args.args[0][2].endswith(f"com.avmapper.folder.{self.key}"))
+
     def test_start_refuses_without_transcription(self):
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.base / "none"), self.assertRaises(SystemExit):
             background.start(self.project, self.project)

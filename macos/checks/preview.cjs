@@ -165,8 +165,7 @@ assert(await page.locator('#transcribe').isHidden());
 assert(await page.locator('#basis').isHidden());
 assert.equal(await page.locator('#rows details').count(),0);
 await page.evaluate(()=>window.accept('transcription',{available:true,active:true,done:12,total:43}));
-assert(await page.locator('#transcribe').isDisabled());
-assert.equal(await page.locator('#transcribe').textContent(),'Transcribing 12 of 43');
+assert.equal(await page.locator('#transcribe').textContent(),'Transcribing 12 of 43 · Stop');
 await page.evaluate(()=>window.accept('transcription',{available:false}));
 await page.evaluate(()=>{
   window.accept('busy',true);
