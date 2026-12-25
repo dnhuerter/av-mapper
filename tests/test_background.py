@@ -43,6 +43,7 @@ class BackgroundTest(unittest.TestCase):
             if command[0] == "launchctl":
                 return CompletedProcess([], 0)
             self.assertEqual((env["AVMAPPER_SHARE_AAF"], env["AVMAPPER_CACHE_DIR"]), ("0", str(self.cache)))
+            self.assertEqual(env["PYTHONUNBUFFERED"], "1")
             names = todo.pop(0)
             if names is None:
                 return CompletedProcess([], 1)

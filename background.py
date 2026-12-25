@@ -219,7 +219,8 @@ def run(recordings: Path, documents: Path) -> None:
     # No AAF: it is a second copy of all audio, and the Mac app exports it for a single session when it is needed.
     # No password: the update mail with its questions stays out, Recall could not answer replies for this folder.
     env = {**os.environ, **settings(recordings, documents, cache, edit, name), "AVMAPPER_SHARE_AAF": "0",
-           "AVMAPPER_EMAIL_PASSWORD": "", **(drive_settings(drive) if drive else {})}
+           "AVMAPPER_EMAIL_PASSWORD": "", "PYTHONUNBUFFERED": "1",  # else run.log stays empty for hours
+           **(drive_settings(drive) if drive else {})}
     subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])  # no idle sleep on mains power, normal sleep on battery
     left, tries = None, 0
     while tries < TRIES:
