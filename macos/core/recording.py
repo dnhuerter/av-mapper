@@ -488,7 +488,8 @@ def detail(key, folders):
     result['due'] = cut_due(cache,code,latest_season(archive)) if cache else ''
     result['session'] = in_sync(archive,path) if cache else []
     if not Path(path).is_file():
-        result['error'] = 'The original is not connected right now.'
+        result['error'] = ('The original is in Google Drive, not on this Mac.' if track.get('drive_link') else
+                           'The original is not connected right now.')
         return result
     result['path'] = str(path)  # for the native player only, the app never passes it to the view
     try:

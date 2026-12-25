@@ -1,11 +1,13 @@
 """One project folder in the background: start it once, forget it, get a notification and a mail when all of it is transcribed.
 
 python3 background.py <recordings> [documents]   (one folder is enough if both are in it)
+python3 background.py drive:<folder id>          a Google Drive folder with everything in it
 python3 background.py --status <recordings> [documents]   how far it is, as JSON for the Mac app
 python3 background.py --stop <recordings> [documents]     stop here, a later start goes on from this point
 
 launchd keeps the work going without a window, after sleep and after a restart of the Mac. The originals are read where
 they are. Only text, results and small session files are written, never audio. One folder is read at a time.
+Recordings from Drive are fetched in batches and deleted from the Mac once they are indexed (local_copies.py).
 """
 from __future__ import annotations
 
@@ -19,9 +21,10 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import local_copies
 import sources
-from problems import notify_macos
-from storage import index_lock, read_json
+from problems import notify_macos, warn
+from storage import atomic_text, index_lock, read_json
 
 BASE = Path(__file__).resolve().parent
 FOLDERS = BASE / ".cache" / "folders"
@@ -40,6 +43,48 @@ def settings(recordings: Path, documents: Path, cache: Path, edit: Path, name: s
             "AVMAPPER_DOWNLOAD_DIR": str(cache / "downloads"), "AVMAPPER_SCHNITT_DIR": str(edit)}
 
 
+def drive_id(folder: Path) -> str:
+    """The Drive folder ID, empty for a local folder."""
+    return str(folder)[6:] if str(folder).startswith("drive:") else ""
+
+
+def drive_settings(folder_id: str) -> dict:
+    """On top of settings(): the whole Drive folder is the project, read with the archive's own Drive access."""
+    return {"AVMAPPER_LOCAL_ONLY": "", "AVMAPPER_SOURCES": "", "AVMAPPER_PROJECT_DIR": "",
+            "AVMAPPER_SHARED_FOLDER_ID": folder_id, "AVMAPPER_TEMPORARY_COPIES": "1"}
+
+
+def drive_name(folder_id: str) -> str:
+    """Asked once at the start, so that a folder without access is reported right away."""
+    import check_new_recordings as c
+    import shares
+    try:
+        folder = c.get_drive_service().files().get(fileId=folder_id, fields="name", supportsAllDrives=True).execute(
+            num_retries=c.RETRIES)
+    except Exception as exc:
+        warn("Drive folder not opened", exc)
+        account = read_json(c.KEY_FILE, {}).get("client_email") or "avmapper's Drive account"
+        sys.exit(f"avmapper cannot open this Drive folder. Share it with {account} as a viewer, or check your connection.")
+    return shares.plain_name(folder["name"])
+
+
+def drive_recordings(folder_id: str, listing: Path) -> list[dict] | None:
+    """Everything with sound in the Drive folder, also saved for status(). None while Drive cannot be reached."""
+    import check_new_recordings as c
+    from google.auth.exceptions import GoogleAuthError, TransportError
+    saved = read_json(listing, {})
+    try:
+        files = c.walk(c.get_drive_service(), folder_id)
+    except (c.HttpError, c.HttpLib2Error, OSError, GoogleAuthError) as exc:
+        warn("Drive folder not read", exc)
+        refused = (exc.resp.status < 500 and exc.resp.status != 429 if isinstance(exc, c.HttpError)
+                   else isinstance(exc, GoogleAuthError) and not isinstance(exc, TransportError))
+        return saved.get("recordings", []) if refused else None  # refused: the run fails too and says what is still open
+    found = [{"id": f["id"]} for f in files if sources.is_recording(f, c.AUDIO_EXTENSIONS | c.VIDEO_EXTENSIONS)]
+    atomic_text(listing, json.dumps({**saved, "recordings": found}))
+    return found
+
+
 def folder_key(recordings: Path, documents: Path) -> str:
     from check_new_recordings import recording_key
     return recording_key(f"{recordings}\n{documents}")[:12]
@@ -47,7 +92,8 @@ def folder_key(recordings: Path, documents: Path) -> str:
 
 def start(recordings: Path, documents: Path) -> None:
     import check_new_recordings as c
-    for folder in (recordings, documents):
+    drive = drive_id(recordings) if recordings == documents else ""
+    for folder in () if drive else (recordings, documents):
         if not folder.is_dir() or ";" in str(folder):  # ";" separates folders in AVMAPPER_SOURCES
             sys.exit(f"Not a usable folder: {folder}")
     if any(own.resolve().is_relative_to(recordings) for own in (c.SCHNITT_DIR, EDITS)):
@@ -57,6 +103,10 @@ def start(recordings: Path, documents: Path) -> None:
     key = folder_key(recordings, documents)
     label, cache = f"com.avmapper.folder.{key}", FOLDERS / key
     cache.mkdir(parents=True, exist_ok=True)
+    if drive:
+        listing = cache / "drive_folder.json"
+        atomic_text(listing, json.dumps({**read_json(listing, {}), "name": drive_name(drive)}))
+        drive_recordings(drive, listing)  # the app shows the number right away
     AGENTS.mkdir(parents=True, exist_ok=True)
     plist = AGENTS / f"{label}.plist"
     plist.write_bytes(plistlib.dumps({
@@ -72,9 +122,11 @@ def start(recordings: Path, documents: Path) -> None:
 
 
 def stop(recordings: Path, documents: Path) -> None:
-    label = f"com.avmapper.folder.{folder_key(recordings, documents)}"
+    key = folder_key(recordings, documents)
+    label = f"com.avmapper.folder.{key}"
     (AGENTS / f"{label}.plist").unlink(missing_ok=True)
     subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"], capture_output=True)  # fails if it is not loaded
+    local_copies.remove(FOLDERS / key / "downloads" / "by-id")
 
 
 def daily_settings() -> dict:
@@ -84,7 +136,12 @@ def daily_settings() -> dict:
     return {k: v for k, v in saved.items() if re.search("MAIL|SMTP|FFMPEG|FFPROBE|^PATH$", k)}
 
 
-def recordings_in(folder: Path) -> list[dict]:
+def recordings_in(folder: Path, cache: Path) -> list[dict] | None:
+    """None while the drive is unplugged or Google Drive cannot be reached."""
+    if drive_id(folder):
+        return drive_recordings(drive_id(folder), cache / "drive_folder.json")
+    if not folder.is_dir():
+        return None
     from check_new_recordings import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
     tomorrow = datetime.now(timezone.utc) + timedelta(days=1)  # also what is still being copied
     return sources.scan([str(folder)], AUDIO_EXTENSIONS | VIDEO_EXTENSIONS, tomorrow)[0]
@@ -97,7 +154,10 @@ def transcribed(cache: Path, items: list[dict]) -> int:
 
 def status(recordings: Path, documents: Path) -> dict:
     key = folder_key(recordings, documents)
-    items = recordings_in(recordings) if recordings.is_dir() else []  # unplugged: total 0
+    if drive_id(recordings):  # the app asks every few seconds: the last listing is enough
+        items = read_json(FOLDERS / key / "drive_folder.json", {}).get("recordings", [])
+    else:
+        items = recordings_in(recordings, FOLDERS / key) or []  # unplugged: total 0
     return {"active": (AGENTS / f"com.avmapper.folder.{key}.plist").exists(), "total": len(items),
             "done": transcribed(FOLDERS / key, items), "cache": str(FOLDERS / key),
             "indexed": (FOLDERS / key / "archive_index.json").exists()}
@@ -110,42 +170,48 @@ def run(recordings: Path, documents: Path) -> None:
     from report_mail import folder_text
     key = folder_key(recordings, documents)
     cache = FOLDERS / key
+    drive = drive_id(recordings)
     siblings = recordings != documents and recordings.parent == documents.parent
     name = recordings.parent.name if siblings else recordings.name
+    if drive:
+        name = read_json(cache / "drive_folder.json", {})["name"]
     edit = EDITS / f"{name} ({key[:6]})"  # two projects may have the same name
     edit.mkdir(parents=True, exist_ok=True)
     # No AAF: it is a second copy of all audio, and the Mac app exports it for a single session when it is needed.
     # No password: the update mail with its questions stays out, Recall could not answer replies for this folder.
     env = {**os.environ, **settings(recordings, documents, cache, edit, name), "AVMAPPER_SHARE_AAF": "0",
-           "AVMAPPER_EMAIL_PASSWORD": ""}
+           "AVMAPPER_EMAIL_PASSWORD": "", **(drive_settings(drive) if drive else {})}
     subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])  # no idle sleep on mains power, normal sleep on battery
     left, tries = None, 0
     while tries < TRIES:
-        while not recordings.is_dir():  # the drive is unplugged
+        while recordings_in(recordings, cache) is None:
             time.sleep(60)
         with index_lock(FOLDERS):
             failed = subprocess.run([sys.executable, str(BASE / "check_new_recordings.py")], cwd=BASE, env=env).returncode
-        if not recordings.is_dir():
+        if (found := recordings_in(recordings, cache)) is None:
             continue
-        found = recordings_in(recordings)
         seen = read_json(cache / "seen_recordings.json", {}).get("seen_ids", [])
         before, left = left, {item["id"] for item in found}.difference(seen)
+        if drive:
+            local_copies.release(cache / "downloads", {c.recording_key(i) for i in seen}, edit)
         if not left and not failed:
             break
         tries = tries + 1 if left == before else 1
-        if tries < TRIES:
+        if tries < TRIES and not (drive and tries == 1 and not failed):  # the next batch from Drive needs no pause
             time.sleep(PAUSE)
+    if drive:  # also what never got indexed
+        local_copies.remove(cache / "downloads" / "by-id")
     title, text = folder_text(name, len(found), transcribed(cache, found), len(left), bool(failed))
     notify_macos(title, text)
     c.send_email(title, text + "\n")
-    (AGENTS / f"com.avmapper.folder.{key}.plist").unlink(missing_ok=True)  # done: not again at the next login
+    stop(recordings, documents)  # last, it ends this process too. A job left loaded would make the next start wait a minute
 
 
 if __name__ == "__main__":
     arguments = [a for a in sys.argv[1:] if a not in ("--run", "--status", "--stop")]
     if len(arguments) not in (1, 2):
         sys.exit(__doc__)
-    folders = [Path(a).expanduser().resolve() for a in (arguments * 2)[:2]]
+    folders = [Path(a) if a.startswith("drive:") else Path(a).expanduser().resolve() for a in (arguments * 2)[:2]]
     if "--status" in sys.argv:
         print(json.dumps(status(*folders)))
     else:

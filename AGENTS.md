@@ -11,7 +11,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `analyse_audio.py` | Audio models. Runs as a separate process in `.venv-analysis`; nothing imports it |
 | `transcribe_audio.py` | Whisper. Runs as a separate process in `.venv-whisper`; nothing imports it |
 | `workers.py` | Keeps those two processes up for a whole run: start, question and answer, crash, timeout |
-| `local_copies.py` | Downloaded Drive files: which are complete, which may be deleted |
+| `local_copies.py` | Downloaded Drive files: which are complete, how many at a time, which may be deleted |
 | `word_times.py` | Start time of every word in a transcript; transcribing older recordings again to get them |
 | `project_docs.py` | Project documents: scripts, production plan, people, matching sessions to the plan, open points |
 | `editorial.py` | Script coverage and the check for a missing ending |
@@ -26,7 +26,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `sources.py`, `shares.py` | Local folders and external drives; shared Drive projects |
 | `storage.py`, `config.py` | Atomic writes, reading saved JSON (`read_json`) and the index lock; settings |
 | `problems.py` | Errors: a warning in the log (`warn`), the macOS notification, announcing a stopped run |
-| `background.py` | One local project folder in the background: launchd job, retries, notification and mail when it is done |
+| `background.py` | One project folder, local or on Drive, in the background: launchd job, retries, notification and mail when it is done |
 | `testrun.py` | Test drive and its report |
 | `benchmarks/spoken.py`, `benchmarks/speak.py` | Test recordings with known mistakes, read by a real run; the synthetic voices behind them. Development only |
 | `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell |

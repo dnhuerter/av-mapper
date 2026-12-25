@@ -72,6 +72,10 @@ def shared_folders(service) -> list[dict]:
             return out
 
 
+def plain_name(name: str) -> str:
+    return re.sub(r"[^\w .&-]", "", name).strip(" .") or "Project"
+
+
 def discover(folders: list[dict], projects: dict) -> list[str]:
     """Add new shares to projects (in place), mark unshared ones inactive. Returns the new project IDs.
     A folder shared (or else created) by a person who already has a project joins that project: person X = project X."""
@@ -94,7 +98,7 @@ def discover(folders: list[dict], projects: dict) -> list[str]:
             known[f["id"]] = mine
             continue
         # the name goes into mail subjects: plain characters only, unique, so Recall can tell projects apart
-        base = re.sub(r"[^\w .&-]", "", f.get("name") or "").strip(" .") or "Project"
+        base = plain_name(f.get("name") or "")
         name, i = base, 2
         while name in names:
             name, i = f"{base} {i}", i + 1

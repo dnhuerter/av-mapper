@@ -163,7 +163,7 @@ RETRIES = 3  # Drive hiccups (timeout, 5xx, rate limit, network): the client ret
 
 
 def get_drive_service():
-    if SHARED_FOLDER_ID:  # the avmapper Google account, view only
+    if SHARED_FOLDER_ID and not local_copies.TEMPORARY:  # the avmapper Google account, view only
         import shares
         return build("drive", "v3", credentials=shares.credentials())
     creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
@@ -180,7 +180,7 @@ def list_files(service, folder_id: str) -> list[dict]:
             service.files()
             .list(
                 q=f"'{folder_id}' in parents and trashed = false",
-                pageSize=100,
+                pageSize=100, supportsAllDrives=True, includeItemsFromAllDrives=True,
                 pageToken=page_token,
                 fields="nextPageToken, files(id, name, size, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
             )
@@ -198,7 +198,7 @@ def walk(service, folder_id: str) -> list[dict]:
     roots = [r for r in folder_id.split(",") if r]  # several folders one person shared form one project
     files, folders = [], [(r, "") for r in roots]
     if len(roots) > 1:  # keep each folder's name, it is context ("Skripte Person A")
-        folders = [(r, service.files().get(fileId=r, fields="name").execute(num_retries=RETRIES).get("name", "") + "/") for r in roots]
+        folders = [(r, service.files().get(fileId=r, fields="name", supportsAllDrives=True).execute(num_retries=RETRIES).get("name", "") + "/") for r in roots]
     while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
         folder_id, path = folders.pop()
         for f in list_files(service, folder_id):
@@ -212,7 +212,7 @@ def walk(service, folder_id: str) -> list[dict]:
 def download_file(service, file_id: str, dest_path: Path) -> Path:
     dest_path = Path(dest_path)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    request = service.files().get_media(fileId=file_id)
+    request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
     part = dest_path.with_name(".part")  # the real name appears only once the file is complete
     with part.open("wb") as fh:
         downloader = MediaIoBaseDownload(fh, request)
@@ -942,10 +942,7 @@ def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
 
     audio_items = []
     for f in recordings:
-        name = f.get("name", "")
-        ext = Path(name).suffix.lower()
-        mime = (f.get("mimeType") or "").lower()
-        if ext in AUDIO_EXTENSIONS | VIDEO_EXTENSIONS or mime.startswith(("audio/", "video/")):
+        if sources.is_recording(f, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS):
             owner_email = ""
             owners = f.get("owners") or []
             if owners:
@@ -1048,7 +1045,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         name = item["name"]
         mirrored = item.get("mirror")
         is_video = Path(name).suffix.lower() in VIDEO_EXTENSIONS or (item.get("mimeType") or "").startswith("video/")
-        if is_video and not item.get("path") and not (mirrored and mirrored.is_file()):
+        if is_video and not local_copies.TEMPORARY and not item.get("path") and not (mirrored and mirrored.is_file()):
             print(f"Skipping video {name}: read only from a local source or the Drive mirror, never downloaded")
             continue  # stays unseen: picked up once the mirror has it
         local_audio = item.get("path") or mirrored
@@ -1419,7 +1416,7 @@ def scan() -> None:
         return
     open_ids = {item["id"] for item in new_items}  # files that are gone are no longer waiting
     attempts = {k: n for k, n in state.pop("attempts", {}).items() if k.removeprefix("text:") in open_ids}
-    processed = process_new(service, new_items, scripts, seen_ids, attempts)
+    processed = process_new(service, local_copies.batch(new_items, attempts, CACHE_DIR), scripts, seen_ids, attempts)
     if attempts:
         state["attempts"] = attempts
     if not processed:  # e.g. a video still waiting for its local mirror
