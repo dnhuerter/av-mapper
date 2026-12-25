@@ -114,7 +114,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #meta{text-align:right;flex-shrink:0}
 #tracks{font-size:clamp(16px,1.42vw,22px);letter-spacing:-.025em;margin-bottom:7px}
 #stamp,#legend,footer{color:var(--soft)}
-#basis{margin-bottom:7px}
+#basis{margin:0 0 7px auto;max-width:27em;text-wrap:balance}
 nav{display:flex;gap:26px;align-items:center;border-bottom:1px solid var(--thin)}
 nav button{font-size:clamp(16px,1.55vw,24px);padding:8px 0 11px;opacity:.72;border-bottom:2px solid transparent;margin-bottom:-1px}
 nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentColor}

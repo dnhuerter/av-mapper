@@ -2,6 +2,7 @@
 
 python3 background.py <recordings> [documents]   (one folder is enough if both are in it)
 python3 background.py --status <recordings> [documents]   how far it is, as JSON for the Mac app
+python3 background.py --stop <recordings> [documents]     stop here, a later start goes on from this point
 
 launchd keeps the work going without a window, after sleep and after a restart of the Mac. The originals are read where
 they are. Only text, results and small session files are written, never audio. One folder is read at a time.
@@ -70,6 +71,12 @@ def start(recordings: Path, documents: Path) -> None:
     print(f"Started. You can close this window, a notification comes when the folder is done. Log: {cache / 'run.log'}")
 
 
+def stop(recordings: Path, documents: Path) -> None:
+    label = f"com.avmapper.folder.{folder_key(recordings, documents)}"
+    (AGENTS / f"{label}.plist").unlink(missing_ok=True)
+    subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"], capture_output=True)  # fails if it is not loaded
+
+
 def daily_settings() -> dict:
     """Mail access and the path of ffmpeg, which only the daily job knows. Read there, never copied. Its folders stay out."""
     plist = AGENTS / "com.avmapper.checkrecordings.plist"
@@ -135,11 +142,11 @@ def run(recordings: Path, documents: Path) -> None:
 
 
 if __name__ == "__main__":
-    arguments = [a for a in sys.argv[1:] if a not in ("--run", "--status")]
+    arguments = [a for a in sys.argv[1:] if a not in ("--run", "--status", "--stop")]
     if len(arguments) not in (1, 2):
         sys.exit(__doc__)
     folders = [Path(a).expanduser().resolve() for a in (arguments * 2)[:2]]
     if "--status" in sys.argv:
         print(json.dumps(status(*folders)))
     else:
-        (run if "--run" in sys.argv else start)(*folders)
+        (run if "--run" in sys.argv else stop if "--stop" in sys.argv else start)(*folders)

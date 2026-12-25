@@ -164,10 +164,10 @@ await page.locator('.project').first().click();await shot('board');
 assert(await page.locator('#transcribe').isHidden());
 assert(await page.locator('#basis').isHidden());
 assert.equal(await page.locator('#rows details').count(),0);
-await page.evaluate(()=>window.accept('transcription',{available:true,active:true,done:12,total:43}));
-assert(await page.locator('#transcribe').isDisabled());
-assert.equal(await page.locator('#transcribe').textContent(),'Transcribing 12 of 43');
+await page.evaluate(()=>window.accept('transcription',{available:false,missing:2}));
+assert.equal(await page.locator('#basis').textContent(),'2 recordings have no transcript.');
 await page.evaluate(()=>window.accept('transcription',{available:false}));
+assert(await page.locator('#basis').isHidden());
 await page.evaluate(()=>{
   window.accept('busy',true);
   window.accept('progress',{phase:'audio',done:8,total:24,elapsed:15,scripts:true});

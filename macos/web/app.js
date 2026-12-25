@@ -322,7 +322,12 @@ function showPlot(which){
     filterRows();
     byId('legend').textContent='Type  /  Device  /  File';
     plot.replaceChildren(rings(current));
-  }else showTimeline(timelineOffset);
+  }else{
+    // Without a single date there is no timeline yet, only numbered files. The list says more.
+    plot.hidden=!current.indexed&&ordered.length>0&&!ordered.some(track=>track.date);
+    if(plot.hidden)byId('legend').textContent='';
+    else showTimeline(timelineOffset);
+  }
 }
 const episode=byId('episode'), listing=byId('listing');
 let details=new Map(), exporting=false, waiting, opened, returnTarget, slide;
@@ -1067,9 +1072,9 @@ function render(data){
   byId('total').textContent=count+' '+plural+'.';
   byId('stamp').textContent='Updated   '+data.stamp;
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));
-  byId('basis').hidden=!!data.indexed;
+  showState({});
   listRows(main,data.rows.filter(row=>!main.includes(row)));
-  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata. No transcription or emails.')+
+  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata.')+
     ' Durations include every track.'+(data.unknown?' Unknown duration · '+data.unknown:'');
   swap(board);showPlot(view);
 }
@@ -1122,8 +1127,33 @@ function toggleDrawer(open,focus=true){
     else byId('archive').focus({preventScroll:true});
   }
 }
-// Total is 0 while the first look at the folder runs or its drive is unplugged.
-const transcribing=({done,total})=>total?'Transcribing '+done+' of '+total:'Transcribing…';
+// Each moment between the file search and the finished project: a word for the list, a sentence for the project and
+// the one thing to do next. No total means the first look is still running, 0 that the folder cannot be reached.
+function stateOf({indexed,available,active,ready,failed,problem,done=0,total,missing}){
+  const count=done+' of '+total,without=missing+(missing===1?' recording has':' recordings have')+' no transcript.';
+  if(ready)return ['Ready','Transcripts are ready. '+(missing?without:'The recordings are sorted.'),'refresh','Show results'];
+  if(indexed)return missing?[missing+' without transcript',without]:['Ready',''];
+  if(active){
+    if(total===undefined)return ['Starting…','The transcription is starting.','stopTranscribing','Stop'];
+    if(!total)return ['Waiting for the folder','Waiting for the folder with the recordings. Is the drive connected?','stopTranscribing','Stop'];
+    if(done<total)return ['Transcribing '+count,'Transcribing '+count+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
+    return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
+  }
+  const next=available?['transcribe',failed?'Try again':done?'Continue':'Transcribe in background']:[];
+  if(problem!==undefined)return ['Transcription not started',('The transcription could not start. '+problem).trim(),...next];
+  if(failed)return ['Transcription stopped','A problem stopped the transcription'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
+  if(done)return ['Stopped at '+count,'Stopped at '+count+'. Finished transcripts are kept.',...next];
+  return ['Not transcribed yet','Based on file names. No transcripts yet.',...next];
+}
+function showState(state){
+  const [,text,action,label]=stateOf({...state,indexed:current.indexed});
+  const basis=byId('basis'),button=byId('transcribe');
+  basis.hidden=!text;
+  if(basis.textContent!==text)basis.textContent=text;
+  button.hidden=!action;
+  button.textContent=label||'';
+  button.onclick=()=>send(action);
+}
 function listProjects(projects){
   const area=byId('projectList');
   area.replaceChildren();
@@ -1136,11 +1166,13 @@ function listProjects(projects){
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
     if(!p.temporary)info.append(element('span',p.episodes?count:p.tracks+' recordings'));
-    if(p.transcribing)info.append(element('span',transcribing(p.transcribing),'coral'));
-    else if(p.scanning)info.append(element('span','Scanning…','coral'));
+    const [state]=stateOf({missing:p.missing,...p.transcription,indexed:p.indexed});
+    const urgent=p.transcription?.active||p.transcription?.failed||p.missing;
+    if(p.scanning)info.append(element('span','Scanning…','coral'));
     else if(p.failed)info.append(element('span','Check folders','coral'));
+    else if(p.transcription)info.append(element('span',state,urgent?'coral':''));
     else if(p.checks)info.append(element('span',checks,'coral'));
-    else info.append(element('span',p.indexed?'Indexed':'Folder preview'));
+    else info.append(element('span',state,urgent?'coral':''));
     const entry=element('div',undefined,'project-entry');
     const remove=element('button','×','remove-project');
     remove.setAttribute('aria-label','Remove '+p.title+' from list');
@@ -1273,12 +1305,7 @@ window.accept=(event,payload)=>{
   if(event==='detail')receiveDetail(payload);
   if(event==='google'){google=payload;showGoogle()}
   if(event==='playback')receivePlayback(payload);
-  if(event==='transcription'){
-    const button=byId('transcribe');
-    button.hidden=!payload.available;
-    button.disabled=!!payload.active;
-    button.textContent=payload.active?transcribing(payload):'Transcribe in background';
-  }
+  if(event==='transcription'&&current)showState(payload);
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
   if(event==='driveError'){
@@ -1301,7 +1328,6 @@ function goHome(showProjects){
   if(!driveEntry.hidden)editDrive(false);
   toggleDrawer(showProjects,false);
 }
-byId('transcribe').onclick=()=>send('transcribe');
 byId('startHome').onclick=()=>toggleDrawer(false,false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);
