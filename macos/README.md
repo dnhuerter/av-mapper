@@ -42,7 +42,7 @@ Click the waveform, a track, the script bar, a transcript paragraph or a red poi
 
 Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
 
-The left and right arrow keys step through the recordings, one take at a time. Use Project or Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
+The left and right arrow keys step through the recordings, one take at a time. Click the project name at the top or press Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
 
 The project includes font license files in web/. The sample UI test uses artificial data and a locally installed Chrome and Playwright. Run `node checks/preview.cjs` with Playwright available in the Node environment. The build is locally signed, without notarization.
 

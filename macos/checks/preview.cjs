@@ -241,7 +241,8 @@ assert(jumped[0]&&jumped[1]>401&&jumped[1]<405,'word '+jumped);
 assert.equal(await page.evaluate(()=>wordTime({peaks:Uint8Array.from({length:400},(_,i)=>i<100||i>=300?200:1)},0,4,.5)),3);
 // With stored word times the click lands exactly there, without an estimate.
 await page.locator('#transcript .word',{hasText:'word'}).click();
-assert.equal(await page.evaluate(()=>opened.time),506.31);
+// The recording is playing, so the line may already have moved on by a few milliseconds.
+assert(Math.abs(await page.evaluate(()=>opened.time)-506.31)<.1);
 await page.evaluate(()=>{accept('playback',{id:opened.track.id,playing:false,time:400});seek(400)});
 const position=page.getByRole('slider');
 assert.equal(await position.getAttribute('aria-valuenow'),'400');
@@ -312,6 +313,8 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'Second attempt')
 if(width>1000){
   const columns=await page.evaluate(()=>['facts','stage','transcript'].map(id=>document.getElementById(id).getBoundingClientRect().left));
   assert(columns[0]<columns[1]&&columns[1]<columns[2],'three columns '+columns);
+  const name=await page.locator('#all b').evaluate(b=>b.getBoundingClientRect().left);
+  assert(Math.abs(name-columns[1])<1,'project name above the title '+name+' '+columns[1]);
 }
 assert.equal(await page.locator('#files .file,#heads .file').count(),2);
 assert.match(await page.locator('#facts dl').textContent(),/^Length(\d+:)?\d\d:\d\dQuality/);
@@ -358,6 +361,7 @@ const sent=await page.evaluate(async()=>{
 });
 assert.equal(sent.count,2);
 assert.deepEqual(sent.messages,['mute:'+sent.ids[1],'mute:'+sent.ids[1],'play:'+sent.ids[0]+':10:'+sent.ids[1]+'@2.5','mute:','mute:','play:'+sent.ids[0]+':10']);
+assert.equal(await page.locator('#all b').textContent(),'North & South');
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
 await page.waitForTimeout(230);

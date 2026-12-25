@@ -467,7 +467,8 @@ function openEpisode(row,track,origin){
   const muted=opened?.track&&track&&sameSession(opened.track,track)?opened.muted:new Set();
   opened={row,track,time:0,playing:false,muted};
   episode.scrollTop=0;
-  byId('episodeMeta').textContent=[current.title,row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
+  byId('all').lastChild.textContent=current.title;
+  byId('episodeMeta').textContent=[row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
   accented(byId('episodeTitle'),row.name);
   fillFile();
   requestDetails();
