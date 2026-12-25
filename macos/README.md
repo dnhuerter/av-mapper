@@ -1,16 +1,16 @@
-# avmapper for macOS
+# takemap for macOS
 
 Local demo for Apple Silicon. The Swift shell hosts a local WebKit view. A read-only adapter uses the bundled AVMapper modules and the Mac's Python 3 and afinfo. No web server or remote fonts are used.
 
-Build on a Mac with Xcode Command Line Tools installed. From the macos directory in this repository, run `./build.sh "$PWD/avmapper.app"`. Open the resulting app. To link an existing archive, run `open -n "$PWD/avmapper.app" --args --welcome --connect "/path/to/av-mapper/.cache"` with your own local cache path. The app looks up the project title in the adjacent local configuration and keeps the selected folder paths and summary metadata in local app preferences.
+Build on a Mac with Xcode Command Line Tools installed. From the macos directory in this repository, run `./build.sh "$PWD/takemap.app"`. Open the resulting app. To link an existing archive, run `open -n "$PWD/takemap.app" --args --welcome --connect "/path/to/av-mapper/.cache"` with your own local cache path. The app looks up the project title in the adjacent local configuration and keeps the selected folder paths and summary metadata in local app preferences.
 
-The welcome page with the two folder questions is the start page until there is a first project. From then on the app starts with the list of projects across the whole window. New project below the list opens the welcome page again, a click on the SD card, Open project or the avmapper name leads back to the list. The × beside the update date hides the entry from the list. Files, indexes and Drive permissions remain intact. Undo restores the most recently removed entry for a few seconds. To add it later, select its folders again or use the archive linking command above. Launch with `--projects` to open the list directly.
+The welcome page with the two folder questions is the start page until there is a first project. From then on the app starts with the list of projects across the whole window. New project below the list opens the welcome page again, a click on the SD card, Open project or the takemap name leads back to the list. The × beside the update date hides the entry from the list. Files, indexes and Drive permissions remain intact. Undo restores the most recently removed entry for a few seconds. To add it later, select its folders again or use the archive linking command above. Launch with `--projects` to open the list directly.
 
 ## Your own Google Drive
 
-Click the link symbol next to the documents question, then `Connect Google`. The browser opens, you sign in with your own account, and Drive folder links open with your own rights. Nothing has to be shared with anyone. avmapper asks for names and folders only (`drive.metadata.readonly`), never for file contents. The sign-in stays in your Mac's keychain, the names go straight from Google to your Mac. `Disconnect` withdraws it at Google and deletes it here. Without a sign-in the app reads Drive through the connected archive, as before.
+Click the link symbol next to the documents question, then `Connect Google`. The browser opens, you sign in with your own account, and Drive folder links open with your own rights. Nothing has to be shared with anyone. takemap asks for names and folders only (`drive.metadata.readonly`), never for file contents. The sign-in stays in your Mac's keychain, the names go straight from Google to your Mac. `Disconnect` withdraws it at Google and deletes it here. Without a sign-in the app reads Drive through the connected archive, as before.
 
-The line appears only in builds that contain a Google client, see [setup](../docs/setup.md#google-sign-in-for-the-mac-app). After each new build macOS asks once whether avmapper may use its keychain entry.
+The line appears only in builds that contain a Google client, see [setup](../docs/setup.md#google-sign-in-for-the-mac-app). After each new build macOS asks once whether takemap may use its keychain entry.
 
 ## Projects
 
@@ -18,7 +18,7 @@ New project checks the selected folders. Choose a folder in either field to chec
 
 New project looks for the recordings and then hands the whole folder to the Mac by itself, and so does the app for every listed project that has no transcripts yet ([how it works](../docs/setup.md#one-project-folder-in-the-background)). From then on the app can be closed. Stop, at the top of the preview, ends the work until you press Continue. The project list shows how many recordings have their text, a macOS notification says when the folder is done, and the entry then opens as an indexed project. This needs a connected archive, because the work runs in its avmapper folder. A Google Drive folder works the same way, with the documents alone or with the recordings as well, if it is shared with the service account of the archive. Removing the entry from the list does not stop the work.
 
-The status line moves while avmapper looks for files. Once the recording count is known, the line shows how many recordings have been checked. After at least four recordings and two seconds, the app estimates the time left for that step from the average check time so far. Building the overview follows separately.
+The status line moves while takemap looks for files. Once the recording count is known, the line shows how many recordings have been checked. After at least four recordings and two seconds, the app estimates the time left for that step from the average check time so far. Building the overview follows separately.
 
 For Google Drive, click the link icon beside Where are your documents, paste a folder URL and press Return. You can also paste directly on the welcome screen. Click New project to read file metadata. This uses the linked archive's service account with the drive.metadata.readonly scope. Give that account Viewer access to the folder. The preview does not request sharing, download content, or sign into a personal Google account. The selected folder ID is saved with the recent project. This Mac build uses the Python.org 3.11 interpreter and its google-api-python-client and google-auth packages for Drive links. For local audio durations, select a separate audio folder. Drive-only recordings have unknown durations.
 
@@ -42,11 +42,11 @@ Related files are grouped by type. A production plan shows up if it names a day 
 
 Click the waveform, a track, the script bar, a transcript paragraph or a red point to move the position everywhere. Passages that leave the script are red in the transcript. Point at a red dot to read what was said, click the line below the tracks for the next one. With the waveform focused, the arrow keys move it by five seconds, less when zoomed in. The space bar plays the recording from there and stops it again, all three follow. It always plays the selected file alone. Play together, next to Tracks, plays it with the other synced tracks of its session from the same position, to hear the context. M mutes a track there. A red frame shows what plays: the waveform above, or all tracks that play together. Tracks without sync stay silent. Clock drift between devices is not corrected here either, and playback ends with the selected track. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
 
-Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format.
+Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the takemap index, so a folder preview only shows the waveform and format.
 
 The half-filled circle at the top switches between light and dark. Dark mode uses the colours of the project list, which is always dark, and the app remembers the choice.
 
-The left and right arrow keys step through the recordings, one take at a time. Click the project name at the top or press Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
+The left and right arrow keys step through the recordings, one take at a time. Click the project name at the top or press Escape to return. Click the takemap wordmark to go home or Switch project to open the project list.
 
 The project includes font license files in web/. The sample UI test uses artificial data and a locally installed Chrome and Playwright. Run `node checks/preview.cjs` with Playwright available in the Node environment. The build is locally signed, without notarization.
 

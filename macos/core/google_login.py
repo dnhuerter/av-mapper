@@ -59,7 +59,7 @@ def login():
             self.send_response(200 if ours else 404)
             self.send_header('Content-Type', 'text/plain; charset=utf-8')
             self.end_headers()
-            self.wfile.write(b'Done. You can close this tab and return to avmapper.' if ours else b'Not found.')
+            self.wfile.write(b'Done. You can close this tab and return to takemap.' if ours else b'Not found.')
 
         def log_message(self, *_):  # the request line carries the code
             pass
@@ -77,7 +77,7 @@ def login():
     token = post('https://oauth2.googleapis.com/token', **app, code=answer['code'], code_verifier=verifier,
                  grant_type='authorization_code', redirect_uri=redirect)
     if SCOPE not in token.get('scope', '').split() or not token.get('refresh_token'):
-        raise LoginError('avmapper needs permission to see your Drive folders. Please try again.')
+        raise LoginError('takemap needs permission to see your Drive folders. Please try again.')
     return token['refresh_token']
 
 

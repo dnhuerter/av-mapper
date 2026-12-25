@@ -67,8 +67,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         }
         let menu = NSMenu(), appItem = NSMenuItem(), main = NSMenu()
         menu.addItem(appItem); menu.setSubmenu(main,for:appItem)
-        main.addItem(withTitle:"Hide avmapper", action:#selector(NSApplication.hide(_:)), keyEquivalent:"h")
-        main.addItem(withTitle:"Quit avmapper", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+        main.addItem(withTitle:"Hide takemap", action:#selector(NSApplication.hide(_:)), keyEquivalent:"h")
+        main.addItem(withTitle:"Quit takemap", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         let editItem = NSMenuItem(), edit = NSMenu(title:"Edit")
         menu.addItem(editItem)
         menu.setSubmenu(edit,for:editItem)
@@ -89,7 +89,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width:1360,height:840)
         let size = NSSize(width:min(1230, screen.width-60),height:min(790,screen.height-62))
         window = NSWindow(contentRect:NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
-        window.title="avmapper"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
+        window.title="takemap"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         backdrop(false)
         window.minSize=NSSize(width:710,height:590)
         window.contentView=view
