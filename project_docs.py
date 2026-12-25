@@ -429,7 +429,7 @@ def name_candidates(session_reports: list[dict], plan: list[dict]) -> tuple[list
     for m in re.finditer(YEARLESS_RX, " ".join(Path(r.get("file", "")).stem for r in session_reports)):
         md = f"{int(m.group(2)):02d}-{int(m.group(1)):02d}"
         # the year from the plan entries on that day (the recording's time stamp picks among several), else this year
-        planned = {e["date"][:4] for e in plan if e["date"][5:] == md}
+        planned = {e["date"][:4] for e in plan if (e["date"] or "")[5:] == md}  # entries from scripts have no date
         stamped = {r["recorded_at"][:4] for r in session_reports if r.get("recorded_at")}
         years = (planned & stamped) or planned or stamped or {str(date.today().year)}
         days |= {f"{y}-{md}" for y in years}

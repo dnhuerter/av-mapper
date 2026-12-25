@@ -168,6 +168,7 @@ class ProjectDocsTest(unittest.TestCase):
         # each point only once, at most 3
         self.assertEqual(open_points(mem, {mem["open"][0]["key"]}), mem["open"][1:])
         # "Interview Guest L" finds host and guest without a plan
+        self.assertIsNone(match_by_name([{"file": "Aufnahme 2.2..wav"}], mem["entries"]))  # day without year, entries without a date
         hit = match_by_name([{"file": "Interview Lio.wav"}], mem["entries"])
         self.assertEqual([p["name"] for p in hit["people"]], ["Host A", "Lio"])
 
