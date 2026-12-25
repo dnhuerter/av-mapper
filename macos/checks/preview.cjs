@@ -375,7 +375,7 @@ assert.equal(await active.textContent(),'Take 2.wav');
 
 // The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
 const sent=await page.evaluate(()=>{
-  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[];
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[],alone=[];
   a.session=b.session='s';
   openEpisode(opened.row,a);
   details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
@@ -385,8 +385,10 @@ const sent=await page.evaluate(()=>{
     messages.push(m);
     if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
     frames.push(episode.classList.contains('together'));
+    alone.push(episode.classList.contains('alone'));
   };
   moveTo(10);
+  const boxes=[...document.querySelectorAll('#lanes .region')].map(r=>[r.style.left,r.style.width].map(parseFloat));
   const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
   mute.click();
   togglePlayback();togglePlayback();
@@ -400,9 +402,29 @@ const sent=await page.evaluate(()=>{
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {a:a.id,b:b.id,unsynced,frames,messages};
+  return {a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
 });
 assert.equal(sent.unsynced,false);
+// Each box is as long as its recording: 30:00 from 0 and 20:50 from 2.5 s, on an axis of 30:00.
+assert.deepEqual(sent.boxes.map(b=>b.map(n=>+n.toFixed(1))),[[0,100],[.1,69.4]]);
+// Three microphones with their own start and end: only they have lanes, all of them play. The other take stays in the list.
+const three=await page.evaluate(()=>{
+  const was=[ordered,opened],messages=[],post=window.webkit.messageHandlers.av.postMessage;
+  const mic=(id,session,seconds)=>({id,name:id,session,seconds,row:0,date:'2026-01-16',code:''});
+  const [a,other,b,c]=ordered=[mic('a','s',60),mic('other','t',90),mic('b','s',40),mic('c','s',70)];
+  details.set('a',{playable:true,session:[{id:'a',offset:0,by:'reference'},{id:'b',offset:5,by:'sound'},{id:'c',offset:-3,by:'sound'}]});
+  for(const id of ['b','c'])details.set(id,{playable:true});
+  opened={...opened,track:a,together:true,muted:new Set()};
+  window.webkit.messageHandlers.av.postMessage=m=>messages.push(m);
+  startPlayer(10);
+  window.webkit.messageHandlers.av.postMessage=post;
+  const lanes=laneTracks(a).map(t=>t.id);
+  [ordered,opened]=was;
+  for(const id of ['a','b','c'])details.delete(id);
+  return {lanes,play:messages.at(-1)};
+});
+assert.deepEqual(three,{lanes:['a','b','c'],play:'play:a:10:b@5:c@-3'});
+assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
 const alone='play:'+sent.a+':10';
 assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
 assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);

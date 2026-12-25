@@ -413,11 +413,12 @@ function takesAround(track){
   const at=all.findIndex(parts=>parts.includes(track)),first=Math.max(0,Math.min(at-1,all.length-4));
   return all.slice(first,first+4).map((tracks,i)=>({tracks,number:first+i+1}));
 }
-function parallelTracks(track){return ordered.filter(t=>sameSession(t,track)).slice(0,6)}
-// Other takes get lanes below too, as long as there is room. The rest stays in the list of files.
+function parallelTracks(track){return ordered.filter(t=>sameSession(t,track))}
+// A recording of several tracks has the lanes to itself, they play together. A single one shares them with other takes,
+// as long as there is room. The rest stays in the list of files.
 function otherTakes(track){
-  const own=1+parallelTracks(track).length;
-  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,Math.max(1,4-own));
+  if(parallelTracks(track).length)return [];
+  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,3);
 }
 // The first line of the description already knows whether a take corrects an earlier one.
 const kindOfTake=info=>/^(?:Complete )?(corrected|new)\b|^Short (correction)/i.exec(info.about?.[0]||'')?.slice(1).find(Boolean)?.toLowerCase().replace('new','new reading');
@@ -690,10 +691,11 @@ function playTogether(){
   opened.follow={};
   startPlayer(opened.time>=opened.track.seconds-.5?0:opened.time);
 }
-// The dark frame shows what plays.
+// The red frame shows what plays: the waveform above or all tracks that play together.
 function drawListening(){
   const button=byId('together'),on=!!button&&opened.together&&opened.playing;
   episode.classList.toggle('together',on);
+  episode.classList.toggle('alone',!!opened.playing&&!on);
   if(button)button.textContent=on?'❚❚ Pause':'▶ Play together';
 }
 function receivePlayback(info){
@@ -918,7 +920,7 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,order=laneTracks(track),several=tracks.filter(isTogether).length>1;
+  const own=tracks[0].start,order=laneTracks(track),several=isTogether(tracks[0])&&tracks.filter(isTogether).length>1;
   if(several&&info.playable){
     const play=element('button',undefined,'mono');
     play.id='together';
@@ -930,7 +932,10 @@ function drawTracks(){
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
     lane(t.name,slide=>{
-      const clip=element('div',undefined,'clip');
+      // The box is as long as its recording, like a region in a DAW. Nothing is drawn before its start or after its end.
+      slide.append(place(element('div',undefined,'region'),start,end));
+      const clip=element('div',undefined,'clip'),at=time=>(time-from)/(to-from)*100;
+      clip.style.clipPath='inset(0 '+(100-at(end))+'% 0 '+at(start)+'%)';
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
       slide.append(clip);
       const missing=(a,b,text)=>{
@@ -939,10 +944,8 @@ function drawTracks(){
         slide.append(gap);
       };
       if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
-      if(start-base>=1)missing(base,start,'Not recording');
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
-      if(length-end>=1)missing(end,length,'Not recording');
     },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(video&&!t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
     video=!!t.video;
   }
@@ -950,6 +953,11 @@ function drawTracks(){
     drawScriptLane(row,track,info,own,lane,place);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
+  }
+  const partner=line=>line?.classList.contains('partner');
+  for(const line of area.querySelectorAll('.partner')){
+    line.classList.toggle('first',!partner(line.previousElementSibling));
+    line.classList.toggle('last',!partner(line.nextElementSibling));
   }
   drawListening();
 }

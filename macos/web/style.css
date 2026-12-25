@@ -382,11 +382,23 @@ button.file:hover{background:#1616141a}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin-block:0}
-.track.active{background:var(--raised);border:1px solid var(--ink)}
+.track:not(.script){background:none}
+.track:not(.script) .track-body{background:none}
+.region{position:absolute;inset-block:0;border-radius:6px;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat,#1616140d}
+.track.active .region{background-color:var(--raised);border:1px solid var(--ink)}
 .track.active .clip{color:#57544c}
 #episode #together{margin-right:auto;font-size:12px;color:var(--soft)}
 #episode #together:hover{color:var(--ink)}
-.together .track.partner{background:var(--raised);border:1px solid var(--ink)}
+.together .partner .region{background-color:var(--raised)}
+/* One red frame around all tracks that play together. */
+#lanes{padding:0 5px 5px;margin:0 -5px -5px}
+.together .partner{position:relative;overflow:visible}
+.together .partner::before{content:'';position:absolute;inset:-5px;border-inline:2px solid var(--red);pointer-events:none;z-index:1}
+.together .partner.group:not(.first)::before{top:-27px}
+.together .partner.first::before{border-top:2px solid var(--red);border-radius:9px 9px 0 0;top:-5px}
+.together .partner.last::before{border-bottom:2px solid var(--red);border-radius:0 0 9px 9px}
+.together .partner.first.last::before{border-radius:9px}
+.alone .part.active{box-shadow:0 0 0 2px var(--red)}
 .together .partner .clip{color:#57544c}
 .together .part.active{box-shadow:0 0 0 1px var(--line)}
 #episode .track-body i{position:absolute;top:14px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}

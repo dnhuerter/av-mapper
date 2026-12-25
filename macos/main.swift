@@ -244,6 +244,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                     backdrop(true)
                     emit("data",saved)
                     showTranscription()
+                    if snapshots.outdated(saved) {run(paths)}
                 } else {run(paths)}
             }
         case "scan":
