@@ -26,6 +26,10 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 - **Status and deadlines.** Which episode is in the edit or mastered, read from your own show folder. When the next script, recording and final cut are due, worked out from the rhythm of the public podcast feed.
 - **Answers by mail: Recall.** Reply to any mail with *"the voice memo of Person A in the car"* and get the hits back, even *"on drive B2, not connected right now."*
 
+![A whole project in the Mac app: recording days on a timeline, below it every episode with date, length and status](docs/mac-project.png)
+
+*A whole project: every episode with its status, red where someone should look.*
+
 Every capability in detail: [docs/features.md](docs/features.md). The app: [macos/README.md](macos/README.md).
 
 ## How it works for you
@@ -36,17 +40,11 @@ Every capability in detail: [docs/features.md](docs/features.md). The app: [maco
 
 Transcription, voice recognition and sound analysis run on the Mac with local models. Originals are only ever read.
 
-![Example update email for a 47-minute interview recorded on three files](docs/update-mail.png)
-
 When avmapper is unsure, it asks what settles the most recordings, and one word is enough:
 
 > Q12 "voice track, field recorder": probably Person A, host (70 %): usual Zoom recorder, outdoors as usual, low voice. Is that right? *settles 6 recordings*
 
 Reply *"Q12 yes"* or *"Q12 that's Person C"*. It learns the voice, device and place, and rechecks the rest.
-
-The timeline shows the archive by recording day, indoors above the line, outdoors below, new recordings in red:
-
-![Three recording days with the new interview highlighted in red](docs/timeline.png)
 
 ## Where it stands
 
