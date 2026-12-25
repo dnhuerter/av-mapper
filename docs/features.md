@@ -106,8 +106,9 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Voice register and place from sounds | 2 | 2 pass |
 | Script versions | 2 | 2 pass |
 | Script passages: misheard, left out, off script | 3 | 3 pass |
+| Project list: folder names, recordings first | 5 | 5 pass |
 | Device type and plan | 3 | 3 pass |
-| **Total** | **70** | **63 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
+| **Total** | **75** | **68 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
