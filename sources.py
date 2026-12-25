@@ -20,6 +20,12 @@ SETTLE = timedelta(minutes=2)  # still syncing or copying if changed more recent
 MISSING_AFTER = timedelta(days=1)  # unplugging for a session is normal; a day away is worth a heads-up
 
 
+def is_recording(file: dict, extensions: set[str]) -> bool:
+    """A Drive file with sound, by its name or by what Drive says it is."""
+    return (Path(file.get("name", "")).suffix.lower() in extensions
+            or (file.get("mimeType") or "").lower().startswith(("audio/", "video/")))
+
+
 def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
 

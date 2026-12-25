@@ -105,7 +105,7 @@ class NothingLostTest(unittest.TestCase):
             self.process({}, side_effect=lambda *a: {"_script": script})
         self.assertEqual(index["documents"][0]["name"], "../../../../out.txt")  # the label keeps the real name
         written = [p for p in self.root.rglob("*.txt")]
-        self.assertEqual(len(written), 2)
+        self.assertEqual(len(written), 1)  # the script. Of a document only the text is kept, under a made-up name
         self.assertTrue(all(p.is_relative_to(self.root / "downloads") for p in written))
 
     def test_reply_during_a_run_waits_and_then_uses_the_new_index(self):
