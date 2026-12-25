@@ -42,7 +42,7 @@ Related files are grouped by type. A production plan shows up if it names a day 
 
 Click the waveform, a track, the script bar, a transcript paragraph or a red point to move the position everywhere. Passages that leave the script are red in the transcript. Point at a red dot to read what was said, click the line below the tracks for the next one. With the waveform focused, the arrow keys move it by five seconds, less when zoomed in. The space bar plays the recording from there and stops it again, all three follow. It always plays the selected file alone. Play together, next to Tracks, plays it with the other synced tracks of its session from the same position, to hear the context. M mutes a track there. The dark frame shows what plays. Tracks without sync stay silent. Clock drift between devices is not corrected here either, and playback ends with the selected track. The app plays the original itself, so this needs the file on this Mac or a connected drive. Recordings known only from a Drive link cannot be played. Use Return to press a focused button in this view.
 
-Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format. Views saved by an earlier version need one Refresh.
+Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the avmapper index, so a folder preview only shows the waveform and format.
 
 The left and right arrow keys step through the recordings, one take at a time. Click the project name at the top or press Escape to return. Click the avmapper wordmark to go home or Switch project to open the project list.
 
@@ -56,6 +56,6 @@ Project groups recordings by episode code first. Explicit chapter, topic and int
 
 Run in background returns to the project chooser while the scan continues. Select a scanning project to see its progress or cancel it. Other projects remain available. Quitting the app stops pending processes.
 
-After a successful scan the app stores a local summary, including file names, dates, status and durations, under the user cache directory. Saved view reopens that snapshot. Refresh explicitly requests a new scan. Removing the project discards its snapshot. Undo restores the project entry, so the next open can require a scan.
+After a successful scan the app stores a local summary, including file names, dates, status and durations, under the user cache directory. Saved view reopens that snapshot. After an app update it is shown first and scanned again by itself. Refresh explicitly requests a new scan. Removing the project discards its snapshot. Undo restores the project entry, so the next open can require a scan.
 
 Next field test: compare the suggested groups with the editor's expectations across varied projects. Check long recording days, unnamed folders, repeated interview names and mixed episode codes.
