@@ -17,6 +17,7 @@ from problems import warn
 
 VOLUMES = Path("/Volumes")
 SETTLE = timedelta(minutes=2)  # still syncing or copying if changed more recently: pick it up next run
+PACKAGES = {".logicx", ".photoslibrary"}  # folders that look like one file on the Mac
 MISSING_AFTER = timedelta(days=1)  # unplugging for a session is normal; a day away is worth a heads-up
 
 
@@ -54,11 +55,15 @@ def volume_uuid(mount: Path) -> str:
         return f"name:{mount.name}"
 
 
+def _packed(path: Path) -> bool:
+    return any(p.suffix.lower() in PACKAGES for p in path.parents)
+
+
 def scan(folders: list[str], extensions: set[str], now: datetime | None = None) -> tuple[list[dict], dict]:
     """Audio files in the folders as items shaped like Drive files (id, name, createdTime) plus their local path.
     A folder may be /Volumes itself: then every mounted external drive is read. Returns (items, mounted drives)."""
     now = now or datetime.now(timezone.utc)
-    items, drives = [], {}
+    items, drives, sizes = [], {}, {}
     roots = []
     for f in folders:
         p = Path(f).expanduser()
@@ -84,6 +89,10 @@ def scan(folders: list[str], extensions: set[str], now: datetime | None = None) 
             if drive:  # on a drive the id survives renaming it, so nothing is analysed twice
                 item.update(id=f"vol:{drive['id']}:{path.relative_to(mount)}", drive=drive)
             items.append(item)
+            sizes[item["id"]] = st.st_size
+    # Logic copies recordings into its project: the same file twice. Audio that lies only in there is kept.
+    outside = {(i["name"], sizes[i["id"]]) for i in items if not _packed(i["path"])}
+    items = [i for i in items if not _packed(i["path"]) or (i["name"], sizes[i["id"]]) not in outside]
     return items, {d["id"]: d for d in drives.values()}
 
 

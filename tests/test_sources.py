@@ -29,6 +29,18 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(items[0]["id"], f"file:{old}")
         self.assertEqual(drives, {})
 
+    def test_copy_inside_a_logic_project_counts_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / "Cut.logicx/Media/Audio Files"
+            media.mkdir(parents=True)
+            for path, text in ((Path(tmp) / "Host.wav", "same"), (media / "Host.wav", "same"),
+                               (media / "Pickup.wav", "only here"), (Path(tmp) / "Guest.wav", "long"), (media / "Guest.wav", "other")):
+                path.write_text(text)
+            later = datetime.now(timezone.utc) + timedelta(days=1)
+            found = sorted(str(i["path"].relative_to(tmp)) for i in sources.scan([tmp], {".wav"}, later)[0])
+        self.assertEqual(found, ["Cut.logicx/Media/Audio Files/Guest.wav", "Cut.logicx/Media/Audio Files/Pickup.wav",
+                                 "Guest.wav", "Host.wav"])
+
     def test_drive_id_survives_rename(self):
         self.assertEqual(sources.mount_of(Path("/Volumes/Drive A/Interviews/x.wav")), Path("/Volumes/Drive A"))
         self.assertIsNone(sources.mount_of(Path("/Users/someone/Dropbox/x.wav")))
