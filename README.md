@@ -31,7 +31,7 @@ Every capability in detail: [docs/features.md](docs/features.md). The app: [maco
 ## How it works for you
 
 1. **Hand over the project.** On the Mac, choose the project folder in the app, and the transcription starts by itself. Or share a Google Drive folder with the avmapper account as **Viewer**, like inviting a colleague: the team installs nothing, and no team sees another team's material.
-2. **Carry on.** The project list already shows the recordings and what they seem to belong to, going by file names, and how many have their text. A folder on the Mac or an external drive is read in place, without copying audio. You can close the app and keep using the Mac. The work picks up again after sleep, a restart or an unplugged drive. Shared Drive folders, Dropbox, OneDrive and connected drives are checked once a day.
+2. **Carry on.** From the first minute the project shows its recordings, sorted by file name for now, and says in one sentence where it stands. The project list shows how far each one is and roughly how long it still takes. A folder on the Mac or an external drive is read in place, without copying audio. You can close the app and keep using the Mac. The work picks up again after sleep, a restart or an unplugged drive. Shared Drive folders, Dropbox, OneDrive and connected drives are checked once a day.
 3. **Hear back.** A notification tells you when a folder is transcribed. The daily check sends one short mail, only when there is something to say. A recording that could not be read stays open and is tried again, never dropped in silence.
 
 Transcription, voice recognition and sound analysis run on the Mac with local models. Originals are only ever read.
@@ -54,8 +54,7 @@ avmapper is in development and runs on its operator's Mac. Trials with real proj
 
 **Next**
 
-- **Google Drive in the background:** a Drive folder chosen in the app runs like a local one, without filling up the Mac.
-- **Always by itself:** no button left for the transcription, and progress that explains itself.
+- **Google Drive in the background:** a Drive folder chosen in the app runs like a local one, without filling up the Mac, also when only the scripts are on Drive.
 - **On the team's own Mac:** the full analysis inside the app, for confidential material. The sign-in with your own Google account is built, for file names only so far.
 
 **Later**
