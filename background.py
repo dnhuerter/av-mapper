@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -191,6 +192,21 @@ def pace(cache: Path, items: list[dict]) -> dict:
             **({"speed": median(speeds[-9:])} if speeds else {})}
 
 
+def length(cache: Path, items: list[dict]) -> float:
+    """Seconds of audio in the local recordings, each file measured once. Unreadable ones count as average, 0 if none is readable."""
+    import detection
+    saved = read_json(cache / "lengths.json", {})
+    files = {f"{i['id']} {i['path'].stat().st_size}": i["path"] for i in items if "path" in i}  # the size: it may still be copied
+    new = [key for key in files if key not in saved]
+    if new:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            saved.update(zip(new, pool.map(detection.duration, [files[key] for key in new])))
+        cache.mkdir(parents=True, exist_ok=True)
+        atomic_text(cache / "lengths.json", json.dumps(saved))
+    known = [saved[key] for key in files if saved[key]]
+    return sum(known) / len(known) * len(files) if known else 0
+
+
 def status(recordings: Path, documents: Path) -> dict:
     key = folder_key(recordings, documents)
     if drive_id(recordings):  # the app asks every few seconds: the last listing is enough
@@ -199,6 +215,7 @@ def status(recordings: Path, documents: Path) -> dict:
         items = recordings_in(recordings, FOLDERS / key) or []  # unplugged: total 0
     return {"active": (AGENTS / f"com.avmapper.folder.{key}.plist").exists(), "total": len(items),
             "done": transcribed(FOLDERS / key, items), "cache": str(FOLDERS / key), **pace(FOLDERS / key, items),
+            "seconds": length(FOLDERS / key, items),
             "indexed": (FOLDERS / key / "archive_index.json").exists()}
 
 

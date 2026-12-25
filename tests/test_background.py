@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import background  # noqa: E402
 import check_new_recordings as c  # noqa: E402
+import detection  # noqa: E402
 
 
 class BackgroundTest(unittest.TestCase):
@@ -22,7 +23,8 @@ class BackgroundTest(unittest.TestCase):
             (self.project / name).touch()  # just written, like a copy that is still running
         for target, name, value in ((background, "FOLDERS", self.base / "folders"), (background, "AGENTS", self.base / "agents"),
                                     (background, "EDITS", self.base / "edit"), (background.time, "sleep", mock.Mock()),
-                                    (background.subprocess, "Popen", mock.Mock()), (background, "notify_macos", mock.Mock()), (c, "send_email", mock.Mock())):
+                                    (background.subprocess, "Popen", mock.Mock()), (background, "notify_macos", mock.Mock()), (c, "send_email", mock.Mock()),
+                                    (detection, "duration", mock.Mock(return_value=0))):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -77,6 +79,13 @@ class BackgroundTest(unittest.TestCase):
             background.os.utime(f, (finished, finished))
         with mock.patch.object(background.time, "time", return_value=40030):
             self.assertEqual(background.pace(self.cache, items), {"heard": 3200, "speed": 8, "since": 30})
+
+    def test_status_measures_the_whole_folder(self):
+        """The short recordings were done first, so 12 of 26 looked like 48 %. By length it was a third."""
+        (self.project / "damaged.wav").touch()
+        with mock.patch.object(detection, "duration", side_effect=lambda p: {"a.wav": 600, "b.wav": 3000}.get(p.name, 0)) as measure:
+            self.assertEqual([background.status(self.project, self.project)["seconds"] for _ in range(2)], [5400, 5400])
+        self.assertEqual(measure.call_count, 3)
 
     def test_gives_up_when_it_gets_no_further_and_says_so(self):
         title, text = self.runs(["a.wav"], ["a.wav"], ["a.wav"])

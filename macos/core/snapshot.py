@@ -1,7 +1,6 @@
 """Read-only projection of AVMapper data for the local Mac app."""
 import hashlib
 import json
-import math
 import os
 import re
 import subprocess
@@ -19,6 +18,7 @@ import detection
 import editorial
 import timeline
 import project_groups
+from detection import duration
 from drive_preview import DriveError, SignedOut, read_folder
 
 VIDEO = {'.mp4','.mov','.m4v'}  # read for their sound only
@@ -257,16 +257,6 @@ def together(tracks):
             if len(group['files'])>1:
                 for path in group['files']:
                     tracks[path]['together']=group['id']
-
-def duration(p):
-    try:
-        proc=subprocess.run(['/usr/bin/afinfo',str(p)],timeout=6,capture_output=True,env={'LC_ALL':'C'})
-        m=re.search(rb'estimated duration:\s*([\d.]+)',proc.stdout)
-        if m and math.isfinite(float(m[1])):
-            return float(m[1])
-    except (OSError,ValueError,subprocess.TimeoutExpired):
-        pass
-    return 0
 
 def scan(docs,audio,google=None):
     cloud = docs.startswith('drive:')
