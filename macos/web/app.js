@@ -121,9 +121,9 @@ function svg(tag,attrs={},text){
   return el;
 }
 const detailLimit=12;
-let timelineOffset, ordered=[], ranges=[];
+let timelineOffset, ordered=[], ranges=[], listed=[];
 
-// Keep calendar boundaries intact. For a single day or undated files, use take numbers.
+// Keep calendar boundaries intact. For a single day or undated files, number the files.
 function periods(tracks){
   const distinct=new Set(tracks.map(r=>r.date?.slice(0,10)||''));
   let groups=[];
@@ -132,7 +132,7 @@ function periods(tracks){
     for(let i=0;i<tracks.length;i+=size){
       const items=tracks.slice(i,i+size);
       const first=ordered.indexOf(items[0])+1;
-      groups.push({items,title:'Takes '+first+'–'+(first+items.length-1)});
+      groups.push({items,title:'Files '+first+'–'+(first+items.length-1)});
     }
   }else{
     const undated=tracks.filter(t=>!t.date);
@@ -174,7 +174,9 @@ function filterRows(tracks){
   const rows=byId('rows');
   if(!tracks&&!rows.hasAttribute('data-filtered'))return;
   const visible=tracks&&new Set(tracks.map(r=>r.row));
-  Array.from(rows.children).forEach((row,i)=>{row.hidden=!!visible&&!visible.has(i)});
+  listed.forEach((row,i)=>{row.hidden=!!visible&&!visible.has(i)});
+  const documents=rows.querySelector('details');
+  if(documents)documents.hidden=!!visible;
   rows.toggleAttribute('data-filtered',!!tracks);
 }
 function showTimeline(offset){
@@ -1066,6 +1068,17 @@ function episodeRow(r,index){
   };
   return head;
 }
+// Recordings come first. Episodes that only have documents so far fold into one line below them.
+function listRows(main,documents){
+  const nodes=list=>list.map(row=>listed[current.rows.indexOf(row)]);
+  const rows=byId('rows');
+  listed=current.rows.map(episodeRow);
+  rows.replaceChildren(...nodes(main));
+  if(!documents.length)return;
+  const fold=element('details');
+  fold.append(element('summary',documents.length+(documents.length===1?' episode':' episodes')+' with documents only'),...nodes(documents));
+  rows.append(fold);
+}
 function render(data){
   closeEpisode();
   details=new Map();
@@ -1077,16 +1090,18 @@ function render(data){
   plot.replaceChildren();
   for(const row of data.rows)row.recordings=[];
   for(const track of data.timeline||[])data.rows[track.row].recordings.push(track);
-  const kinds=new Set(data.rows.map(row=>row.kind||(row.code?'episode':'recording')));
+  let main=data.rows.filter(row=>row.status!=='Documents only');
+  if(!main.length)main=data.rows;
+  const kinds=new Set(main.map(row=>row.kind||(row.code?'episode':'recording')));
   const unit=kinds.size===1?[...kinds][0]:'group';
   const documents=unit==='documents', unassigned=unit==='unsorted';
   const noun=documents?'document':unassigned?'recording':unit;
-  const count=documents?data.docs:unassigned?data.tracks:data.rows.length;
+  const count=documents?data.docs:unassigned?data.tracks:unit==='episode'?data.rows.length:main.length;
   const plural=noun+(count===1?'':'s');
   const heading=document.querySelector('.heading');
   heading.children[0].textContent=documents||unassigned?'Group':noun;
   heading.children[4].textContent=unit==='episode'||unit==='group'||documents?'Status':'Files';
-  for(const [i,row] of data.rows.entries()){
+  for(const [i,row] of main.entries()){
     row.marker=unit==='group'?(row.kind||'group'):String(row.number||i+1).padStart(2,'0');
   }
   byId('mode').textContent=data.cached?'Saved view':data.indexed?'Project overview':'Folder preview';
@@ -1094,9 +1109,9 @@ function render(data){
   byId('total').textContent=count+' '+plural+'.';
   byId('stamp').textContent='Updated   '+data.stamp;
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));
-  const rows=byId('rows');
-  rows.replaceChildren(...data.rows.map(episodeRow));
-  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata. No transcription or emails.')+
+  byId('basis').hidden=!!data.indexed;
+  listRows(main,data.rows.filter(row=>!main.includes(row)));
+  byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata.')+
     ' Durations include every track.'+(data.unknown?' Unknown duration · '+data.unknown:'');
   swap(board);showPlot(view);
 }
@@ -1303,8 +1318,8 @@ window.accept=(event,payload)=>{
   if(event==='transcription'){
     const button=byId('transcribe');
     button.hidden=!payload.available;
-    button.disabled=!!payload.active;
-    button.textContent=payload.active?transcribing(payload):'Transcribe in background';
+    button.textContent=payload.active?transcribing(payload)+' · Stop':'Transcribe in background';
+    button.onclick=()=>send(payload.active?'stopTranscribing':'transcribe');
   }
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
@@ -1328,7 +1343,6 @@ function goHome(showProjects){
   if(!driveEntry.hidden)editDrive(false);
   toggleDrawer(showProjects,false);
 }
-byId('transcribe').onclick=()=>send('transcribe');
 byId('startHome').onclick=()=>toggleDrawer(false,false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);

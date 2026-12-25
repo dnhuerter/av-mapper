@@ -115,6 +115,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #meta{text-align:right;flex-shrink:0}
 #tracks{font-size:clamp(16px,1.42vw,22px);letter-spacing:-.025em;margin-bottom:7px}
 #stamp,#legend,footer{color:var(--soft)}
+#basis{margin-bottom:7px}
 nav{display:flex;gap:26px;align-items:center;border-bottom:1px solid var(--thin)}
 nav button{font-size:clamp(16px,1.55vw,24px);padding:8px 0 11px;opacity:.72;border-bottom:2px solid transparent;margin-bottom:-1px}
 nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentColor}
@@ -135,7 +136,8 @@ nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentCol
 .row span{padding-right:10px;overflow-wrap:anywhere}
 .heading{font:11px Mono;letter-spacing:.02em;opacity:.84;padding:9px 0;border-top:0}
 button.row{text-align:left}
-button.row:hover{background:#1616140a}
+button.row:hover,summary:hover{background:#1616140a}
+summary{border-top:1px solid var(--thin);padding:13px 0;letter-spacing:-.017em;font-size:clamp(15px,1.32vw,21px);cursor:pointer}
 .dark button.row:hover{background:#ffffff14}
 button.row span:last-child{opacity:.5;transition:opacity .12s,transform .15s var(--snap)}
 button.row:hover span:last-child{opacity:1;transform:translate(2px,-2px)}

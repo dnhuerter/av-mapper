@@ -43,6 +43,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var playerTimer:Timer?
     var signIn:Process?
     var transcriptions=[[String]:[String:Any]]()
+    var newProject:[String]?
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -243,10 +244,16 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 } else {run(paths)}
             }
         case "scan":
-            if let first=locations["docs"] ?? locations["audio"] { run([locations["docs"] ?? first,locations["audio"] ?? first]) }
+            if let first=locations["docs"] ?? locations["audio"] {
+                let paths=[locations["docs"] ?? first,locations["audio"] ?? first]
+                newProject=paths  // its transcription starts by itself once the recordings are found
+                run(paths)
+            }
             else { emit("folderNeeded",true) }
         case "transcribe":
             if let last=prefs.stringArray(forKey:"last"),canTranscribe(last) { transcribe(last) }
+        case "stopTranscribing":
+            if let last=prefs.stringArray(forKey:"last"),transcribing.contains(last) { stopTranscribing(last) }
         case "ink":
             window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
             window.appearance=NSAppearance(named:.darkAqua)
@@ -255,7 +262,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         case "refresh":
             if let last=prefs.stringArray(forKey:"last"){ run(last) }
         case "cancel","reset","background":
-            if action=="cancel",let paths=foreground {cancel(paths)}
+            if action=="cancel",let paths=foreground {cancel(paths);newProject=nil}
             foreground=nil
             if action=="reset" { locations.removeAll(); backdrop(false) }
             else { emit("cancelled",true) }
@@ -352,6 +359,12 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             if !self.transcribing.contains(paths) {self.transcribing.append(paths)}
             self.checkTranscriptions()
         }
+    }
+    func stopTranscribing(_ paths:[String]){
+        transcribing.removeAll{ $0==paths }
+        background(["--stop"],paths) { _,_,_ in }
+        showProjects()
+        showTranscription()
     }
     func checkTranscriptions(){
         for paths in transcribing {
@@ -554,6 +567,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 // A background catalog refresh can finish after the entry was removed.
                 if catalogOnly && self.projects.catalogArchive != paths.first { return }
                 self.remember(paths,snapshot)
+                if self.newProject==paths {
+                    self.newProject=nil
+                    if self.canTranscribe(paths),snapshot["tracks"] as? Int ?? 0 > 0 {self.transcribe(paths)}
+                }
                 guard active else{return}
                 self.prefs.set(paths,forKey:"last")
                 self.backdrop(true)

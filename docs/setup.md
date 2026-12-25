@@ -39,7 +39,7 @@ Device name patterns: copy a group from `DEVICE_GROUPS` in `detection.py` into `
 
 Each folder has its own index in `.cache/folders/`, with the log in `run.log`. Rough cuts go to `~/avmapper/`, one folder per project. If macOS asks whether Python may read the folder, allow it. For recordings that arrive later, start the folder again: only new ones are read. For local folders and drives only, Drive folders stay with the daily run.
 
-To stop it early: `launchctl bootout gui/$(id -u)/<name>` and delete `<name>.plist` in `~/Library/LaunchAgents/`; the names start with `com.avmapper.folder.`.
+To stop it early: the same command with `--stop`, or Stop in the Mac app. A later start goes on from there.
 
 ## Google sign-in for the Mac app
 
