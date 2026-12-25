@@ -106,6 +106,19 @@ class BackgroundTest(unittest.TestCase):
         self.assertIn("is transcribed", title)
         self.assertIn("2 recordings could not be transcribed", text)
 
+    def test_new_recordings_start_a_finished_folder_again(self):
+        self.runs(["a.wav"], ["a.wav"], ["a.wav"])  # b.wav is damaged
+        self.assertTrue((background.AGENTS / "com.avmapper.folders.plist").exists())
+        with mock.patch.object(background, "start") as start:
+            background.watch()
+            start.assert_not_called()  # b.wav was announced already
+            (self.project / "c.wav").touch()
+            background.watch()
+            start.assert_called_once_with(self.project, self.project)
+            self.plist.touch()  # at work now
+            background.watch()
+            start.assert_called_once()
+
     def test_start_leaves_a_job_that_survives_a_restart(self):
         import plistlib
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.project), \
