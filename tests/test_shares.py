@@ -90,7 +90,7 @@ class WalkTest(unittest.TestCase):
 
 class RecallRoutingTest(unittest.TestCase):
     def test_reply_goes_to_its_own_project_only(self):
-        r = reply("Host <host@example.com>", "Re: [audiomap · One] New recording: voice track")
+        r = reply("Host <host@example.com>", "Re: [takemap · One] New recording: voice track")
         self.assertTrue(search.mine(r, "host@example.com", "One"))
         self.assertFalse(search.mine(r, "host@example.com", "Two"))
         self.assertFalse(search.mine(r, "host@example.com", None))  # never the local archive
@@ -103,12 +103,12 @@ class RecallRoutingTest(unittest.TestCase):
         self.assertTrue(search.mine(local, "me@example.com", None))
 
     def test_local_archive_keeps_plain_replies(self):
-        r = reply("me@example.com", "Re: [audiomap] 3 new recordings")
+        r = reply("me@example.com", "Re: [takemap] 3 new recordings")
         self.assertTrue(search.mine(r, "me@example.com", None))
         self.assertFalse(search.mine(r, "me@example.com", "One"))
 
     def test_local_archive_with_own_tag(self):
-        r = reply("me@example.com", "Re: [audiomap · Show] 3 new recordings")
+        r = reply("me@example.com", "Re: [takemap · Show] 3 new recordings")
         self.assertTrue(search.mine(r, "me@example.com", None, "Show"))
         self.assertFalse(search.mine(r, "me@example.com", None, "Other"))  # another project's tag stays out
 
@@ -123,7 +123,7 @@ class RecallRoutingTest(unittest.TestCase):
             import check_new_recordings as c
         except ImportError:
             self.skipTest("Google API libraries not installed")
-        raw = reply("me@example.com", "Re: [audiomap] 3 new recordings").as_bytes()
+        raw = reply("me@example.com", "Re: [takemap] 3 new recordings").as_bytes()
         imap = mock.MagicMock()
         imap.__enter__.return_value = imap
         imap.select.return_value = ("OK", [])
@@ -167,7 +167,7 @@ class SharedRunTest(unittest.TestCase):
                     "from unittest import mock\n"
                     "c.EMAIL_SENDER, c.EMAIL_PASSWORD = 'bot@example.com', 'pw'\n"
                     "with mock.patch.object(smtplib, 'SMTP_SSL') as s:\n"
-                    "    c.send_email('[audiomap] New recording: x', 'body')\n"
+                    "    c.send_email('[takemap] New recording: x', 'body')\n"
                     "m = s.return_value.__enter__.return_value.send_message.call_args[0][0]\n"
                     "print(json.dumps([c.SOURCES, c.RECORDINGS_FOLDER_ID, c.PROJECT_FOLDER_ID, c.PROJECT_DIR, c.WORKSPACE_DIR,"
                     " str(c.ARCHIVE_INDEX), m['To'], m['Subject']]))")
@@ -178,7 +178,7 @@ class SharedRunTest(unittest.TestCase):
         self.assertEqual(workspace, "")
         self.assertIn(str(Path(".cache", "projects", "A1")), index)
         self.assertEqual(to, "host@example.com")
-        self.assertEqual(subj, "[audiomap · One] New recording: x")
+        self.assertEqual(subj, "[takemap · One] New recording: x")
 
     def test_main_welcomes_new_share_and_runs_each_project(self):
         import check_new_recordings as c

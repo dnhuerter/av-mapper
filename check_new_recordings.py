@@ -117,7 +117,7 @@ LOGIC_TEMPLATE_PATH = Path(
 # the whole folder tree is the project, and nothing of the local setup (sources, folders, receiver) applies
 SHARED_FOLDER_ID = os.environ.get("AVMAPPER_SHARED_FOLDER_ID", "")
 PROJECT_NAME = _env_first("AVMAPPER_PROJECT_NAME")  # mail subject tag; also from the config file, so Recall sees it
-PROJECT_TITLE = _env_first("AVMAPPER_PROJECT_TITLE")  # full project name: subject "Title (TAG): ..." instead of "[audiomap · TAG] ..."
+PROJECT_TITLE = _env_first("AVMAPPER_PROJECT_TITLE")  # full project name: subject "Title (TAG): ..." instead of "[takemap · TAG] ..."
 if SHARED_FOLDER_ID:
     WORKSPACE_DIR = PROJECT_TITLE = ""
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_DIR = ALLOWED_UPLOADER_EMAIL = ""
@@ -604,8 +604,8 @@ def save_feedback_state(state: dict) -> None:
 def subject_line(subject: str) -> str:
     """The project's tag in the subject, so Recall answers a reply from that project's index only (search.mine)."""
     if PROJECT_NAME and PROJECT_TITLE:
-        return re.sub(r"^\[audiomap\]\s*", f"{PROJECT_TITLE} ({PROJECT_NAME}): ", subject)
-    return subject.replace("[audiomap]", f"[audiomap · {PROJECT_NAME}]") if PROJECT_NAME else subject
+        return re.sub(r"^\[takemap\]\s*", f"{PROJECT_TITLE} ({PROJECT_NAME}): ", subject)
+    return subject.replace("[takemap]", f"[takemap · {PROJECT_NAME}]") if PROJECT_NAME else subject
 
 
 def send_email(subject: str, body: str, picture: bytes | None = None, html_body: str | None = None,
@@ -664,7 +664,7 @@ def resend_mails() -> None:
     for path in sorted((CACHE_DIR / "mail-outbox").glob("*.json")):
         mail = json.loads(path.read_text(encoding="utf-8"))
         picture, chart = (base64.b64decode(mail[k]) if mail[k] else None for k in ("picture", "chart"))
-        if not send_email(mail["subject"].replace("[avmapper]", "[audiomap]"), mail["body"], picture, mail["html"], chart=chart):
+        if not send_email(mail["subject"].replace("[avmapper]", "[takemap]"), mail["body"], picture, mail["html"], chart=chart):
             return
         path.unlink()
 
@@ -899,7 +899,7 @@ def sync_episode_feedback(
 
     if not is_initial_run and new_count > 0:
         notify_feedback_email(ep_dir.name, entries)
-        notify_macos("audiomap", f"{new_count} new feedback markers for {ep_dir.name}")
+        notify_macos("takemap", f"{new_count} new feedback markers for {ep_dir.name}")
 
     return {
         "feedback_file": str(feedback_file),
@@ -1104,7 +1104,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
                           "transcript": " ".join(s.get("text", "") for s in segments)})
 
     if failed:
-        notify_macos("audiomap: not readable yet", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
+        notify_macos("takemap: not readable yet", f"{len(failed)} file(s) skipped, retried next run: {', '.join(failed)}"[:180])
     return processed
 
 
@@ -1329,7 +1329,7 @@ def report(state: dict, processed: list[dict], project: dict, library: dict, arc
 
     if processed:
         names = ", ".join(p["report"].get("display_name") or p["file"].get("name", "") for p in processed)
-        notify_macos("audiomap: episode created", names[:180])
+        notify_macos("takemap: episode created", names[:180])
         unread = {k.removeprefix("text:") for k in state.get("attempts", {})}
         notify_new_recordings(processed, archive, project, checks, len(missed), len(unread))
 

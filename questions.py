@@ -1,4 +1,4 @@
-"""Check list: the few questions whose answers teach audiomap the most, and the replies that answer them.
+"""Check list: the few questions whose answers teach takemap the most, and the replies that answer them.
 
 Every question gets an id (Q12). The update mail shows at most three, the ones that settle the most
 recordings; the rest wait silently in .cache/questions.json. A reply such as "Q12 yes", "Q13 that's Person X"
@@ -20,7 +20,7 @@ ASKED = ("memory_guess", "plan_ambiguous")  # heads-up codes that are questions,
 LIMIT = 3  # more is more work than use
 
 TEXT = {
-    "en": {"head": "Check list", "intro": "Three answers that help audiomap the most. Reply e.g. “{id} yes” or “{id} that's Person X”.",
+    "en": {"head": "Check list", "intro": "Three answers that help takemap the most. Reply e.g. “{id} yes” or “{id} that's Person X”.",
            "who": "{name}: who is speaking here?", "new": "new", "unsure": "unsure", "missing": "missing",
            "settles": "settles {n} recordings", "settles_one": "settles this recording",
            "thanks": "Thanks, noted:", "assigned": "{id}: “{file}” is {name}.", "options_set": "{id}: “{file}” is {option}.",
@@ -29,7 +29,7 @@ TEXT = {
            "unclear_option": "{id}: which one? Please reply with the number: {options}.",
            "which": "Which question is this about? Please start with its number, e.g. “{ids} yes”.",
            "unknown": "{id}: this question is already answered or unknown."},
-    "de": {"head": "Prüfliste", "intro": "Drei Antworten, die audiomap am meisten weiterbringen. Antworte z. B. „{id} ja“ oder „{id} das ist Person X“.",
+    "de": {"head": "Prüfliste", "intro": "Drei Antworten, die takemap am meisten weiterbringen. Antworte z. B. „{id} ja“ oder „{id} das ist Person X“.",
            "who": "{name}: wer spricht hier?", "new": "neu", "unsure": "unsicher", "missing": "fehlt",
            "settles": "klärt {n} Aufnahmen", "settles_one": "klärt diese Aufnahme",
            "thanks": "Danke, notiert:", "assigned": "{id}: „{file}“ ist {name}.", "options_set": "{id}: „{file}“ ist {option}.",

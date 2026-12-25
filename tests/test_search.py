@@ -36,7 +36,7 @@ class SearchTest(unittest.TestCase):
         self.assertIn("nothing", search.answer_text("zebra", search.search(ARCHIVE, "zebra")))
 
     def test_question_of_reply(self):
-        msg = email.message_from_string("Subject: Re: [audiomap] new\n\nPerson A im Auto\nals Memo\n\n"
+        msg = email.message_from_string("Subject: Re: [takemap] new\n\nPerson A im Auto\nals Memo\n\n"
                                         "On Mon, 7 Dec 2026, avmapper wrote:\n> old update\n")
         self.assertEqual(search.question_of(msg), "Person A im Auto als Memo")
 

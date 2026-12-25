@@ -60,7 +60,7 @@ class BackgroundTest(unittest.TestCase):
 
     def test_goes_on_until_the_whole_folder_is_done(self):
         title, text = self.runs([], None, ["a.wav"], ["a.wav", "b.wav"])
-        self.assertEqual((title, text), ("[audiomap · Project] Your project is transcribed", "2 of 2 recordings are transcribed."))
+        self.assertEqual((title, text), ("[takemap · Project] Your project is transcribed", "2 of 2 recordings are transcribed."))
         c.send_email.assert_called_once_with(title, text + "\n")
         background.notify_macos.assert_called_once()
 

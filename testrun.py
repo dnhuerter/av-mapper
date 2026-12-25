@@ -201,7 +201,7 @@ def grade(project: Path, log: str) -> list[tuple[str, str, str]]:
 
 
 def text(sections: list[tuple[str, list]]) -> str:
-    lines = ["audiomap test run", ""]
+    lines = ["takemap test run", ""]
     for title, rows in sections:
         lines += [title] + [f"  {DOT[ok]} {name}: {msg}" for name, ok, msg in rows] + [""]
     return "\n".join(lines)

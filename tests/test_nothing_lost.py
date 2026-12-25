@@ -82,7 +82,7 @@ class NothingLostTest(unittest.TestCase):
                 mock.patch.object(scan.smtplib, "SMTP_SSL") as smtp:
             send = smtp.return_value.__enter__.return_value.send_message
             send.side_effect = [smtplib.SMTPServerDisconnected(), {"c@example.com": (550, b"unknown")}]
-            scan.send_or_keep("[audiomap] New", "body", b"png", "<img src='cid:timeline'>")
+            scan.send_or_keep("[takemap] New", "body", b"png", "<img src='cid:timeline'>")
             scan.resend_mails()
             scan.resend_mails()
         first, second = (c.args[0] for c in send.call_args_list)

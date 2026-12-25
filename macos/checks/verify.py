@@ -1,7 +1,7 @@
 from pathlib import Path
 import json,tempfile,subprocess,wave,sys
 base=Path(__file__).resolve().parents[1]
-app=base/"audiomap.app" if (base/"audiomap.app").exists() else base/"../../outputs/audiomap.app"
+app=base/"takemap.app" if (base/"takemap.app").exists() else base/"../../outputs/takemap.app"
 def scan(*args):
  return json.loads(subprocess.check_output(['/usr/bin/python3','-I','-B',app/'Contents/Resources/core/snapshot.py', *args]))
 with tempfile.TemporaryDirectory() as name:

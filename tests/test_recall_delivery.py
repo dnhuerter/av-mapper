@@ -20,7 +20,7 @@ class RecallDeliveryTest(unittest.TestCase):
                                          PROJECT_NAME="Private", PROJECT_TITLE="Local Show", SMTP_SERVER="example.com"))
         msg = EmailMessage()
         msg["From"] = "team@example.com"
-        msg["Subject"] = "Re: [audiomap · Team] New recording"
+        msg["Subject"] = "Re: [takemap · Team] New recording"
         msg.set_content("Q12 yes")
         self.mail = self.enterContext(patch.object(search.imaplib, "IMAP4_SSL")).return_value.__enter__.return_value
         self.mail.select.return_value = ("OK", [])
@@ -45,7 +45,7 @@ class RecallDeliveryTest(unittest.TestCase):
         self.learn.assert_called_once()
         a, b = [call.args[0] for call in self.smtp.send_message.call_args_list]
         self.assertEqual(a["Message-ID"], b["Message-ID"])
-        self.assertEqual(a["Subject"], "Re: [audiomap · Team] New recording")
+        self.assertEqual(a["Subject"], "Re: [takemap · Team] New recording")
         self.assertEqual(a["To"], "team@example.com")
         self.assertIn("Recall confirmation", b.get_body(("plain",)).get_content())
         self.mail.uid.assert_called_once_with("STORE", b"42", "+FLAGS", "(\\Seen \\Answered)")

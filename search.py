@@ -203,12 +203,12 @@ def mine(msg, receiver: str, project: str | None, own: str = "") -> bool:
     """A reply belongs to one archive only: the sender must be exactly a receiver of it, and a shared project's
     tag must be in the subject. Replies to shared-project mails never reach the local archive.
     own: the local archive's own tag (AVMAPPER_PROJECT_NAME), so its tagged mails still count as local."""
-    subject = str(make_header(decode_header(msg.get("Subject", "")))).replace("[avmapper", "[audiomap")  # mails sent before the rename
-    tagged = "[audiomap · " in subject
-    local = "audiomap" in subject and (not tagged or bool(own) and f"[audiomap · {own}]" in subject) \
+    subject = str(make_header(decode_header(msg.get("Subject", "")))).replace("[avmapper", "[takemap")  # mails sent before the rename
+    tagged = "[takemap · " in subject
+    local = "takemap" in subject and (not tagged or bool(own) and f"[takemap · {own}]" in subject) \
         or bool(own) and f"({own}): " in subject  # "Show Title (TAG): ..." with AVMAPPER_PROJECT_TITLE set
     return (parseaddr(msg.get("From", ""))[1].lower() == receiver.lower()
-            and (f"[audiomap · {project}]" in subject if project else local))
+            and (f"[takemap · {project}]" in subject if project else local))
 
 
 class Busy(Exception):
@@ -299,7 +299,7 @@ def _answer_pending(archive, receivers, project, cache, folder, c) -> int:
                 q = question_of(msg)
                 if not q or q.startswith(ANSWER_HEAD):
                     continue
-                subject = str(make_header(decode_header(msg.get("Subject", "[audiomap]"))))
+                subject = str(make_header(decode_header(msg.get("Subject", "[takemap]"))))
                 if not subject.lower().startswith("re:"):
                     subject = "Re: " + subject
 

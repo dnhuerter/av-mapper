@@ -1,6 +1,6 @@
-# audiomap
+# takemap
 
-**The production memory for big audio projects.** Before anyone opens the DAW, audiomap turns a mountain of raw recordings into a searchable, edit-ready production map, without moving or changing a single original.
+**The production memory for big audio projects.** Before anyone opens the DAW, takemap turns a mountain of raw recordings into a searchable, edit-ready production map, without moving or changing a single original.
 
 Formerly avmapper. The repository, settings (`AVMAPPER_...`), folders and background jobs keep the old name for now, so existing setups go on running.
 
@@ -14,13 +14,13 @@ A documentary easily collects 90+ hours of audio: studio sessions, field recorde
 
 ## The idea
 
-**Start it once and forget it.** audiomap takes work off your plate and never adds any. It reads the project in the background, says when it is done, and asks at most three short questions along the way.
+**Start it once and forget it.** takemap takes work off your plate and never adds any. It reads the project in the background, says when it is done, and asks at most three short questions along the way.
 
 **Clear at every step.** A half-finished project should already make sense: what is there, what belongs together, what is missing. Never a data dump.
 
 ## What you get
 
-- **Every recording explained.** Device, time and place, who speaks (by voice), what is said, how good it sounds and why. audiomap finds the scripts, plans and roles in your project folder on its own, even when there is no proper plan.
+- **Every recording explained.** Device, time and place, who speaks (by voice), what is said, how good it sounds and why. takemap finds the scripts, plans and roles in your project folder on its own, even when there is no proper plan.
 - **Everything in its place.** Each track is matched to its episode, script, person and session, with a confidence and the reason. Microphones and cameras that ran together become one session. What fits nowhere is described in plain words instead of guessed.
 - **One page per recording.** The Mac app shows the recording on top and the tracks recorded with it below, as its context. The space bar plays the recording alone, `Play together` adds the other synced microphones, each with its own mute, and a red frame shows which of the two you hear. Click a word and the audio jumps there. Passages that leave the script are red, and gaps in the script and dropouts are named. One click turns the app dark for late sessions.
 - **A rough cut in your DAW.** Logic, Reaper, Pro Tools, Cubase, Studio One, Bitwig and more: tracks named and in sync, stopped recorders pieced back together, notes as markers, plus an AAF to share. The edit starts where the listening used to.
@@ -43,13 +43,13 @@ Every capability in detail: [docs/features.md](docs/features.md). The app: [maco
 
 *Show it the folders, then watch the progress, or don't.*
 
-1. **Hand over the project.** Choose the project folder in the Mac app, on the Mac, on a drive or in Google Drive, and the transcription starts by itself. audiomap needs a Drive folder shared with it as **Viewer**, like inviting a colleague. Other teams can also just share theirs: they install nothing, and no team sees another team's material.
+1. **Hand over the project.** Choose the project folder in the Mac app, on the Mac, on a drive or in Google Drive, and the transcription starts by itself. takemap needs a Drive folder shared with it as **Viewer**, like inviting a colleague. Other teams can also just share theirs: they install nothing, and no team sees another team's material.
 2. **Carry on.** From the first minute the project shows its recordings, sorted by file name for now, and says in one sentence where it stands. The project list shows how far each one is and roughly how long it still takes. A folder on the Mac or an external drive is read in place, without copying audio. Recordings from Drive are fetched in batches and deleted from the Mac once they are indexed, so it does not fill up. You can close the app and keep using the Mac. The work picks up again after sleep, a restart or an unplugged drive. Folders shared by other teams, Dropbox, OneDrive and connected drives are checked once a day.
 3. **Hear back.** A notification tells you when a folder is transcribed. Recordings that arrive later are picked up by themselves. The daily check sends one short mail, only when there is something to say. A recording that could not be read stays open and is tried again, never dropped in silence.
 
 Transcription, voice recognition and sound analysis run on the Mac with local models. Originals are only ever read.
 
-When audiomap is unsure, it asks what settles the most recordings, and one word is enough:
+When takemap is unsure, it asks what settles the most recordings, and one word is enough:
 
 > Q12 "voice track, field recorder": probably Person A, host (70 %): usual Zoom recorder, outdoors as usual, low voice. Is that right? *settles 6 recordings*
 
@@ -57,7 +57,7 @@ Reply *"Q12 yes"* or *"Q12 that's Person C"*. It learns the voice, device and pl
 
 ## Where it stands
 
-audiomap is in development and runs on its operator's Mac. Trials with real projects are under way. The recognition is checked on every change with made-up documents, and a [spoken test project](docs/features.md#benchmarks) with known mistakes tests the script match.
+takemap is in development and runs on its operator's Mac. Trials with real projects are under way. The recognition is checked on every change with made-up documents, and a [spoken test project](docs/features.md#benchmarks) with known mistakes tests the script match.
 
 **Next**
 
@@ -68,7 +68,7 @@ audiomap is in development and runs on its operator's Mac. Trials with real proj
 - Project communication, read only: Gmail, then Slack and Linear, to catch changes like "interview moved to Tuesday".
 - Search by meaning ("wind at the dike"), and the script with its gaps under the timeline.
 - Duplicates across drives and clouds, overlapping speech, drift correction in the AAF.
-- Video: today audiomap reads only the sound of a clip. Shots, faces and slates come once the sound side is solid.
+- Video: today takemap reads only the sound of a clip. Shots, faces and slates come once the sound side is solid.
 
 Principles behind the matching: [architecture & roadmap](architecture_roadmap.md).
 

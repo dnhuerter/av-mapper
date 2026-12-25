@@ -69,8 +69,8 @@ def drive_name(folder_id: str) -> str:
             num_retries=c.RETRIES)
     except Exception as exc:
         warn("Drive folder not opened", exc)
-        account = read_json(c.KEY_FILE, {}).get("client_email") or "audiomap's Drive account"
-        sys.exit(f"audiomap cannot open this Drive folder. Share it with {account} as a viewer, or check your connection.")
+        account = read_json(c.KEY_FILE, {}).get("client_email") or "takemap's Drive account"
+        sys.exit(f"takemap cannot open this Drive folder. Share it with {account} as a viewer, or check your connection.")
     return shares.plain_name(folder["name"])
 
 
@@ -129,7 +129,7 @@ def start(recordings: Path, documents: Path) -> None:
         if not folder.is_dir() or ";" in str(folder):  # ";" separates folders in AVMAPPER_SOURCES
             sys.exit(f"Not a usable folder: {folder}")
     if not drive_id(recordings) and any(own.resolve().is_relative_to(recordings) for own in (c.SCHNITT_DIR, EDITS)):
-        sys.exit("This folder contains audiomap's own editing folder. Choose the folder with the recordings in it.")
+        sys.exit("This folder contains takemap's own editing folder. Choose the folder with the recordings in it.")
     if not c.WHISPER_VENV_PYTHON.exists():
         sys.exit("Transcription is not set up: .venv-whisper is missing (docs/setup.md, step 1)")
     key = folder_key(recordings, documents)
