@@ -90,6 +90,7 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Plan check: missing tracks, unplanned day | 2 | 2 pass |
 | Messenger and remote apps from file names | 9 | 9 pass |
 | Multitrack bleed | 1 | 1 pass |
+| Microphones recorded in Logic, two takes | 1 | 1 pass |
 | Naming convention and retake additions | 4 | 4 pass |
 | Device groups, incl. factory names from the manuals | 12 | 12 pass |
 | Confidence stages A–D | 4 | 4 pass |

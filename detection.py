@@ -119,6 +119,31 @@ def _name_tokens(name: str) -> set[str]:
     }
 
 
+def bext(path: Path) -> dict:
+    """Recording time and device from a broadcast WAV, named like ffprobe's tags. ffprobe misses them in files from
+    Logic, which leaves out the pad byte after audio of odd length."""
+    with open(path, "rb") as f:
+        head, long = f.read(12), 0
+        if head[:4] not in (b"RIFF", b"RF64", b"BW64") or head[8:] != b"WAVE":
+            return {}
+        while len(chunk := f.read(8)) == 8 and all(32 <= c < 127 for c in chunk[:4]):
+            size, at = int.from_bytes(chunk[4:], "little"), f.tell()
+            if chunk[:4] == b"bext":
+                data = f.read(338)
+                text = lambda a, b: data[a:b].split(b"\0")[0].decode("latin-1").strip()  # noqa: E731
+                tags = {"originator": text(256, 288), "date": re.sub(r"\D", "-", text(320, 330)),
+                        "creation_time": re.sub(r"\D", ":", text(330, 338))}
+                return {k: v for k, v in tags.items() if v}
+            if chunk[:4] == b"ds64":  # over 4 GB: the length of the audio is here
+                long = int.from_bytes(f.read(16)[8:], "little")
+            if chunk[:4] == b"data" and size == 0xFFFFFFFF:
+                size = long
+            f.seek(at + size)
+            if size % 2 and f.read(1) != b"\0":
+                f.seek(at + size)
+    return {}
+
+
 def probe(path: Path) -> dict:
     """ffprobe data as a flat dict. Empty if ffprobe is missing or fails."""
     try:
@@ -127,12 +152,13 @@ def probe(path: Path) -> dict:
             capture_output=True, text=True, check=True, timeout=60,
         ).stdout
         data = json.loads(out)
+        own = bext(path)
     except Exception as exc:
         warn(f"no metadata for {path.name}", exc)
         return {}
     fmt = data.get("format") or {}
     audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
-    tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
+    tags = {**own, **{k.lower(): v for k, v in (fmt.get("tags") or {}).items()}}
     return {
         "codec": audio.get("codec_name"),
         "sample_rate": int(audio["sample_rate"]) if audio.get("sample_rate") else None,
@@ -813,17 +839,29 @@ def _same_device_take(r: dict, o: dict) -> bool:
     return same_start or _track_base(r["file"]) == _track_base(o["file"])
 
 
+def _is_copy(r: dict, reports: list[dict]) -> bool:
+    """"Name copy.wav" next to a "Name.wav" of the same length: no further microphone."""
+    stem = re.sub(r"[ _-]+(kopie|copy)( \d+)?$", "", Path(r["file"]).stem, flags=re.I)
+    return stem != Path(r["file"]).stem and any(
+        Path(o["file"]).stem == stem and o.get("_source_folder") == r.get("_source_folder")
+        and o.get("duration_s") == r.get("duration_s") for o in reports)
+
+
 def group_sessions(reports: list[dict]) -> list[dict]:
     """Same device/day/length (±1 s) and shared start or sibling tracks in one folder,
     or another device (second recorder, camera, double-ender) running at the same time."""
     clusters: list[list[dict]] = []
+    copies = [r for r in reports if _is_copy(r, reports)]
     for r in reports:
+        if r in copies:
+            continue
         for c in clusters:
             if _same_device_take(r, c[0]) or any(_device(r) != _device(x) and _same_take(r, x) for x in c):
                 c.append(r)
                 break
         else:
             clusters.append([r])
+    clusters += [[r] for r in copies]
     groups = []
     for c in clusters:
         o = c[0]

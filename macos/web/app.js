@@ -469,7 +469,8 @@ function openEpisode(row,track,origin){
     byId('all').focus({preventScroll:true});
   }
   stopPlayback();
-  opened={row,track,time:0,playing:false};
+  const muted=opened?.track&&track&&sameSession(opened.track,track)?opened.muted:new Set();
+  opened={row,track,time:0,playing:false,muted};
   episode.scrollTop=0;
   byId('episodeMeta').textContent=[current.title,row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
   accented(byId('episodeTitle'),row.name);
@@ -667,8 +668,17 @@ function togglePlayback(){
   if(playing)return send('pause');
   moveTo(time);
   opened.follow={};
-  send('play:'+track.id+':'+(time>=track.seconds-.5?0:time));
+  startPlayer(time>=track.seconds-.5?0:time);
 }
+// All synced tracks of the recording play together, each with its start relative to the shown one.
+function startPlayer(time){
+  const {track}=opened,{tracks}=sessionAxis(track,detailOf(track));
+  const others=tracks.filter(t=>t.track!==track&&isTogether(t)&&detailOf(t.track).playable);
+  sendMuted();
+  send(['play',track.id,time,...others.map(t=>t.track.id+'@'+(t.start-tracks[0].start))].join(':'));
+}
+const isTogether=t=>!t.other&&!!t.by;
+const sendMuted=()=>send('mute:'+[...opened.muted].join(','));
 function receivePlayback(info){
   if(info.id!==opened?.track?.id)return;
   if(info.error)notice(info.error,4000);
@@ -708,7 +718,7 @@ function seek(time){
   opened.run=null;
   opened.follow={};
   moveTo(time);
-  if(opened.playing)send('play:'+opened.track.id+':'+opened.time);
+  if(opened.playing)startPlayer(opened.time);
 }
 function inView(){
   const now=axisOf().start+opened.time,[a,b]=opened.zoom||[0,Infinity];
@@ -766,7 +776,8 @@ function sessionAxis(track,info){
   };
   const base=startOf(track);
   const tracks=[track,...parallelTracks(track)].map(t=>{
-    const {offset=0,by='',part}=places.get(t.id)||{};
+    // A folder that was only opened has no session data yet. There, tracks belong together only on one device.
+    const {offset=0,by=current.indexed?'':'device',part}=places.get(t.id)||{};
     return {track:t,start:base+offset,end:base+offset+t.seconds,by,part};
   });
   const length=Math.max(...tracks.map(t=>t.end));
@@ -856,7 +867,7 @@ function drawTracks(){
   }
   for(let i=0;i<5;i++)scale.append(element('span',exact(from+(to-from)*i/4)));
   area.append(scale);
-  function lane(name,fill,cls='',other){
+  function lane(name,fill,cls='',other,sound){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
     line.setAttribute('role','group');
     line.setAttribute('aria-label',name);
@@ -869,6 +880,18 @@ function drawTracks(){
       if(other)openEpisode(row,other.track);
       seek(time-(other||tracks[0]).start);
     };
+    if(sound){
+      const mute=element('button','M','mute mono');
+      mute.title='Mute this track';
+      mute.setAttribute('aria-label','Mute '+name);
+      mute.setAttribute('aria-pressed',opened.muted.has(sound));
+      mute.onclick=()=>{
+        if(!opened.muted.delete(sound))opened.muted.add(sound);
+        mute.setAttribute('aria-pressed',opened.muted.has(sound));
+        sendMuted();
+      };
+      body.append(mute);
+    }
     line.append(element('div',name,'track-head'),body);
     area.append(line);
   }
@@ -877,7 +900,7 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,order=laneTracks(track);
+  const own=tracks[0].start,order=laneTracks(track),several=tracks.filter(isTogether).length>1;
   let video=false;
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
@@ -895,7 +918,7 @@ function drawTracks(){
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
       if(length-end>=1)missing(end,length,'Not recording');
-    },(t===track?'active':'')+(video&&!t.video?' group':''),other&&x);
+    },(t===track?'active':'')+(video&&!t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
     video=!!t.video;
   }
   if(row.script){

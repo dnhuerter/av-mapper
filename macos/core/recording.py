@@ -24,7 +24,7 @@ import detection
 import editorial
 import releases
 import timeline
-from snapshot import AUDIO, VIDEO, files, ident, load, pretty
+from snapshot import AUDIO, VIDEO, embedded, files, ident, load, pretty
 
 RATE = 8000
 PLACES = {'small_room':'Small room', 'hall':'Hall', 'public_space':'Public indoor space'}
@@ -457,8 +457,9 @@ def detail(key, folders):
         except (OSError,subprocess.TimeoutExpired):
             pass
     if not cache:
-        source,device = detection.source_type(Path(path).name,{})
-        track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,{})[0])
+        info = embedded(path)
+        source,device = detection.source_type(Path(path).name,info)
+        track = dict(source=source,device=device,recorded_at=detection.recorded_at(Path(path).name,info)[0])
     speakers = [v['name'] for v in report.get('speakers') or [] if v.get('name')] or track.get('people') or []
     result = dict(id=key,facts=facts(track,report,known_place(cache,path,track,speakers) if cache else ''),peaks=[],segments=[])
     segments = transcript(cache,path,track) if cache else []

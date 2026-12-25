@@ -379,6 +379,9 @@ button.file:hover{background:#1616141a}
 .node:is(:hover,:focus-visible)::before{scale:1.4}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:8px}
 .track-body{cursor:pointer}
+#episode .mute{position:absolute;right:6px;top:50%;translate:0 -50%;width:24px;height:24px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--soft);font-size:11px;text-align:center;padding:0}
+#episode .mute[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.track:has(.mute[aria-pressed=true]) .clip{opacity:.35}
 .off-note:hover{color:var(--ink)}
 .off-note{display:block;text-align:left;letter-spacing:0;font-size:13px;color:var(--soft);margin-top:7px!important;min-height:2.8em}
 .take-tab.reset{flex:none;margin-left:auto;color:var(--ink)}
