@@ -14,10 +14,11 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "macos" / "core")]
 import detection as e  # noqa: E402
 import editorial  # noqa: E402
 import project_docs as pd  # noqa: E402
+import project_groups  # noqa: E402
 
 TEXTS = [
     "Hallo und herzlich willkommen zu einer neuen Folge. Heute geht es um Aufnahmen im Studio und unterwegs.",
@@ -59,6 +60,12 @@ APP_CASES = [  # (file name, app)
     ("signal-2026-11-03-142205.m4a", "signal"), ("New Recording 3.m4a", "iphone_memo"),
     ("riverside_guest_raw.wav", "riverside"), ("GMT20261103-142205_Recording.m4a", "zoom"),
     ("ZOOM0001_Tr1.WAV", None),
+]
+
+
+FOLDER_CASES = [  # (folder of a recording without date or label, name in the project list)
+    ("Harbour Session 1/Audio Files", "Harbour Session 1"), ("Harbour Session 2/Media/Audio Files", "Harbour Session 2"),
+    ("Harbour Session 1/Bounces", "Harbour Session 1 · Bounces"), ("Audio Files", "Audio Files"), ("Harbour/Guests", "Guests"),
 ]
 
 
@@ -140,6 +147,9 @@ def main() -> None:
         rows.append(("Confidence", f"{case} → stage {stage}", e.confidence(rep, planned)[0] == stage))
     for name, app in APP_CASES:
         rows.append(("Messenger and remote apps", f"{name} → {app or 'none'}", e.source_app(name, {})[0] == app))
+    for folder, name in FOLDER_CASES:
+        rows.append(("Project list", f"{folder} → {name}",
+                     project_groups.collect([("Track 1.wav", {"relative_folder": folder})])[0]["name"] == name))
     tr1 = [(i * 0.5, -20.0) for i in range(10)] + [(5 + i * 0.5, -45.0) for i in range(10)]
     tr2 = [(i * 0.5, -28.0) for i in range(10)] + [(5 + i * 0.5, -20.0) for i in range(10)]
     mt = e.multitrack_check([{"file": "Tr1", "content": "speech", "_levels": tr1}, {"file": "Tr2", "content": "speech", "_levels": tr2}])

@@ -50,6 +50,29 @@ for(const mode of ['dated','day','undated']){
  assert.equal(await page.locator('.episode-row:visible').count(),1000);
  console.log(mode,depth,'levels OK');
 }
+// Document-only episodes come first in the data and fold below the recordings.
+await page.evaluate(()=>{
+ const paper=n=>({name:'Script '+n,code:'S1E'+n,kind:'episode',status:'Documents only',files:[],count:0,seconds:0,date:''});
+ const rows=[paper(1),paper(2),...['Harbour 1','Harbour 2'].map(name=>({name,code:'',kind:'folder',status:'7 recordings',files:[],count:7,seconds:4200,date:''}))];
+ const timeline=Array.from({length:14},(_,i)=>({id:String(i),name:'Track '+i+'.wav',date:'',code:'',kind:'',row:i<7?2:3,seconds:600}));
+ window.accept('data',{title:'Harbour tapes',tracks:14,docs:2,stamp:'01 Dec 2026',indexed:false,unknown:0,types:[],rows,timeline});
+});
+const visible=()=>page.locator('.episode-row:visible').evaluateAll(l=>l.map(r=>r.children[0].textContent+' '+r.children[1].textContent));
+assert.deepEqual(await visible(),['01 Harbour 1','02 Harbour 2']);
+assert.equal(await page.locator('#total').textContent(),'2 folders.');
+assert(await page.locator('#basis').isVisible());
+assert.equal(await page.locator('.moment .day').first().textContent(),'FILES 1–4');
+await page.waitForTimeout(330);
+await page.screenshot({path:'checks/documents.png'});
+await page.getByText('2 episodes with documents only').click();
+assert.equal((await visible()).length,4);
+await page.locator('.period').first().click();
+assert.deepEqual(await visible(),['01 Harbour 1']);
+assert(await page.locator('#rows details').isHidden());
+await page.keyboard.press('Escape');
+await page.locator('.episode-row').last().click();
+assert.equal(await page.locator('#episodeTitle').textContent(),'Script 2');
+await page.keyboard.press('Escape');
 assert.deepEqual(errors,[]);
 }finally{await browser.close()}
 })().catch(err=>{console.error(err.stack);process.exit(1)});

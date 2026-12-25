@@ -5,6 +5,8 @@ import re
 import unicodedata
 
 SESSION_BREAK = timedelta(minutes=45)
+# Named the same in every project, so only the folder above says what is in them.
+AUDIO_FOLDERS = {'audio', 'audio files', 'aufnahmen', 'media', 'recordings', 'wav'}
 
 
 def timestamp(value):
@@ -22,6 +24,15 @@ def timestamp(value):
 
 def clean(value):
     return ' '.join(unicodedata.normalize('NFC', value).replace('_', ' ').split()).strip(' -:–')
+
+
+def folder_title(folder):
+    names = [clean(name) for name in Path(folder).parts]
+    while len(names)>1 and names[-1].casefold() in AUDIO_FOLDERS:
+        names.pop()
+    if names[-1:] and names[-1].casefold()=='bounces':
+        return ' · '.join(names[-2:])
+    return names[-1] if names else ''
 
 
 def marked(text):
@@ -73,7 +84,7 @@ def collect(pairs):
         day = at[:10]
         folder = t.get('relative_folder','')
         scope = t.get('folder_key',folder)
-        folder_name = clean(Path(folder).name)
+        folder_name = folder_title(folder)
         hint = evidence(path,t)
         if hint and hint[0]!='location':
             kind,key,title = hint
