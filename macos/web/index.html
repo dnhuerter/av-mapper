@@ -11,7 +11,7 @@
 <body>
 <main id="start">
 <section class="left">
-<header><button class="brand" id="startHome" aria-label="avmapper home">avmapper</button></header>
+<header><button class="brand" id="startHome" aria-label="avmapper home">avmapper</button><button class="shade" aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16z"/></svg></button></header>
 <div class="intro">
 <h1><span><span>Your podcast.</span></span><span><i>Sorted.</i></span></h1>
 <p>Show me your files. I’ll take it from here.</p>
@@ -59,7 +59,7 @@
 </main>
 <main id="board" hidden>
 <div id="overview">
-<header><button class="brand" id="home" aria-label="avmapper home">avmapper</button><span id="mode">Project overview</span><button id="transcribe" hidden></button><button id="refresh" aria-label="Refresh" title="Refresh">↻</button><button id="reset">Switch project <span>↗</span></button></header>
+<header><button class="brand" id="home" aria-label="avmapper home">avmapper</button><span id="mode">Project overview</span><button id="transcribe" hidden></button><button id="refresh" aria-label="Refresh" title="Refresh">↻</button><button class="shade" aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16z"/></svg></button><button id="reset">Switch project <span>↗</span></button></header>
 <section class="headline"><h1><span><span id="title"></span></span><span><i id="total"></i></span></h1>
 <div id="meta"><div id="tracks"></div><div id="basis" role="status" hidden></div><div class="mono" id="stamp"></div></div></section>
 <!-- Material waits for field tests: drop the three `hidden` on #types, the slash and #fileTypes to bring it back. -->
@@ -70,7 +70,7 @@
 <section id="episode" hidden aria-labelledby="episodeTitle">
   <header>
     <button class="brand" id="fileHome" aria-label="avmapper home">avmapper</button><div id="crumb"><button id="all" title="Back to the project"><span aria-hidden="true">←</span><b></b></button><p id="episodeMeta"></p></div>
-    <nav aria-label="File view"><button id="fileTypes" hidden>Material</button><button id="fileReset">Switch project <span>↗</span></button></nav>
+    <nav aria-label="File view"><button class="shade" aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16z"/></svg></button><button id="fileTypes" hidden>Material</button><button id="fileReset">Switch project <span>↗</span></button></nav>
   </header>
   <div id="episodeContent">
     <section id="facts"></section>

@@ -52,6 +52,12 @@ async function shot(name){
  await page.screenshot({path:'checks/'+name+width+'.png',fullPage:true});
 }
 await shot('start');
+const colours=()=>page.evaluate(()=>['.left h1','#drawer'].map(s=>getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.body).backgroundColor));
+const day=await colours(),shade=page.locator('#start .shade');
+await shade.click();await shot('night');
+assert.equal(await shade.getAttribute('aria-pressed'),'true');
+assert.deepEqual(await colours(),['rgb(243, 240, 231)',day[1],'rgb(22, 22, 20)'],'dark page, unchanged project list');
+await shade.click();assert.deepEqual(await colours(),day,'back to light');
 assert.equal(await page.locator('#docs svg,#audio svg').count(),0);
 assert.equal(await page.locator('.left #archive').count(),0);
 const newProject=page.getByRole('button',{name:'New project',exact:true});
