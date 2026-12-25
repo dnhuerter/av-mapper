@@ -53,6 +53,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     }
     var base: URL { Bundle.main.resourceURL! }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        prefs.register(defaults:["night":true])  // dark until someone chooses light
         let args = CommandLine.arguments
         if let n = args.firstIndex(of:"--connect"), n+1 < args.count {
             let path = URL(fileURLWithPath:args[n+1],isDirectory:true)
