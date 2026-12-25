@@ -6,8 +6,9 @@ let current, view='time', messageTimer;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 // Every length and position reads HH:MM:SS.
 const clock=s=>{
-  s=Math.max(0,Math.floor(s));
-  return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+  const sign=s<=-1?'−':'';
+  s=Math.floor(Math.abs(s));
+  return sign+[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
 };
 const fmt=seconds=>seconds?clock(seconds):'–';
 function day(s){
@@ -335,7 +336,8 @@ let details=new Map(), exporting=false, waiting, opened, returnTarget, slide;
 const icons={
   audio:'M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14M22 10v4',
   video:'M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5',
-  document:'M6 2.5h8l4 4v15H6zM14 2.5v4h4M9 12h6M9 16h6'
+  document:'M6 2.5h8l4 4v15H6zM14 2.5v4h4M9 12h6M9 16h6',
+  sound:'M6 2.5h8l4 4v15H6zM14 2.5v4h4M9 13v3M12 11v7M15 13v3'
 };
 function icon(name){
   const pic=svg('svg',{viewBox:'0 0 25 24','aria-hidden':'true'});
@@ -546,19 +548,19 @@ function openDocument(row,name){
   const id=row.links?.[name];
   return id&&(()=>send('open:'+id));
 }
-// Video above audio, like in an editor, the first take on top. The files on the left are the heads of their lanes,
+// Audio leads, cameras hang below, the first take on top. The files on the left are the heads of their lanes,
 // so both share this order, and files without a lane follow below.
 function laneTracks(track){
   if(!track?.seconds)return [];
   const shown=new Set([track,...parallelTracks(track),...otherTakes(track)]);
-  return ordered.filter(t=>shown.has(t)).sort((a,b)=>!!b.video-!!a.video);
+  return ordered.filter(t=>shown.has(t)).sort((a,b)=>!!a.video-!!b.video);
 }
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
 // What the head of a lane says below the name: when the device ran, where it dropped out, how sure the position is.
 function trackState({track:t,start,end,by,part,other},info,base,length){
   const silent=detailOf(t).silent||[],synced=info.session&&opened.track.session;
   if(!synced||other)return [takeName(t),clock(t.seconds)].filter(Boolean).join(' · ');
-  return [takeName(t),part&&'part '+part,start-base>=1||length-end>=1?clock(start-base)+'–'+clock(end-base):clock(t.seconds),
+  return [takeName(t),part&&'part '+part,Math.abs(start-base)>=1||Math.abs(length-end)>=1?clock(start-base)+'–'+clock(end-base):clock(t.seconds),
     silent.length&&'no signal '+silent.slice(0,2).map(([a,b])=>clock(start-base+a)+'–'+clock(start-base+b)).join(', ')+(silent.length>2?' and '+(silent.length-2)+' more':''),
     signs[by]].filter(Boolean).join(' · ');
 }
@@ -597,10 +599,10 @@ function drawFiles(info){
     const open=openDocument(row,name);
     add(documents,'Related files','document',name,type+(open?' ↗':''),open);
   };
-  const rest=row.recordings.filter(t=>!tracks.includes(t)).sort((a,b)=>!!b.video-!!a.video);
+  const rest=row.recordings.filter(t=>!tracks.includes(t)).sort((a,b)=>!!a.video-!!b.video);
   for(const t of [...tracks,...rest]){
     const place=tracks.includes(t)&&axis.tracks.find(x=>x.track===t);
-    add(recordings,!place&&tracks.length?'More files':t.video?'Video':'Audio',t.video?'video':'audio',t.name,place||!t.seconds?'':clock(t.seconds),
+    add(recordings,!place&&tracks.length?'More files':t.video?'Video':'Audio',t.video?'video':place||!tracks.length?'audio':'sound',t.name,place||!t.seconds?'':clock(t.seconds),
       ()=>{if(t!==track)openEpisode(current.rows[t.row],t)},t===track,place&&trackState(place,info,axis.base,axis.length));
   }
   const scripts=row.kind==='documents'?[]:[...new Set([row.script,...row.documents||[]])].filter(Boolean);
@@ -735,8 +737,8 @@ function glide(){
 function center(){
   const {follow,zoom}=opened;
   if(!follow||!zoom)return;
-  const {start,length}=axisOf(),size=zoom[1]-zoom[0];
-  const target=Math.max(0,Math.min(length-size,start+opened.time-size/2));
+  const {start}=axisOf(),size=zoom[1]-zoom[0];
+  const target=inside(start+opened.time-size/2,size);
   follow.lag=follow.lag===undefined?(reduce.matches?0:zoom[0]-target):Math.abs(follow.lag)<size/1000?0:follow.lag*.85;
   windowAt(target+follow.lag,size);
 }
@@ -806,9 +808,10 @@ function sessionAxis(track,info){
     const {offset=0,by=current.indexed?'':'device',part}=places.get(t.id)||{};
     return {track:t,start:base+offset,end:base+offset+t.seconds,by,part};
   });
-  const length=Math.max(...tracks.map(t=>t.end));
+  // The sound sets the axis. A camera that ran before or after it is cut there.
+  const sound=tracks.filter(t=>!t.track.video),length=Math.max(...(sound.length?sound:tracks).map(t=>t.end));
   for(const t of otherTakes(track))tracks.push({track:t,start:startOf(t),end:startOf(t)+t.seconds,other:true});
-  return {tracks,base,length,full:Math.max(...tracks.map(t=>t.end))};
+  return {tracks,base,length,full:Math.max(length,...tracks.filter(t=>t.other).map(t=>t.end))};
 }
 function axisOf(){
   const {tracks,length,full}=sessionAxis(opened.track,detailOf(opened.track));
@@ -829,13 +832,18 @@ function zoomTo(range){
 // Below 20 seconds the time scale needs tenths.
 function exact(time){
   const [a,b]=opened.zoom||[0,Infinity];
-  return clock(time)+(b-a<20?'.'+Math.floor(time%1*10):'');
+  return clock(time)+(b-a<20?'.'+Math.floor(Math.abs(time)%1*10):'');
+}
+// The visible stretch stays on the axis, or on the shown file where a camera runs beyond it.
+function inside(from,size){
+  const {start,length}=axisOf();
+  return Math.max(Math.min(0,start),Math.min(Math.max(length,start+opened.track.seconds)-size,from));
 }
 function windowAt(start,size){
   const {length}=axisOf();
   size=Math.max(Math.min(2,length),size);
   if(size>=length*.995)return zoomTo(null);
-  start=Math.max(0,Math.min(length-size,start));
+  start=inside(start,size);
   const drawn=opened.drawn;
   if(drawn&&!redraw&&Math.abs((drawn[1]-drawn[0])/size-1)<1e-6&&Math.abs(start-drawn[0])<size*.95){
     opened.zoom=[start,start+size];
@@ -934,7 +942,7 @@ function drawTracks(){
     play.onclick=playTogether;
     head.querySelector('h3').after(play);
   }
-  let video=false;
+  let audio=false;
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
     lane(t.name,slide=>{
@@ -952,8 +960,8 @@ function drawTracks(){
       if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
-    },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(video&&!t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
-    video=!!t.video;
+    },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(audio&&t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
+    audio=!t.video;
   }
   if(row.script){
     drawScriptLane(row,track,info,own,lane,place);

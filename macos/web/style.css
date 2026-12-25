@@ -345,7 +345,8 @@ body:has(#board.single){overflow:hidden}
 .file .detail{font-variant-numeric:tabular-nums;margin-left:auto;color:var(--soft);white-space:nowrap}
 #episode b{font-weight:400;color:var(--ink)}
 .file svg{width:16px;flex-shrink:0;fill:none;stroke:var(--soft);stroke-width:1.5;stroke-linecap:round}
-.file{background:rgb(var(--tint)/.05)}
+/* Only files with a lane look like the head of one, the others are a plain list. */
+.file.head{background:rgb(var(--tint)/.05)}
 button.file:hover{background:rgb(var(--tint)/.1)}
 .file[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink)}
 #stage{display:flex;flex-direction:column;gap:16px}
@@ -402,6 +403,7 @@ button.file:hover{background:rgb(var(--tint)/.1)}
 .partner.group:not(.first)::before{top:-22px}
 .partner.first::before{border-top-width:1px;border-radius:9px 9px 0 0;top:-5px}
 .partner.last::before{border-bottom-width:1px;border-radius:0 0 9px 9px}
+.partner.last+.script{margin-top:12px}
 .track.partner .region{background-color:rgb(var(--tint)/.05);border:0}
 .together .partner::before{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,var(--paper));border-inline-width:2px}
 .together .partner.first::before{border-top-width:2px}

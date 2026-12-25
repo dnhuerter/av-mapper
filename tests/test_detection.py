@@ -164,6 +164,23 @@ class CrossDeviceSessionTest(unittest.TestCase):
         self.assertIn("Lined up across devices: MVI_0042.WAV +600.00 s (by the clocks only); "
                       "TASCAM_0007.WAV +29.40 s, drift 40 ms/h.", text)
 
+    def test_sound_leads_the_camera(self):
+        """The camera ran longest, so it lines up both recorders. The longest sound recorder is the reference in the end."""
+        reps = [self.rep("MVI_0042.MP4", "Canon", "2026-11-03T13:59:00", 4000.0, src="camera"),
+                self.rep("ZOOM0001.WAV", "ZOOM F6", "2026-11-03T14:00:00", 3600.0),
+                self.rep("TASCAM_0007.WAV", "TASCAM DR-40X", "2026-11-03T14:00:30", 3500.0)]
+        orig = detection.align
+        detection.align = lambda a, b: {"offset_s": 90.0 if "TASCAM" in b else 60.0, "match": 0.9,
+                                        "drift_ms_per_h": 50 if "TASCAM" in b else 10}
+        try:
+            g = group_sessions(reps)
+        finally:
+            detection.align = orig
+        self.assertEqual(g[0]["sync"], {
+            "ZOOM0001.WAV": {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"},
+            "TASCAM_0007.WAV": {"offset_s": 30.0, "drift_ms_per_h": 40, "by": "sound"},
+            "MVI_0042.MP4": {"offset_s": -60.0, "drift_ms_per_h": -10, "by": "sound"}})
+
     def test_double_ender_reuses_alignment(self):
         remote = self.rep("riverside.wav", None, "2026-11-03T10:00:00", 1800.0, src="remote")
         local = self.rep("guest_local.wav", None, "2026-11-03T12:00:00", 1790.0, src="voice_memo")  # clock is off

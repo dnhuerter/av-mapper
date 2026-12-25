@@ -443,6 +443,23 @@ const three=await page.evaluate(()=>{
   return {lanes,play:messages.at(-1)};
 });
 assert.deepEqual(three,{lanes:['a','b','c'],play:'play:a:10:b@5:c@-3'});
+// Sound leads: a camera hangs below, also when it is listed first, and does not stretch the axis on either side.
+const camera=await page.evaluate(()=>{
+  const was=[ordered,opened],track=(id,seconds,video)=>({id,name:id,session:'s',seconds,video,row:0,date:'2026-01-16',code:''});
+  const [film,a,b]=ordered=[track('film',300,true),track('a',100),track('b',80)];
+  const session=[{id:'a',offset:0,by:'reference'},{id:'b',offset:5,by:'sound'},{id:'film',offset:-60,by:'sound'}];
+  opened={...opened,track:film,time:0,zoom:null};
+  const {base,length,full,tracks}=sessionAxis(a,{session});
+  details.set('film',{session});
+  const seen={lanes:laneTracks(a).map(t=>t.id),axis:[base,length,full],early:inside(-50,20),before:trackState(tracks.find(t=>t.track===film),{session},base,length)};
+  details.delete('film');
+  [ordered,opened]=was;
+  return seen;
+});
+assert.deepEqual(camera.lanes,['a','b','film']);
+assert.deepEqual(camera.axis,[0,100,100]);
+assert.equal(camera.early,-50,'the opened camera can be zoomed before the sound starts');
+assert.match(camera.before,/−00:01:00–00:04:00/);
 assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
 const alone='play:'+sent.a+':10';
 assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
