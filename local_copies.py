@@ -1,7 +1,7 @@
 """Local copies of Drive files: which one is complete, and which ones nobody needs any more.
 
 downloads/by-id/<key>/   recordings. Once indexed they stay: rough cuts, links and the app play them from here
-downloads/project/       plans and scripts, fetched again on every run
+downloads/project/       plans and scripts of older versions, removed (today: drive_docs.py)
 downloads/*.txt ...      script texts, the app compares recordings with them. Never cleaned up here
 
 A Drive folder in the background (background.py) is the exception: it is fetched in batches, and each batch goes again

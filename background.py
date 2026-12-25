@@ -21,6 +21,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 
 import local_copies
 import sources
@@ -156,6 +157,16 @@ def transcribed(cache: Path, items: list[dict]) -> int:
     return sum((cache / "transcripts" / "by-id" / f"{recording_key(i['id'])}.segments.json").exists() for i in items)
 
 
+def pace(cache: Path, items: list[dict]) -> dict:
+    """Seconds of audio transcribed so far and seconds of audio per second of work. The median leaves out sleep and pauses."""
+    from check_new_recordings import recording_key
+    files = (cache / "transcripts" / "by-id" / f"{recording_key(i['id'])}.segments.json" for i in items)
+    read = sorted((f.stat().st_mtime, segments[-1]["end"] if (segments := read_json(f, [], list)) else 0)
+                  for f in files if f.exists())
+    speeds = [length / (now - before) for (before, _), (now, length) in zip(read, read[1:]) if length and now > before]
+    return {"heard": sum(length for _, length in read), **({"speed": median(speeds[-9:])} if speeds else {})}
+
+
 def status(recordings: Path, documents: Path) -> dict:
     key = folder_key(recordings, documents)
     if drive_id(recordings):  # the app asks every few seconds: the last listing is enough
@@ -163,7 +174,7 @@ def status(recordings: Path, documents: Path) -> dict:
     else:
         items = recordings_in(recordings, FOLDERS / key) or []  # unplugged: total 0
     return {"active": (AGENTS / f"com.avmapper.folder.{key}.plist").exists(), "total": len(items),
-            "done": transcribed(FOLDERS / key, items), "cache": str(FOLDERS / key),
+            "done": transcribed(FOLDERS / key, items), "cache": str(FOLDERS / key), **pace(FOLDERS / key, items),
             "indexed": (FOLDERS / key / "archive_index.json").exists()}
 
 

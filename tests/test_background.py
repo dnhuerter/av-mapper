@@ -64,6 +64,17 @@ class BackgroundTest(unittest.TestCase):
         c.send_email.assert_called_once_with(title, text + "\n")
         background.notify_macos.assert_called_once()
 
+    def test_pace_leaves_out_the_night(self):
+        items = [{"id": f"file:{n}"} for n in range(5)]
+        folder = self.cache / "transcripts/by-id"
+        folder.mkdir(parents=True)
+        self.assertEqual(background.pace(self.cache, items), {"heard": 0})
+        for item, finished in zip(items, (1000, 1100, 1200, 40000)):  # the last one is not transcribed yet
+            f = folder / f"{c.recording_key(item['id'])}.segments.json"
+            f.write_text(json.dumps([{"start": 0, "end": 800, "text": "Hello."}]))
+            background.os.utime(f, (finished, finished))
+        self.assertEqual(background.pace(self.cache, items), {"heard": 3200, "speed": 8})
+
     def test_gives_up_when_it_gets_no_further_and_says_so(self):
         title, text = self.runs(["a.wav"], ["a.wav"], ["a.wav"])
         self.assertIn("Not finished", title)

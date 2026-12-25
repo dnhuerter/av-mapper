@@ -13,6 +13,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `workers.py` | Keeps those two processes up for a whole run: start, question and answer, crash, timeout |
 | `local_copies.py` | Downloaded Drive files: which are complete, how many at a time, which may be deleted |
 | `word_times.py` | Start time of every word in a transcript; transcribing older recordings again to get them |
+| `drive_docs.py` | Text of the documents in a Drive folder: fetched once, again only when changed |
 | `project_docs.py` | Project documents: scripts, production plan, people, matching sessions to the plan, open points |
 | `editorial.py` | Script coverage and the check for a missing ending |
 | `workspace.py` | The editor's own show folder, read only: what is in the edit, mastered or music |

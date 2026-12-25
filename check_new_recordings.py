@@ -16,14 +16,16 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
+from google_auth_httplib2 import AuthorizedHttp
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
-from httplib2 import HttpLib2Error
+from httplib2 import Http, HttpLib2Error
 
 import config
 import daw
+import drive_docs
 import editorial
 import local_copies
 import pages
@@ -168,7 +170,7 @@ def get_drive_service():
         import shares
         return build("drive", "v3", credentials=shares.credentials())
     creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
-    return build("drive", "v3", credentials=creds)
+    return build("drive", "v3", http=AuthorizedHttp(creds, http=Http(timeout=30)))  # a stalled connection is tried again soon
 
 
 def list_files(service, folder_id: str) -> list[dict]:
@@ -183,7 +185,7 @@ def list_files(service, folder_id: str) -> list[dict]:
                 q=f"'{folder_id}' in parents and trashed = false",
                 pageSize=100, supportsAllDrives=True, includeItemsFromAllDrives=True,
                 pageToken=page_token,
-                fields="nextPageToken, files(id, name, size, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
+                fields="nextPageToken, files(id, name, size, mimeType, createdTime, modifiedTime, webViewLink, owners(emailAddress, displayName))",
             )
             .execute(num_retries=RETRIES)
         )
@@ -670,20 +672,8 @@ def resend_mails() -> None:
 def load_project_index(service, script_texts: list | None = None, scripts: list | None = None) -> dict:
     """Read the project folder (Drive and/or local), classify the documents, parse the plan.
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
-    sources: list[tuple[str, str, dict | None]] = []
-    exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
-    for f in walk(service, PROJECT_FOLDER_ID):
-        name, mime = f.get("name", ""), f.get("mimeType") or ""
-        try:
-            if mime in exports:
-                data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute(num_retries=RETRIES)
-                text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
-                sources.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text, f))
-            elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / (recording_key(f["id"]) + Path(name).suffix.lower()))
-                sources.append((f["folder"] + name, read_text(local), f))
-        except Exception as exc:
-            warn(f"project document skipped ({name})", exc)
+    sources: list[tuple[str, str, dict | None]] = list(drive_docs.read(
+        service, walk(service, PROJECT_FOLDER_ID), CACHE_DIR / "document_texts", recording_key, download_file, RETRIES))
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         sources += [(str(p.relative_to(PROJECT_DIR)), read_text(p), None)
                     for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
@@ -1392,6 +1382,10 @@ def scan() -> None:
     service = None if LOCAL_ONLY and not PROJECT_FOLDER_ID else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     seen_ids = set(state.get("seen_ids", []))
+    if LOCAL_ONLY:  # the text first: reading a big document folder can take long, and the app shows how many are done
+        for item in audio_items:
+            if item.get("path") and item["id"] not in seen_ids and "text:" + item["id"] not in state.get("attempts", {}):
+                transcribe_with_segments(item["path"], recording_key(item["id"]))
     script_texts = []
     project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
     # An interrupted state save must not cause another DAW export or voice sample.
