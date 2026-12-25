@@ -24,7 +24,9 @@ For Google Drive, click the link icon beside Where are your documents, paste a f
 
 The overview progress line follows four equally weighted steps. These group the files, prepare the entries, build the timeline and summarize recording types. The percentage tracks completion of those steps. Each step may take a different amount of time.
 
-Up to twelve recordings appear individually. Larger timelines group older recordings by date, keeping the latest dated recording directly accessible. Takes from the same day or without dates can be browsed by number. Choose a group to narrow the timeline and list. Use the back arrow or Escape for one level, or select Project again to see the whole project. Today marks the current local date.
+The list shows recordings first. Episodes that only have documents so far are folded into one line below, a click opens it. Until a folder is transcribed, the top right says that the list is based on file names.
+
+Up to twelve recordings appear individually. Larger timelines group older recordings by date, keeping the latest dated recording directly accessible. Files from the same day or without dates can be browsed by number. Choose a group to narrow the timeline and list. Use the back arrow or Escape for one level, or select Project again to see the whole project. Today marks the current local date.
 
 Choose a recording or list row to open the full-window file view. A list row starts with its most recent recording in the selected range. The left column holds metadata and related files, the middle the takes and parallel tracks, the right the transcript with its script match. Every take is a track below that starts at 00:00:00, only files named as parts (`Part 1`, `Part 2`) start where the part before ends. The waveform above shows the selected file. Every length and position reads hours:minutes:seconds, such as 00:02:11. The selected take is darker, red only marks what needs attention: dropouts, passages off script, open checks.
 
@@ -50,7 +52,7 @@ The project includes font license files in web/. The sample UI test uses artific
 
 The app starts with recent projects when available. Starting the app does not rescan the last selection. Cancel or Escape stops a manual scan. An explicit --connect still reads the supplied index.
 
-Project groups recordings by episode code first. Explicit chapter, topic and interview labels, dated locations and indexed session IDs are additional signals. Timed takes from a common folder and device are split after a gap of more than 45 minutes or a change of day. A date alone creates a day group. Without a usable date or label, recordings stay in their source folder or appear as unsorted. This is a read-only heuristic. No model is trained on project data. Material shows recording types.
+Project groups recordings by episode code first. Explicit chapter, topic and interview labels, dated locations and indexed session IDs are additional signals. Timed takes from a common folder and device are split after a gap of more than 45 minutes or a change of day. A date alone creates a day group. Without a usable date or label, recordings stay in their source folder or appear as unsorted. Folders that every project names the same, such as `Audio Files`, show the name of the folder above. This is a read-only heuristic. No model is trained on project data. Material shows recording types.
 
 Run in background returns to the project chooser while the scan continues. Select a scanning project to see its progress or cancel it. Other projects remain available. Quitting the app stops pending processes.
 

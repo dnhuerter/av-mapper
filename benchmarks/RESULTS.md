@@ -1,4 +1,4 @@
-# Benchmark results (2026-12-24)
+# Benchmark results (2026-12-25)
 
 | Area | Case | Result |
 |---|---|---|
@@ -42,6 +42,11 @@
 | Messenger and remote apps | riverside_guest_raw.wav → riverside | pass |
 | Messenger and remote apps | GMT20261103-142205_Recording.m4a → zoom | pass |
 | Messenger and remote apps | ZOOM0001_Tr1.WAV → none | pass |
+| Project list | Harbour Session 1/Audio Files → Harbour Session 1 | pass |
+| Project list | Harbour Session 2/Media/Audio Files → Harbour Session 2 | pass |
+| Project list | Harbour Session 1/Bounces → Harbour Session 1 · Bounces | pass |
+| Project list | Audio Files → Audio Files | pass |
+| Project list | Harbour/Guests → Guests | pass |
 | Multitrack bleed | Tr1 8 dB into Tr2 → bleed; Tr2 25 dB into Tr1 → clean | pass |
 | Project documents | Folge_12.txt → script | pass |
 | Project documents | Produktionsplan.csv → plan | pass |
@@ -52,6 +57,9 @@
 | Plan check | recording on an unplanned day → no plan match | pass |
 | Script versions | one version fits the recording better → that one | pass |
 | Script versions | recording ends before they differ → open, but compared | pass |
+| Script passages | misheard name and number → read, only the unspoken passage is missing | pass |
+| Script passages | two words misheard as one → the script's words | pass |
+| Script passages | an added “keine” → stays as heard | pass |
 | Plan from file name | Interview 2.2.26.wav → planned interview Noa & Kim | pass |
 | Plan from file name | Interview Lio.wav → interview on 2026-02-09 | pass |
 | Plan from file name | Interview Kim.wav, no plan → script says Noa and Kim talk | pass |
@@ -63,4 +71,4 @@
 | Device type and plan | Interview 2.2.26.wav from a voice_memo → Handy | pass |
 | Audio | skipped (ffmpeg, speech synthesizer or .venv-analysis missing) | skip |
 
-**59 / 59 passed**
+**67 / 67 passed**
