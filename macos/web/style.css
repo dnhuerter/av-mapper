@@ -107,6 +107,7 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #reset span{padding-left:6px}
 #refresh{font-size:24px;line-height:1}
 #board header button:hover{opacity:.7}
+#all b{font-weight:inherit;text-decoration:underline;text-decoration-color:var(--soft);text-underline-offset:4px}
 .headline{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:20px 0}
 .headline h1{font-size:clamp(38px,5.4vw,92px);min-width:0;letter-spacing:-.06em}
 #title i{font-size:1.18em;line-height:.8;padding:0}
@@ -376,12 +377,20 @@ button.file:hover{background:#1616141a}
 .clip .envelope{height:100%;margin-block:0}
 .track.active{background:var(--raised);border:1px solid var(--ink)}
 .track.active .clip{color:#57544c}
+#episode #together{margin-right:auto;font-size:12px;color:var(--soft)}
+#episode #together:hover{color:var(--ink)}
+.together .track.partner{background:var(--raised);border:1px solid var(--ink)}
+.together .partner .clip{color:#57544c}
+.together .part.active{box-shadow:0 0 0 1px var(--line)}
 #episode .track-body i{position:absolute;top:14px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}
 .node{position:absolute;top:0;height:100%;width:14px!important;margin-left:-7px;display:grid;place-items:center}
 .node::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--red)}
 .node:is(:hover,:focus-visible)::before{scale:1.4}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:8px}
 .track-body{cursor:pointer}
+#episode .mute{position:absolute;right:6px;top:50%;translate:0 -50%;width:24px;height:24px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--soft);font-size:11px;text-align:center;padding:0}
+#episode .mute[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.track:has(.mute[aria-pressed=true]) .clip{opacity:.35}
 .off-note:hover{color:var(--ink)}
 .off-note{display:block;text-align:left;letter-spacing:0;font-size:13px;color:var(--soft);margin-top:7px!important;min-height:2.8em}
 .take-tab.reset{flex:none;margin-left:auto;color:var(--ink)}
@@ -405,6 +414,15 @@ button.script-name:hover{color:var(--red)!important}
 .line-head .time{display:inline;font:12px Mono;color:var(--soft);margin-left:4px}
 .line:hover{background:#16161409}
 .line[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
+#crumb{display:flex;gap:20px;min-width:0;white-space:nowrap}
+#all{position:relative;display:flex;gap:4px;min-width:0}
+#all b{overflow:hidden;text-overflow:ellipsis;padding-bottom:5px;margin-bottom:-5px}
+/* The project name starts on the line of the title below, its arrow hangs in the gap between the columns. */
+@media(min-width:1001px){
+  #board #episode header{display:grid;grid-template-columns:var(--left) minmax(0,53fr) var(--right);gap:0 40px}
+  #episode header .brand{justify-self:start;margin:0}
+  #all span{position:absolute;right:100%;padding-right:4px}
+}
 /* In a low window the facts and other takes scroll, so that the documents above stay in view. */
 @media(min-width:1001px) and (max-height:860px){#heads{contain:size}#episodeContent{grid-template-rows:minmax(0,1fr) fit-content(22%) auto}}
 @media(max-width:1000px){
@@ -418,7 +436,8 @@ button.script-name:hover{color:var(--red)!important}
 @media(max-width:670px){
   #episode{padding:0 4.1vw 20px}
   #board header{flex-wrap:wrap;gap:4px 14px;padding-block:12px}
-  #episodeMeta{order:1;flex-basis:100%}
+  #episode header{flex-shrink:0}
+  #crumb{order:1;flex-basis:100%}
   .track-head{display:block}
   #episodeContent{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "lanes" "transcript" "heads" "files" "facts"}
   .lines{flex:none;max-height:60vh}

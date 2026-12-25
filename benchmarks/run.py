@@ -155,6 +155,17 @@ def main() -> None:
     mt = e.multitrack_check([{"file": "Tr1", "content": "speech", "_levels": tr1}, {"file": "Tr2", "content": "speech", "_levels": tr2}])
     rows.append(("Multitrack bleed", "Tr1 8 dB into Tr2 → bleed; Tr2 25 dB into Tr1 → clean",
                  [b["source"] for b in mt.get("bleed", [])] == ["Tr1"]))
+    # Logic writes the recording time behind the audio and leaves out the pad byte after an odd length
+    with tempfile.TemporaryDirectory() as d:
+        mics = []
+        for name, start in (("Mic_1#02", "13:33:10"), ("Mic_2#02", "13:33:10"), ("Mic_1#04", "15:51:55"), ("Mic_2#04", "15:51:55"),
+                            ("Mic_1#04 copy", "15:51:55")):
+            stamp = bytes(320) + b"2026-01-16" + start.encode()
+            wav = Path(d) / f"{name}.wav"
+            wav.write_bytes(b"RIFF\0\0\0\0WAVEdata" + (3).to_bytes(4, "little") + b"\1\2\3bext" + len(stamp).to_bytes(4, "little") + stamp)
+            mics.append({"file": wav.name, "duration_s": 60.0, "recorded_at": e.recorded_at(wav.name, {"tags": e.bext(wav)})[0]})
+    rows.append(("Microphones from Logic", "2 takes with 2 microphones → 2 sessions, a copy stays out",
+                 [g["files"] for g in e.group_sessions(mics)] == [[m["file"] for m in part] for part in (mics[:2], mics[2:4], mics[4:])]))
     # Project documents: made-up plan, script and outline in benchmarks/fixtures
     fix = Path(__file__).parent / "fixtures"
     idx = pd.build_index([(p.name, pd.read_text(p)) for p in sorted(fix.iterdir())])

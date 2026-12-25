@@ -200,8 +200,9 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=(), plan
     sessions=[]
     for path,t in overview_items(tracks.items(), 2):
         row=row_for_track[path]
+        session=t.get('session') or t.get('together')  # the list only splits by sessions of an index
         date=project_groups.timestamp(t.get('recorded_at')) if t.get('time_source')!='upload' else ''
-        sessions.append(dict(id=ident(path),session=ident(t['session']) if t.get('session') else '',row=row,date=date,seconds=round(t.get("duration_s") or 0),
+        sessions.append(dict(id=ident(path),session=ident(session) if session else '',row=row,date=date,seconds=round(t.get("duration_s") or 0),
                              code=result[row]["code"],name=Path(path).name,part=detection.part_number(Path(path).stem),
                              video=Path(path).suffix.lower() in VIDEO or t.get('source')=='camera',outside=bool(t.get("outdoors")),
                              kind=timeline.CATEGORIES[timeline.recording_kind(t)][2]))
@@ -237,6 +238,26 @@ def files(base,suffixes):
                 and not path.is_symlink() and path.is_file()):
                 yield path
 
+def embedded(path):
+    """Recording time and device from the file itself, in the form detection reads them."""
+    try:
+        return dict(tags=detection.bext(path))
+    except OSError:
+        return {}
+
+def together(tracks):
+    """Microphones of one device that ran at the same time, by the rule of the nightly run."""
+    days=defaultdict(list)
+    for path,t in tracks.items():
+        if len(project_groups.timestamp(t['recorded_at']))>10:
+            days[t['device'] or t['source'],t['recorded_at'][:10]].append(
+                dict(t,file=Path(path).name,recording_id=path,_source_folder=t['folder_key']))
+    for reports in days.values():
+        for group in detection.group_sessions(reports):
+            if len(group['files'])>1:
+                for path in group['files']:
+                    tracks[path]['together']=group['id']
+
 def duration(p):
     try:
         proc=subprocess.run(['/usr/bin/afinfo',str(p)],timeout=6,capture_output=True,env={'LC_ALL':'C'})
@@ -262,14 +283,14 @@ def scan(docs,audio,google=None):
         title = Path(audio).parent.name if audio!=docs and Path(audio).parent==local.parent else Path(audio).name
     scripts=[dict(name=Path(n).name,folder=str(Path(n).parent)+'/') for n in names]
     tracks={}
-    def add_track(key,relative,seconds,folder_key=None):
+    def add_track(key,relative,seconds,folder_key=None,info={}):
         name=relative.name
         match=detection.match_script(name,scripts)['script']
-        source,device=detection.source_type(name,{})
+        source,device=detection.source_type(name,info)
         folder=str(relative.parent)
         tracks[key]=dict(script=match and match['name'],duration_s=seconds,
             relative_folder=folder,folder_key=folder_key or folder,source=source,device=device,
-            recorded_at=detection.recorded_at(name,{})[0],
+            recorded_at=detection.recorded_at(name,info)[0],
             source_app=detection.source_app(name,{})[0])
     if cloud and audio==docs:
         for ident,name,parent in check_recordings(remote,len(remote),bool(scripts),False):
@@ -279,7 +300,8 @@ def scan(docs,audio,google=None):
         with ThreadPoolExecutor(max_workers=4) as pool:
             items=zip(paths,pool.map(duration,paths))
             for path,seconds in check_recordings(items,len(paths),bool(scripts),True):
-                add_track(str(path),path.relative_to(audio),seconds)
+                add_track(str(path),path.relative_to(audio),seconds,info=embedded(path))
+        together(tracks)
     if not tracks and not names:
         raise ValueError('empty')
     return summary(title or Path(audio).name,tracks,names,{}, {},datetime.now().timestamp(),False,links.items())
