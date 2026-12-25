@@ -94,3 +94,15 @@ To answer replies, adjust `com.avmapper.recall.plist.example` (paths, the same m
 While the daily run is working, Recall still answers searches. Answers to check list questions wait until the run is done, so nothing gets overwritten.
 
 Recall keeps pending replies in the project's private `.cache/recall-outbox/` directory. A rejected reply stays unanswered and reuses the prepared text on the next run. After an interrupted SMTP submission, Recall checks the IMAP folder marked `\Sent` for the same Message-ID. It waits at least ten minutes before retrying an absent message. If the folder cannot be checked, the reply remains pending and Recall logs a warning. A confirmed submission removes the reply text. Only a receipt remains until IMAP confirms the Answered flag.
+
+## Spoken test project (development only)
+
+Neither the app nor the daily run needs this. The voices are `m22` and `f01` of [Kartoffel-TinyVoca](https://huggingface.co/SebastianBodza/Kartoffel-TinyVoca-Small) by Sebastian Bodza (CC-BY-4.0, about 60 MB, runs on the CPU). Name the model if you share its audio.
+
+```
+python3.11 -m venv .venv-voices
+.venv-voices/bin/pip install torch numpy safetensors huggingface_hub
+python3 benchmarks/spoken.py
+```
+
+It also needs `.venv-whisper`. The project stays in `.cache/spoken/project`, so you can use it for a background run as well: `python3 background.py .cache/spoken/project`.

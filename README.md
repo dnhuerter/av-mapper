@@ -73,7 +73,7 @@ Your steps, once: allow drive access when macOS asks, the mail app password ([se
 - **Deeper analysis:** iXML, duplicate detection across drives and clouds, overlapping speech, markers in AAF and Pro Tools.
 - **Video picture** (shots, faces, slates), once the sound side is solid.
 
-Principles behind the matching: [architecture & roadmap](architecture_roadmap.md). Proof: 64 benchmark cases on synthetic audio and made-up documents, [docs/features.md](docs/features.md#benchmarks).
+Principles behind the matching: [architecture & roadmap](architecture_roadmap.md). Proof: 64 benchmark cases on synthetic audio and made-up documents, plus a spoken test project with known mistakes, [docs/features.md](docs/features.md#benchmarks).
 
 ## Setup
 
