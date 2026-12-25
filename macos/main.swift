@@ -432,7 +432,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         }
     }
     // Native playback, so the web view needs neither the path nor access to the audio folders.
-    // Partner tracks start on the same device clock, so they stay together to the sample.
+    // Partner tracks start on the same device clock, so they stay together to the sample. That needs stop() and a new
+    // prepareToPlay() at each position: after pause() old buffers shift the tracks by some milliseconds.
     // shortcut: clock drift between devices is not corrected, resample when long takes of two recorders run apart
     func play(_ id:String,from seconds:Double,with offsets:[String:Double]){
         if player?.id != id {
@@ -440,7 +441,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             player=nil
             if let audio=load(id) { player=(id,audio) }
         }
-        partners.values.forEach { $0.pause() }
+        partners.values.forEach { $0.stop() }
         partners=partners.filter { offsets[$0.key] != nil }
         for id in offsets.keys where partners[id]==nil { partners[id]=load(id) }
         guard let audio=player?.audio else {
@@ -448,8 +449,13 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             return
         }
         applyMute()
-        audio.pause()
+        audio.stop()
         audio.currentTime=min(max(0,seconds),audio.duration)
+        audio.prepareToPlay()
+        for (id,partner) in partners {
+            partner.currentTime=min(max(0,audio.currentTime-(offsets[id] ?? 0)),partner.duration)
+            partner.prepareToPlay()
+        }
         let position=audio.currentTime, start=audio.deviceCurrentTime+(partners.isEmpty ? 0 : 0.15)
         guard partners.isEmpty ? audio.play() : audio.play(atTime:start) else {
             emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
@@ -458,7 +464,6 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         for (id,partner) in partners {
             let own=position-(offsets[id] ?? 0)
             guard own<partner.duration else{continue}
-            partner.currentTime=max(0,own)
             partner.play(atTime:start+max(0,-own))
         }
         playerTimer?.invalidate()
@@ -466,9 +471,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         reportPlayback()
     }
     func load(_ id:String)->AVAudioPlayer? {
-        guard let path=audioPaths[id],let audio=try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:path)) else{return nil}
-        audio.prepareToPlay()
-        return audio
+        audioPaths[id].flatMap { try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:$0)) }
     }
     func applyMute(){
         if let current=player { current.audio.volume=muted.contains(current.id) ? 0 : 1 }

@@ -28,12 +28,13 @@ def test_time_behind_odd_audio_with_and_without_pad(tmp_path):
 
 
 def test_opened_folder_bundles_microphones_but_not_takes(tmp_path, monkeypatch):
-    for name, start in (("Mic_1#02", "13:33:10"), ("Mic_2#02", "13:33:10"), ("Mic_1#04", "15:51:55"), ("Mic_2#04", "15:51:55")):
+    for name, start in (("Mic_1#02", "13:33:10"), ("Mic_2#02", "13:33:10"), ("Mic_1#04", "15:51:55"), ("Mic_2#04", "15:51:55"),
+                        ("Mic_1#04 copy", "15:51:55"), ("Mic_2#04 Kopie", "15:51:55")):
         logic_wav(tmp_path / f"{name}.wav", start)
     (tmp_path / "Memo.wav").write_bytes(b"RIFF")
-    monkeypatch.setattr(snapshot, "duration", lambda p: {"#02": 8279.66, "#04": 6307.72}.get(p.stem[-3:], 6307.72))
+    monkeypatch.setattr(snapshot, "duration", lambda p: {"#02": 8279.66, "#04": 6307.72}.get(p.stem[5:8], 6307.72))
     data = snapshot.scan(str(tmp_path), str(tmp_path))
     session = {t["name"][:-4]: t["session"] for t in data["timeline"]}
     assert session["Mic_1#02"] == session["Mic_2#02"] != session["Mic_1#04"] == session["Mic_2#04"] != ""
-    assert session["Memo"] == ""
-    assert sorted(r["count"] for r in data["rows"]) == [1, 4]  # both takes stay in one entry
+    assert session["Memo"] == session["Mic_1#04 copy"] == session["Mic_2#04 Kopie"] == ""  # a copy is no microphone
+    assert sorted(r["count"] for r in data["rows"]) == [1, 6]  # both takes stay in one entry

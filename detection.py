@@ -839,17 +839,29 @@ def _same_device_take(r: dict, o: dict) -> bool:
     return same_start or _track_base(r["file"]) == _track_base(o["file"])
 
 
+def _is_copy(r: dict, reports: list[dict]) -> bool:
+    """"Name copy.wav" next to a "Name.wav" of the same length: no further microphone."""
+    stem = re.sub(r"[ _-]+(kopie|copy)( \d+)?$", "", Path(r["file"]).stem, flags=re.I)
+    return stem != Path(r["file"]).stem and any(
+        Path(o["file"]).stem == stem and o.get("_source_folder") == r.get("_source_folder")
+        and o.get("duration_s") == r.get("duration_s") for o in reports)
+
+
 def group_sessions(reports: list[dict]) -> list[dict]:
     """Same device/day/length (±1 s) and shared start or sibling tracks in one folder,
     or another device (second recorder, camera, double-ender) running at the same time."""
     clusters: list[list[dict]] = []
+    copies = [r for r in reports if _is_copy(r, reports)]
     for r in reports:
+        if r in copies:
+            continue
         for c in clusters:
             if _same_device_take(r, c[0]) or any(_device(r) != _device(x) and _same_take(r, x) for x in c):
                 c.append(r)
                 break
         else:
             clusters.append([r])
+    clusters += [[r] for r in copies]
     groups = []
     for c in clusters:
         o = c[0]
