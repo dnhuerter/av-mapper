@@ -36,6 +36,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var runningKeys=[[String]:String]()
     var updates=[[String]:[String:Any]]()
     var failures=Set<[String]>()
+    var starting=Set<[String]>()
     var stalled=Set<[String]>()  // transcriptions that ended without a result
     var audioPaths=[String:String]()
     var player:(id:String,audio:AVAudioPlayer)?
@@ -148,7 +149,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             if let paths=item["paths"] as? [String] {
                 publicItem["scanning"]=runningKeys[paths] != nil
                 publicItem["failed"]=failures.contains(paths)
-                if transcribing.contains(paths) || transcriptions[paths] != nil {publicItem["transcription"]=transcription(paths)}
+                if transcribing.contains(paths) || starting.contains(paths) || transcriptions[paths] != nil {publicItem["transcription"]=transcription(paths)}
             }
             return publicItem
         })
@@ -253,7 +254,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         case "transcribe":
             if let last=prefs.stringArray(forKey:"last"),canTranscribe(last) { transcribe(last) }
         case "stopTranscribing":
-            if let last=prefs.stringArray(forKey:"last"),transcribing.contains(last) { stopTranscribing(last) }
+            if let last=prefs.stringArray(forKey:"last"),transcribing.contains(last) || starting.contains(last) { stopTranscribing(last) }
         case "ink":
             window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
             window.appearance=NSAppearance(named:.darkAqua)
@@ -358,7 +359,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     func transcription(_ paths:[String]) -> [String:Any] {
         var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed"].contains($0.key) }
         state["available"]=canTranscribe(paths)
-        state["active"]=transcribing.contains(paths)
+        state["active"]=transcribing.contains(paths) || starting.contains(paths)
         state["failed"]=stalled.contains(paths)
         state["stopped"]=stopped.contains(paths)
         let entry=recent.first{ ($0["paths"] as? [String])==paths }
@@ -367,7 +368,12 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         return state
     }
     func transcribe(_ paths:[String]){
+        guard starting.insert(paths).inserted else{return}
+        stopped.removeAll{ $0==paths }
+        showProjects()  // says "Starting…" at once, a big Drive folder needs some seconds
+        showTranscription()
         background([],paths) { started,_,text in
+            self.starting.remove(paths)
             guard started else{
                 self.stalled.insert(paths)
                 self.transcriptions[paths]=["problem":text.split(separator:"\n").last.map(String.init) ?? ""]
@@ -376,7 +382,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 return
             }
             self.stalled.remove(paths)
-            self.stopped.removeAll{ $0==paths }
+            if self.stopped.contains(paths) {self.stopTranscribing(paths);return}  // Stop was pressed meanwhile
             if !self.transcribing.contains(paths) {self.transcribing.append(paths)}
             self.checkTranscriptions()
         }
