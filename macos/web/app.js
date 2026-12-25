@@ -413,11 +413,12 @@ function takesAround(track){
   const at=all.findIndex(parts=>parts.includes(track)),first=Math.max(0,Math.min(at-1,all.length-4));
   return all.slice(first,first+4).map((tracks,i)=>({tracks,number:first+i+1}));
 }
-function parallelTracks(track){return ordered.filter(t=>sameSession(t,track)).slice(0,6)}
-// Other takes get lanes below too, as long as there is room. The rest stays in the list of files.
+function parallelTracks(track){return ordered.filter(t=>sameSession(t,track))}
+// A recording of several tracks has the lanes to itself, they play together. A single one shares them with other takes,
+// as long as there is room. The rest stays in the list of files.
 function otherTakes(track){
-  const own=1+parallelTracks(track).length;
-  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,Math.max(1,4-own));
+  if(parallelTracks(track).length)return [];
+  return takesAround(track).flatMap(x=>x.tracks).filter(t=>t!==track&&t.seconds).slice(0,3);
 }
 // The first line of the description already knows whether a take corrects an earlier one.
 const kindOfTake=info=>/^(?:Complete )?(corrected|new)\b|^Short (correction)/i.exec(info.about?.[0]||'')?.slice(1).find(Boolean)?.toLowerCase().replace('new','new reading');
@@ -544,10 +545,7 @@ function openDocument(row,name){
 function laneTracks(track){
   if(!track?.seconds)return [];
   const shown=new Set([track,...parallelTracks(track),...otherTakes(track)]);
-  // Tracks of one session stand next to each other, also when the names alternate between two takes.
-  const found=ordered.filter(t=>shown.has(t)),place=t=>found.findIndex(x=>x===t||sameSession(x,t));
-  const places=new Map(found.map(t=>[t,place(t)]));
-  return found.sort((a,b)=>!!b.video-!!a.video||places.get(a)-places.get(b));
+  return ordered.filter(t=>shown.has(t)).sort((a,b)=>!!b.video-!!a.video);
 }
 const isSheet=name=>/\.(csv|tsv|xlsx?|numbers|ods)$/i.test(name);
 // What the head of a lane says below the name: when the device ran, where it dropped out, how sure the position is.
@@ -922,7 +920,7 @@ function drawTracks(){
     node.style.width=(end-start)/(to-from)*100+'%';
     return node;
   };
-  const own=tracks[0].start,order=laneTracks(track),several=tracks.filter(isTogether).length>1;
+  const own=tracks[0].start,order=laneTracks(track),several=isTogether(tracks[0])&&tracks.filter(isTogether).length>1;
   if(several&&info.playable){
     const play=element('button',undefined,'mono');
     play.id='together';
