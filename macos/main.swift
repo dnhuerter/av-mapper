@@ -40,6 +40,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var player:(id:String,audio:AVAudioPlayer)?
     var playerTimer:Timer?
     var signIn:Process?
+    var transcriptions=[[String]:[String:Any]]()
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -143,6 +144,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             if let paths=item["paths"] as? [String] {
                 publicItem["scanning"]=runningKeys[paths] != nil
                 publicItem["failed"]=failures.contains(paths)
+                publicItem["transcribing"]=transcribing.contains(paths) ? transcriptions[paths] ?? ["done":0,"total":0] : nil
             }
             return publicItem
         })
@@ -153,6 +155,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         case "init":
             showProjects()
             showGoogle()
+            checkTranscriptions()
+            Timer.scheduledTimer(withTimeInterval:20,repeats:true){ [weak self] _ in self?.checkTranscriptions() }
             let args = CommandLine.arguments
             if args.contains("--projects") || (!recent.isEmpty && !args.contains("--welcome")) {
                 emit("openProjects",true)
@@ -224,11 +228,14 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                     prefs.set(paths,forKey:"last")
                     backdrop(true)
                     emit("data",saved)
+                    showTranscription()
                 } else {run(paths)}
             }
         case "scan":
             if let first=locations["docs"] ?? locations["audio"] { run([locations["docs"] ?? first,locations["audio"] ?? first]) }
             else { emit("folderNeeded",true) }
+        case "transcribe":
+            if let last=prefs.stringArray(forKey:"last"),canTranscribe(last) { transcribe(last) }
         case "ink":
             window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
             window.appearance=NSAppearance(named:.darkAqua)
@@ -299,6 +306,75 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 self.emit("driveError","Removed from this Mac. Google could not be reached, so also remove avmapper at myaccount.google.com/connections.")
             }
         }
+    }
+    // The work itself belongs to launchd (background.py next to the connected archive) and goes on without this app.
+    var transcribing:[[String]] {
+        get { prefs.array(forKey:"transcribing") as? [[String]] ?? [] }
+        set { prefs.set(newValue,forKey:"transcribing") }
+    }
+    func canTranscribe(_ paths:[String]) -> Bool {
+        paths.count==2 && !paths[0].hasPrefix("drive:") && prefs.string(forKey:"archive") != nil
+    }
+    func background(_ flags:[String],_ paths:[String],done:@escaping(Bool,[String:Any]?,String)->Void) {
+        guard let archive=prefs.string(forKey:"archive") else{return}
+        let p=Process(), out=Pipe(), problem=Pipe()
+        p.executableURL=URL(fileURLWithPath:"/Library/Frameworks/Python.framework/Versions/3.11/bin/python3")
+        let script=URL(fileURLWithPath:archive).deletingLastPathComponent().appendingPathComponent("background.py").path
+        p.arguments=["-E","-B",script]+flags+[paths[1],paths[0]]  // the app keeps documents first
+        p.standardOutput=out;p.standardError=problem
+        DispatchQueue.global(qos:.utility).async {
+            var result:[String:Any]?, text="Python 3.11 is missing."
+            if (try? p.run()) != nil {
+                result=readSnapshot(out.fileHandleForReading){ _ in }
+                text=String(decoding:problem.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+                p.waitUntilExit()
+            }
+            DispatchQueue.main.async { done(p.processIdentifier != 0 && p.terminationStatus==0,result,text) }
+        }
+    }
+    func transcribe(_ paths:[String]){
+        background([],paths) { started,_,text in
+            guard started else{
+                self.emit("error",text.split(separator:"\n").last.map(String.init) ?? "Could not start.")
+                return
+            }
+            if !self.transcribing.contains(paths) {self.transcribing.append(paths)}
+            self.checkTranscriptions()
+        }
+    }
+    func checkTranscriptions(){
+        for paths in transcribing {
+            background(["--status"],paths) { ok,state,_ in
+                guard ok,let state=state,self.transcribing.contains(paths) else{return}
+                self.transcriptions[paths]=state
+                if state["active"] as? Bool != true {
+                    self.transcribing.removeAll{ $0==paths }
+                    if state["indexed"] as? Bool==true,let cache=state["cache"] as? String {self.finished(paths,[cache])}
+                    else {self.failures.insert(paths)}
+                }
+                self.showProjects()
+                self.showTranscription()
+            }
+        }
+    }
+    // The folder preview turns into the indexed project under the same title.
+    func finished(_ paths:[String],_ index:[String]){
+        prefs.set(recent.filter{ ($0["paths"] as? [String]) != index }.map { item -> [String:Any] in
+            guard item["paths"] as? [String]==paths else{return item}
+            if let key=item["key"] as? String {snapshots.discard(key)}
+            return item.merging(["paths":index,"indexed":true]){ $1 }
+        },forKey:"recent")
+        if prefs.stringArray(forKey:"last")==paths {prefs.set(index,forKey:"last")}
+    }
+    func showTranscription(){
+        guard let last=prefs.stringArray(forKey:"last") else{return}
+        var state:[String:Any]=["available":canTranscribe(last)]
+        if transcribing.contains(last) {
+            state["active"]=true
+            state["done"]=transcriptions[last]?["done"] ?? 0
+            state["total"]=transcriptions[last]?["total"] ?? 0
+        }
+        emit("transcription",state)
     }
     // Waveform, facts and transcript of one recording. Read on request and never saved.
     func detail(_ id:String,_ paths:[String]){
@@ -431,7 +507,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                     self.emit(drive ? "driveError" : "error",result?["error"] as? String ?? "Project unavailable. Check your folders.")
                     return
                 }
-                if paths.count==1,let title=self.prefs.string(forKey:"title"){snapshot["title"]=title}
+                if paths.count==1 {
+                    let own=self.recent.first{ ($0["paths"] as? [String])==paths }?["title"] as? String
+                    if let title=paths.first==self.prefs.string(forKey:"archive") ? self.prefs.string(forKey:"title") : own {snapshot["title"]=title}
+                }
                 // A background catalog refresh can finish after the entry was removed.
                 if catalogOnly && self.projects.catalogArchive != paths.first { return }
                 self.remember(paths,snapshot)
@@ -439,6 +518,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 self.prefs.set(paths,forKey:"last")
                 self.backdrop(true)
                 self.emit("data",snapshot)
+                self.showTranscription()
             }
         }
     }

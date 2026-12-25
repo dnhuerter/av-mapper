@@ -1107,6 +1107,8 @@ function toggleDrawer(open,focus=true){
     else byId('archive').focus({preventScroll:true});
   }
 }
+// Total is 0 while the first look at the folder runs or its drive is unplugged.
+const transcribing=({done,total})=>total?'Transcribing '+done+' of '+total:'Transcribing…';
 function listProjects(projects){
   const area=byId('projectList');
   area.replaceChildren();
@@ -1119,7 +1121,8 @@ function listProjects(projects){
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
     if(!p.temporary)info.append(element('span',p.episodes?count:p.tracks+' recordings'));
-    if(p.scanning)info.append(element('span','Scanning…','coral'));
+    if(p.transcribing)info.append(element('span',transcribing(p.transcribing),'coral'));
+    else if(p.scanning)info.append(element('span','Scanning…','coral'));
     else if(p.failed)info.append(element('span','Check folders','coral'));
     else if(p.checks)info.append(element('span',checks,'coral'));
     else info.append(element('span',p.indexed?'Indexed':'Folder preview'));
@@ -1255,6 +1258,12 @@ window.accept=(event,payload)=>{
   if(event==='detail')receiveDetail(payload);
   if(event==='google'){google=payload;showGoogle()}
   if(event==='playback')receivePlayback(payload);
+  if(event==='transcription'){
+    const button=byId('transcribe');
+    button.hidden=!payload.available;
+    button.disabled=!!payload.active;
+    button.textContent=payload.active?transcribing(payload):'Transcribe in background';
+  }
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
   if(event==='driveError'){
@@ -1277,6 +1286,7 @@ function goHome(showProjects){
   if(!driveEntry.hidden)editDrive(false);
   toggleDrawer(showProjects,false);
 }
+byId('transcribe').onclick=()=>send('transcribe');
 byId('startHome').onclick=()=>toggleDrawer(false,false);
 for(const id of ['home','fileHome'])byId(id).onclick=()=>goHome(false);
 for(const id of ['reset','fileReset'])byId(id).onclick=()=>goHome(true);
