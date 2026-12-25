@@ -38,6 +38,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var failures=Set<[String]>()
     var audioPaths=[String:String]()
     var player:(id:String,audio:AVAudioPlayer)?
+    var partners=[String:AVAudioPlayer]()  // other tracks of the same recording, they follow the player
+    var muted=Set<String>()
     var playerTimer:Timer?
     var signIn:Process?
     var transcriptions=[[String]:[String:Any]]()
@@ -194,8 +196,17 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             detail(id,paths)
         case let choice where choice.hasPrefix("play:"):
             let parts=choice.split(separator:":")
-            guard parts.count==3,let seconds=Double(parts[2]),seconds.isFinite else{return}
-            play(String(parts[1]),from:seconds)
+            guard parts.count>=3,let seconds=Double(parts[2]),seconds.isFinite else{return}
+            var offsets=[String:Double]()
+            for part in parts.dropFirst(3) {
+                let pair=part.split(separator:"@")
+                guard pair.count==2,let offset=Double(pair[1]),offset.isFinite else{return}
+                offsets[String(pair[0])]=offset
+            }
+            play(String(parts[1]),from:seconds,with:offsets)
+        case let choice where choice.hasPrefix("mute:"):
+            muted=Set(choice.dropFirst(5).split(separator:",").map(String.init))
+            applyMute()
         case let choice where choice.hasPrefix("aaf:"):
             let id=String(choice.dropFirst(4))
             guard id.range(of:"^[0-9a-f]{16}$",options:.regularExpression) != nil,
@@ -421,28 +432,54 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         }
     }
     // Native playback, so the web view needs neither the path nor access to the audio folders.
-    func play(_ id:String,from seconds:Double){
+    // Partner tracks start on the same device clock, so they stay together to the sample.
+    // shortcut: clock drift between devices is not corrected, resample when long takes of two recorders run apart
+    func play(_ id:String,from seconds:Double,with offsets:[String:Double]){
         if player?.id != id {
             pause()
             player=nil
-            if let path=audioPaths[id],let audio=try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:path)) { player=(id,audio) }
+            if let audio=load(id) { player=(id,audio) }
         }
+        partners.values.forEach { $0.pause() }
+        partners=partners.filter { offsets[$0.key] != nil }
+        for id in offsets.keys where partners[id]==nil { partners[id]=load(id) }
         guard let audio=player?.audio else {
             emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
             return
         }
+        applyMute()
+        audio.pause()
         audio.currentTime=min(max(0,seconds),audio.duration)
-        guard audio.play() else {
+        let position=audio.currentTime, start=audio.deviceCurrentTime+(partners.isEmpty ? 0 : 0.15)
+        guard partners.isEmpty ? audio.play() : audio.play(atTime:start) else {
             emit("playback",["id":id,"playing":false,"error":"This recording cannot be played."])
             return
+        }
+        for (id,partner) in partners {
+            let own=position-(offsets[id] ?? 0)
+            guard own<partner.duration else{continue}
+            partner.currentTime=max(0,own)
+            partner.play(atTime:start+max(0,-own))
         }
         playerTimer?.invalidate()
         playerTimer=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true){ [weak self] _ in self?.reportPlayback() }
         reportPlayback()
     }
+    func load(_ id:String)->AVAudioPlayer? {
+        guard let path=audioPaths[id],let audio=try? AVAudioPlayer(contentsOf:URL(fileURLWithPath:path)) else{return nil}
+        audio.prepareToPlay()
+        return audio
+    }
+    func applyMute(){
+        if let current=player { current.audio.volume=muted.contains(current.id) ? 0 : 1 }
+        for (id,partner) in partners { partner.volume=muted.contains(id) ? 0 : 1 }
+    }
     func reportPlayback(){
         guard let current=player else{return}
-        if !current.audio.isPlaying { playerTimer?.invalidate() }
+        if !current.audio.isPlaying {
+            playerTimer?.invalidate()
+            partners.values.forEach { $0.pause() }
+        }
         emit("playback",["id":current.id,"playing":current.audio.isPlaying,"time":current.audio.currentTime])
     }
     func pause(){

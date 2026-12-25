@@ -336,6 +336,28 @@ assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 
 await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
+// Tracks of one session play together from their own start and can be muted. Without sync they stay silent.
+const sent=await page.evaluate(async()=>{
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[];
+  a.session=b.session='s';
+  openEpisode(opened.row,a);
+  details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
+  details.set(b.id,{...detailOf(b),playable:true});
+  fillFile();
+  window.webkit.messageHandlers.av.postMessage=m=>messages.push(m);
+  const mutes=[...document.querySelectorAll('#lanes .mute')];
+  mutes[1].click();
+  startPlayer(10);
+  mutes[1].click();
+  detailOf(a).session[1].by='';
+  startPlayer(10);
+  window.webkit.messageHandlers.av.postMessage=post;
+  a.session=b.session=undefined;
+  details.delete(a.id);details.delete(b.id);
+  return {ids:[a.id,b.id],count:mutes.length,messages};
+});
+assert.equal(sent.count,2);
+assert.deepEqual(sent.messages,['mute:'+sent.ids[1],'mute:'+sent.ids[1],'play:'+sent.ids[0]+':10:'+sent.ids[1]+'@2.5','mute:','mute:','play:'+sent.ids[0]+':10']);
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
 await page.waitForTimeout(230);
