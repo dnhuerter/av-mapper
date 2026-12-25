@@ -55,6 +55,14 @@ The short version is in the [README](../README.md). This page lists every capabi
 - **Projects shared by other teams** (`shares.py`): every folder shared with the avmapper Google account becomes its own project, read only (`drive.readonly`), with its own index, voice memory, state and downloads under `.cache/projects/<folder>/`, a welcome mail on the first share, update mails tagged with the project name (`[avmapper · Talk Show]`) to that project's receivers, and Recall answers routed by sender and project tag. A project without a receiver is never run, so nothing falls back to the local receiver.
 
 
+## Checking a script ending
+
+Keep one series per project and use a season and episode code such as `S02E04` in script and recording names. A linked script can also supply the code. Put versions in the project folder. Mark the intended version with `recording ready` or `aufnahmebereit` in its path. Equally ranked conflicting versions stay unresolved.
+
+On a scan, avmapper compares transcripts across takes with the narrative paragraphs. It flags a possible missing ending after at least 50 matched word positions if at least 100 words remain with two substantial paragraphs. A later pickup can clear that flag. This checks the ending only. It also checks for a longer draft continuing the same text and for an outro or sign-off seen in at least 75% of three or more earlier scripts that season.
+
+Local English and German rules check a small set of explicit promises and answer cues. Implicit endings, paraphrases and editorial intent still need human review. The checks run on existing text without a language model. Results go to `.cache/script_review.json` and the recording report. New recording emails for the operator include brief hints. Shared-folder emails omit them.
+
 ## How Recall searches
 
 Recall combines what avmapper already knows about each track: the person (voice library and production plan), the place (room estimate, outdoors, car and road sounds), the source (voice memo, messenger, field recorder, studio, camera), the script and every word of the transcript. Filler words like "where", "the", "wo", "ich" are ignored, English and German both work, and tracks that match person, place and source rank above a passing mention in a transcript. It runs on your machine; the question and the archive never leave it except as the reply mail to you.
@@ -78,7 +86,7 @@ During the alpha avmapper runs on the operator's Mac with one Google account for
 
 Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session) and uses made-up project documents in `benchmarks/fixtures`, runs avmapper on them and checks the results. It writes [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md).
 
-| Area | Cases | Result (2026-12-17) |
+| Area | Cases | Result (2026-12-25) |
 |---|---|---|
 | Script matching by file name | 6 | 6 pass |
 | Source type and date from file names | 5 | 5 pass |
@@ -96,8 +104,11 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Confidence stages A–D | 4 | 4 pass |
 | Plan and script from the file name, ambiguity asked in the mail | 4 | 4 pass |
 | Voice register and place from sounds | 2 | 2 pass |
+| Script versions | 2 | 2 pass |
+| Script passages: misheard, left out, off script | 3 | 3 pass |
+| Project list: folder names, recordings first | 5 | 5 pass |
 | Device type and plan | 3 | 3 pass |
-| **Total** | **64** | **57 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
+| **Total** | **75** | **68 pass here; the 7 audio cases need `.venv-analysis` and last passed on 2026-12-12** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
