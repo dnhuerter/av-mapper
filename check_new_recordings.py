@@ -16,14 +16,16 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
+from google_auth_httplib2 import AuthorizedHttp
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
-from httplib2 import HttpLib2Error
+from httplib2 import Http, HttpLib2Error
 
 import config
 import daw
+import drive_docs
 import editorial
 import local_copies
 import pages
@@ -124,6 +126,7 @@ if SHARED_FOLDER_ID:
 LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
 if LOCAL_ONLY:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = PROJECT_TITLE = ""
+    PROJECT_FOLDER_ID = os.environ.get("AVMAPPER_DRIVE_DOCUMENTS", "")  # documents on Drive, recordings on the Mac
 
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # avmapper never changes anything in Drive
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
@@ -163,11 +166,11 @@ RETRIES = 3  # Drive hiccups (timeout, 5xx, rate limit, network): the client ret
 
 
 def get_drive_service():
-    if SHARED_FOLDER_ID:  # the avmapper Google account, view only
+    if SHARED_FOLDER_ID and not local_copies.TEMPORARY:  # the avmapper Google account, view only
         import shares
         return build("drive", "v3", credentials=shares.credentials())
     creds = service_account.Credentials.from_service_account_file(str(KEY_FILE), scopes=SCOPES)
-    return build("drive", "v3", credentials=creds)
+    return build("drive", "v3", http=AuthorizedHttp(creds, http=Http(timeout=30)))  # a stalled connection is tried again soon
 
 
 def list_files(service, folder_id: str) -> list[dict]:
@@ -180,9 +183,9 @@ def list_files(service, folder_id: str) -> list[dict]:
             service.files()
             .list(
                 q=f"'{folder_id}' in parents and trashed = false",
-                pageSize=100,
+                pageSize=100, supportsAllDrives=True, includeItemsFromAllDrives=True,
                 pageToken=page_token,
-                fields="nextPageToken, files(id, name, size, mimeType, createdTime, webViewLink, owners(emailAddress, displayName))",
+                fields="nextPageToken, files(id, name, size, mimeType, createdTime, modifiedTime, webViewLink, owners(emailAddress, displayName))",
             )
             .execute(num_retries=RETRIES)
         )
@@ -198,7 +201,7 @@ def walk(service, folder_id: str) -> list[dict]:
     roots = [r for r in folder_id.split(",") if r]  # several folders one person shared form one project
     files, folders = [], [(r, "") for r in roots]
     if len(roots) > 1:  # keep each folder's name, it is context ("Skripte Person A")
-        folders = [(r, service.files().get(fileId=r, fields="name").execute(num_retries=RETRIES).get("name", "") + "/") for r in roots]
+        folders = [(r, service.files().get(fileId=r, fields="name", supportsAllDrives=True).execute(num_retries=RETRIES).get("name", "") + "/") for r in roots]
     while folders:  # whole tree: plans often sit in subfolders; the folder path is context ("scripts for ...")
         folder_id, path = folders.pop()
         for f in list_files(service, folder_id):
@@ -212,7 +215,7 @@ def walk(service, folder_id: str) -> list[dict]:
 def download_file(service, file_id: str, dest_path: Path) -> Path:
     dest_path = Path(dest_path)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    request = service.files().get_media(fileId=file_id)
+    request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
     part = dest_path.with_name(".part")  # the real name appears only once the file is complete
     with part.open("wb") as fh:
         downloader = MediaIoBaseDownload(fh, request)
@@ -669,20 +672,8 @@ def resend_mails() -> None:
 def load_project_index(service, script_texts: list | None = None, scripts: list | None = None) -> dict:
     """Read the project folder (Drive and/or local), classify the documents, parse the plan.
     The result holds private project data and is cached only locally in .cache/ (gitignored)."""
-    sources: list[tuple[str, str, dict | None]] = []
-    exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
-    for f in walk(service, PROJECT_FOLDER_ID):
-        name, mime = f.get("name", ""), f.get("mimeType") or ""
-        try:
-            if mime in exports:
-                data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute(num_retries=RETRIES)
-                text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
-                sources.append((f["folder"] + name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text, f))
-            elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
-                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / (recording_key(f["id"]) + Path(name).suffix.lower()))
-                sources.append((f["folder"] + name, read_text(local), f))
-        except Exception as exc:
-            warn(f"project document skipped ({name})", exc)
+    sources: list[tuple[str, str, dict | None]] = list(drive_docs.read(
+        service, walk(service, PROJECT_FOLDER_ID), CACHE_DIR / "document_texts", recording_key, download_file, RETRIES))
     if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
         sources += [(str(p.relative_to(PROJECT_DIR)), read_text(p), None)
                     for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
@@ -942,10 +933,7 @@ def gather_sources(service) -> tuple[list[dict], list[dict], dict]:
 
     audio_items = []
     for f in recordings:
-        name = f.get("name", "")
-        ext = Path(name).suffix.lower()
-        mime = (f.get("mimeType") or "").lower()
-        if ext in AUDIO_EXTENSIONS | VIDEO_EXTENSIONS or mime.startswith(("audio/", "video/")):
+        if sources.is_recording(f, AUDIO_EXTENSIONS | VIDEO_EXTENSIONS):
             owner_email = ""
             owners = f.get("owners") or []
             if owners:
@@ -1048,7 +1036,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         name = item["name"]
         mirrored = item.get("mirror")
         is_video = Path(name).suffix.lower() in VIDEO_EXTENSIONS or (item.get("mimeType") or "").startswith("video/")
-        if is_video and not item.get("path") and not (mirrored and mirrored.is_file()):
+        if is_video and not local_copies.TEMPORARY and not item.get("path") and not (mirrored and mirrored.is_file()):
             print(f"Skipping video {name}: read only from a local source or the Drive mirror, never downloaded")
             continue  # stays unseen: picked up once the mirror has it
         local_audio = item.get("path") or mirrored
@@ -1391,9 +1379,13 @@ def scan() -> None:
     state = load_seen_state()
     load_feedback_state()
     resend_mails()
-    service = None if LOCAL_ONLY else get_drive_service()
+    service = None if LOCAL_ONLY and not PROJECT_FOLDER_ID else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     seen_ids = set(state.get("seen_ids", []))
+    if LOCAL_ONLY:  # the text first: reading a big document folder can take long, and the app shows how many are done
+        for item in audio_items:
+            if item.get("path") and item["id"] not in seen_ids and "text:" + item["id"] not in state.get("attempts", {}):
+                transcribe_with_segments(item["path"], recording_key(item["id"]))
     script_texts = []
     project, plan, planned, archive = load_context(service, scripts, audio_items, script_texts)
     # An interrupted state save must not cause another DAW export or voice sample.
@@ -1419,7 +1411,7 @@ def scan() -> None:
         return
     open_ids = {item["id"] for item in new_items}  # files that are gone are no longer waiting
     attempts = {k: n for k, n in state.pop("attempts", {}).items() if k.removeprefix("text:") in open_ids}
-    processed = process_new(service, new_items, scripts, seen_ids, attempts)
+    processed = process_new(service, local_copies.batch(new_items, attempts, CACHE_DIR), scripts, seen_ids, attempts)
     if attempts:
         state["attempts"] = attempts
     if not processed:  # e.g. a video still waiting for its local mirror

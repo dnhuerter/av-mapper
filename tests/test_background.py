@@ -39,7 +39,9 @@ class BackgroundTest(unittest.TestCase):
         """Each round: the recordings indexed so far, after that run. None: the run stopped."""
         todo = list(rounds)
 
-        def one(_command, env, **_):
+        def one(command, env=None, **_):
+            if command[0] == "launchctl":
+                return CompletedProcess([], 0)
             self.assertEqual((env["AVMAPPER_SHARE_AAF"], env["AVMAPPER_CACHE_DIR"]), ("0", str(self.cache)))
             names = todo.pop(0)
             if names is None:
@@ -81,7 +83,9 @@ class BackgroundTest(unittest.TestCase):
     def test_unplugged_drive_is_not_a_finished_folder(self):
         away = self.base / "away"
 
-        def one(*_, **__):
+        def one(command, **_):
+            if command[0] == "launchctl":
+                return CompletedProcess([], 0)
             if not away.exists():
                 self.project.rename(away)  # unplugged during the first run
             else:
@@ -119,7 +123,9 @@ class BackgroundTest(unittest.TestCase):
                                       "AVMAPPER_SCHNITT_DIR": "/show"}}))
         seen = []
 
-        def one(_command, env, **_):
+        def one(command, env=None, **_):
+            if command[0] == "launchctl":
+                return CompletedProcess([], 0)
             seen.append(env)
             return CompletedProcess([], 1)
         with mock.patch.object(background.subprocess, "run", one):
@@ -142,6 +148,99 @@ class BackgroundTest(unittest.TestCase):
         self.assertFalse(self.plist.exists())
         self.assertEqual(launchctl.call_args.args[0][1], "bootout")
         self.assertTrue(launchctl.call_args.args[0][2].endswith(f"com.avmapper.folder.{self.key}"))
+
+    def drive(self, sizes):
+        """A Drive folder read through the real walk, batch, download and release. Returns what was on the Mac per run."""
+        import local_copies
+        folder = Path("drive:made-up-folder")
+        cache = background.FOLDERS / background.folder_key(folder, folder)
+        cache.mkdir(parents=True)
+        (cache / "drive_folder.json").write_text('{"name": "Show"}')
+        files = [{"id": n, "name": n, "size": str(s)} for n, s in sizes.items()]
+        on_mac = []
+
+        def one(command, env=None, **_):
+            if command[0] == "launchctl":
+                return CompletedProcess([], 0)
+            self.assertEqual((env["AVMAPPER_SHARED_FOLDER_ID"], env["AVMAPPER_TEMPORARY_COPIES"], env["AVMAPPER_LOCAL_ONLY"]),
+                             ("made-up-folder", "1", ""))
+            state = c.read_json(cache / "seen_recordings.json", {"seen_ids": []})
+            todo = local_copies.batch([f for f in files if f["id"] not in state["seen_ids"]], {}, self.base)
+            for f in todo:
+                copy = cache / "downloads/by-id" / c.recording_key(f["id"]) / f["name"]
+                copy.parent.mkdir(parents=True)
+                copy.touch()
+                c.link_original(Path(env["AVMAPPER_SCHNITT_DIR"]) / "1 Recordings", copy, f["name"])
+            on_mac.append(sorted(p.name for p in (cache / "downloads/by-id").glob("*/*")))
+            state["seen_ids"] += [f["id"] for f in todo]
+            (cache / "seen_recordings.json").write_text(json.dumps(state))
+            return CompletedProcess([], 0)
+        with mock.patch.multiple(local_copies, TEMPORARY=True, BATCH=10, RESERVE=0), \
+                mock.patch.object(local_copies.shutil, "disk_usage", return_value=mock.Mock(free=30)), \
+                mock.patch.object(c, "get_drive_service"), mock.patch.object(c, "list_files", return_value=files), \
+                mock.patch.object(background.subprocess, "run", one):
+            background.run(folder, folder)
+        self.assertEqual([p for p in self.base.rglob("*") if p.is_symlink() or p.name in sizes and p.parent != self.project], [])
+        return on_mac, background.status(folder, folder)
+
+    def test_drive_folder_never_fills_the_mac(self):
+        on_mac, state = self.drive({"zoom0001_Tr1.wav": 4, "zoom0001_Tr2.wav": 4, "zoom0002_Tr1.wav": 4, "zoom0002_Tr2.wav": 4,
+                                    "zoom0003.mov": 25, "notes.txt": 1})
+        self.assertEqual(on_mac[1:], [["zoom0002_Tr1.wav", "zoom0002_Tr2.wav"], ["zoom0003.mov"]])
+        self.assertEqual(state["total"], 5)
+
+    def test_drive_file_that_does_not_fit_stays_open(self):
+        on_mac, _ = self.drive({"a.wav": 4, "huge.wav": 99})
+        self.assertEqual(on_mac, [["a.wav"], [], []])
+        self.assertIn("Not finished", background.notify_macos.call_args.args[0])
+
+    def test_drive_offline_waits_and_lost_access_keeps_the_last_list(self):
+        listing = self.base / "list.json"
+        listing.write_text('{"name": "Show", "recordings": [{"id": "a"}]}')
+        with mock.patch.object(c, "get_drive_service"), mock.patch.object(c, "walk", side_effect=OSError):
+            self.assertIsNone(background.drive_recordings("x", listing))
+        gone = c.HttpError(mock.Mock(status=404, reason="gone"), b"")
+        with mock.patch.object(c, "get_drive_service"), mock.patch.object(c, "walk", side_effect=gone):
+            self.assertEqual(background.drive_recordings("x", listing), [{"id": "a"}])
+
+    def test_drive_folder_counts_right_after_the_start(self):
+        folder = Path("drive:made-up-folder")
+        with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.project), mock.patch.object(background.subprocess, "run"), \
+                mock.patch.object(background, "drive_name", return_value="Show"), mock.patch.object(c, "get_drive_service"), \
+                mock.patch.object(c, "list_files", return_value=[{"id": "a", "name": "a.wav"}, {"id": "b", "name": "b.txt"}]):
+            background.start(folder, folder)
+        state = background.status(folder, folder)
+        self.assertEqual((state["active"], state["total"], state["done"]), (True, 1, 0))
+
+    def test_documents_on_drive_with_recordings_on_the_mac(self):
+        """Waits while Drive is away, reads the recordings where they are and the documents from Drive."""
+        documents, seen = Path("drive:made-up-folder"), []
+        cache = background.FOLDERS / background.folder_key(self.project, documents)
+
+        def one(command, env=None, **_):
+            if command[0] != "launchctl":
+                seen.append(env)
+                cache.mkdir(parents=True, exist_ok=True)
+                ids = [f"file:{self.project / n}" for n in ("a.wav", "b.wav")]
+                (cache / "seen_recordings.json").write_text(json.dumps({"seen_ids": ids}))
+            return CompletedProcess([], 0)
+        with mock.patch.object(c, "get_drive_service"), mock.patch.object(c, "walk", side_effect=[OSError, []]), \
+                mock.patch.object(background.subprocess, "run", one):
+            background.run(self.project, documents)
+        background.time.sleep.assert_called_once_with(60)
+        env = seen[0]
+        self.assertEqual((env["AVMAPPER_LOCAL_ONLY"], env["AVMAPPER_DRIVE_DOCUMENTS"], env["AVMAPPER_SOURCES"], env["AVMAPPER_PROJECT_DIR"]),
+                         ("1", "made-up-folder", str(self.project), str(self.project)))
+        self.assertNotIn("AVMAPPER_TEMPORARY_COPIES", env)
+        self.assertEqual(background.status(self.project, documents)["total"], 2)
+
+    def test_drive_folder_without_access_is_refused_at_the_start(self):
+        folder = Path("drive:made-up-folder")
+        with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.project), mock.patch.object(c, "KEY_FILE", self.base / "none"), \
+                mock.patch.object(background.subprocess, "run") as launchctl, self.assertRaises(SystemExit) as stopped:
+            background.start(folder, folder)
+        self.assertIn("Share it with", str(stopped.exception))
+        launchctl.assert_not_called()
 
     def test_start_refuses_without_transcription(self):
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.base / "none"), self.assertRaises(SystemExit):
