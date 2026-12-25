@@ -119,6 +119,14 @@ class BackgroundTest(unittest.TestCase):
             background.watch()
             start.assert_called_once()
 
+    def test_folder_name_may_end_with_a_space(self):
+        """The run looked for a folder without the space and found no recording, while the app counted them all."""
+        folder = self.base / "Talk "
+        folder.mkdir()
+        setting = background.settings(folder, folder, self.cache, self.base, "Talk")["AVMAPPER_SOURCES"]
+        self.assertEqual(background.sources.folders(setting), [str(folder)])
+        self.assertEqual(background.sources.folders(f" {self.project} ;{folder}"), [str(self.project), str(folder)])
+
     def test_start_leaves_a_job_that_survives_a_restart(self):
         import plistlib
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.project), \
