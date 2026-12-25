@@ -690,10 +690,11 @@ function playTogether(){
   opened.follow={};
   startPlayer(opened.time>=opened.track.seconds-.5?0:opened.time);
 }
-// The dark frame shows what plays.
+// The red frame shows what plays: the waveform above or all tracks that play together.
 function drawListening(){
   const button=byId('together'),on=!!button&&opened.together&&opened.playing;
   episode.classList.toggle('together',on);
+  episode.classList.toggle('alone',!!opened.playing&&!on);
   if(button)button.textContent=on?'❚❚ Pause':'▶ Play together';
 }
 function receivePlayback(info){
@@ -930,7 +931,10 @@ function drawTracks(){
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
     lane(t.name,slide=>{
-      const clip=element('div',undefined,'clip');
+      // The box is as long as its recording, like a region in a DAW. Nothing is drawn before its start or after its end.
+      slide.append(place(element('div',undefined,'region'),start,end));
+      const clip=element('div',undefined,'clip'),at=time=>(time-from)/(to-from)*100;
+      clip.style.clipPath='inset(0 '+(100-at(end))+'% 0 '+at(start)+'%)';
       if(d.peaks?.length)clip.append(windowed(d.peaks,260,t.seconds,start));
       slide.append(clip);
       const missing=(a,b,text)=>{
@@ -939,10 +943,8 @@ function drawTracks(){
         slide.append(gap);
       };
       if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
-      if(start-base>=1)missing(base,start,'Not recording');
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
-      if(length-end>=1)missing(end,length,'Not recording');
     },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(video&&!t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
     video=!!t.video;
   }
@@ -950,6 +952,11 @@ function drawTracks(){
     drawScriptLane(row,track,info,own,lane,place);
     const count=offScript(info).length;
     if(count)area.append(offScriptNote(count,info));
+  }
+  const partner=line=>line?.classList.contains('partner');
+  for(const line of area.querySelectorAll('.partner')){
+    line.classList.toggle('first',!partner(line.previousElementSibling));
+    line.classList.toggle('last',!partner(line.nextElementSibling));
   }
   drawListening();
 }

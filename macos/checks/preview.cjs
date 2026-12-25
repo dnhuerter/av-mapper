@@ -357,7 +357,7 @@ assert.equal(await active.textContent(),'Take 2.wav');
 
 // The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
 const sent=await page.evaluate(()=>{
-  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[];
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[],alone=[];
   a.session=b.session='s';
   openEpisode(opened.row,a);
   details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
@@ -367,8 +367,10 @@ const sent=await page.evaluate(()=>{
     messages.push(m);
     if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
     frames.push(episode.classList.contains('together'));
+    alone.push(episode.classList.contains('alone'));
   };
   moveTo(10);
+  const boxes=[...document.querySelectorAll('#lanes .region')].map(r=>[r.style.left,r.style.width].map(parseFloat));
   const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
   mute.click();
   togglePlayback();togglePlayback();
@@ -382,9 +384,12 @@ const sent=await page.evaluate(()=>{
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {a:a.id,b:b.id,unsynced,frames,messages};
+  return {a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
 });
 assert.equal(sent.unsynced,false);
+// Each box is as long as its recording: 30:00 from 0 and 20:50 from 2.5 s, on an axis of 30:00.
+assert.deepEqual(sent.boxes.map(b=>b.map(n=>+n.toFixed(1))),[[0,100],[.1,69.4]]);
+assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
 const alone='play:'+sent.a+':10';
 assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
 assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);
