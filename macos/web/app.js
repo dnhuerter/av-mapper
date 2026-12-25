@@ -322,7 +322,12 @@ function showPlot(which){
     filterRows();
     byId('legend').textContent='Type  /  Device  /  File';
     plot.replaceChildren(rings(current));
-  }else showTimeline(timelineOffset);
+  }else{
+    // Without a single date there is no timeline yet, only numbered files. The list says more.
+    plot.hidden=!current.indexed&&ordered.length>0&&!ordered.some(track=>track.date);
+    if(plot.hidden)byId('legend').textContent='';
+    else showTimeline(timelineOffset);
+  }
 }
 const episode=byId('episode'), listing=byId('listing');
 let details=new Map(), exporting=false, waiting, opened, returnTarget, slide;
@@ -1109,7 +1114,7 @@ function render(data){
   byId('total').textContent=count+' '+plural+'.';
   byId('stamp').textContent='Updated   '+data.stamp;
   byId('tracks').textContent=data.tracks+(data.tracks===1?' recording':' recordings')+' · '+fmt(data.rows.reduce((a,b)=>a+b.seconds,0));
-  byId('basis').hidden=!!data.indexed;
+  showState({});
   listRows(main,data.rows.filter(row=>!main.includes(row)));
   byId('foot').textContent=(data.indexed?'From your local avmapper archive.':'Preview based on filenames and metadata.')+
     ' Durations include every track.'+(data.unknown?' Unknown duration · '+data.unknown:'');
@@ -1164,8 +1169,44 @@ function toggleDrawer(open,focus=true){
     else byId('archive').focus({preventScroll:true});
   }
 }
-// Total is 0 while the first look at the folder runs or its drive is unplugged.
-const transcribing=({done,total})=>total?'Transcribing '+done+' of '+total:'Transcribing…';
+// Rough on purpose, to plan the day with. Until the speed is measured, 8 minutes of audio per minute of work count.
+function timeLeft({seconds,heard=0,speed,done,total}){
+  const all=seconds||(done?heard/done*total:0);  // Drive does not tell the lengths
+  if(!all)return '';
+  const minutes=Math.max(0,all-heard)/(speed||8)/60,hours=minutes/60;
+  const text=minutes<10?'a few minutes left':minutes<55?'about '+Math.ceil(minutes/5)*5+' min left':
+    'about '+(hours<3?Math.round(hours*2)/2:Math.round(hours))+' h left';
+  return text+(speed?'':', first guess');
+}
+// Each moment between the file search and the finished project: a word for the list, a sentence for the project and
+// the one thing to do next. No total means the first look is still running, 0 that the folder cannot be reached.
+function stateOf(state){
+  const {indexed,available,active,ready,failed,stopped,problem,done=0,total,missing}=state;
+  const count=done+' of '+total,without=missing+(missing===1?' recording has':' recordings have')+' no transcript.';
+  if(ready)return ['Ready','Transcripts are ready. '+(missing?without:'The recordings are sorted.'),'refresh','Show results'];
+  if(indexed)return missing?[missing+' without transcript',without]:['Ready',''];
+  if(active){
+    if(total===undefined)return ['Starting…','The transcription is starting.','stopTranscribing','Stop'];
+    if(!total)return ['Waiting for the folder','Waiting for the folder with the recordings. Is the drive connected?','stopTranscribing','Stop'];
+    const left=timeLeft({...state,done});
+    if(done<total)return ['Transcribing '+count+(left&&' · '+left),'Transcribing '+count+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
+    return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
+  }
+  const next=available?['transcribe',failed?'Try again':'Continue']:[];
+  if(problem!==undefined)return ['Transcription not started',('The transcription could not start. '+problem).trim(),...next];
+  if(failed)return ['Transcription stopped','A problem stopped the transcription'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
+  if(done||stopped)return ['Stopped'+(total?' at '+count:''),'Stopped'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
+  return ['Not transcribed yet','Based on file names. '+(available?'Transcripts are next.':'No transcripts yet.')];
+}
+function showState(state){
+  const [,text,action,label]=stateOf({...state,indexed:current.indexed});
+  const basis=byId('basis'),button=byId('transcribe');
+  basis.hidden=!text;
+  if(basis.textContent!==text)basis.textContent=text;
+  button.hidden=!action;
+  button.textContent=label||'';
+  button.onclick=()=>send(action);
+}
 function listProjects(projects){
   const area=byId('projectList');
   area.replaceChildren();
@@ -1177,18 +1218,28 @@ function listProjects(projects){
     const info=element('span',undefined,'facts');
     const count=p.episodes===1?'1 episode':p.episodes+' episodes';
     const checks=p.checks===1?'1 to review':p.checks+' to review';
-    if(!p.temporary)info.append(element('span',p.episodes?count:p.tracks+' recordings'));
-    if(p.transcribing)info.append(element('span',transcribing(p.transcribing),'coral'));
-    else if(p.scanning)info.append(element('span','Scanning…','coral'));
+    if(!p.temporary)info.append(element('span',p.indexed&&p.episodes?count:p.tracks+(p.tracks===1?' recording':' recordings')));
+    const [state]=stateOf({missing:p.missing,...p.transcription,indexed:p.indexed});
+    const urgent=!p.indexed||p.missing;
+    if(p.scanning)info.append(element('span','Scanning…','coral'));
     else if(p.failed)info.append(element('span','Check folders','coral'));
+    else if(p.transcription)info.append(element('span',state,urgent?'coral':''));
     else if(p.checks)info.append(element('span',checks,'coral'));
-    else info.append(element('span',p.indexed?'Indexed':'Folder preview'));
+    else info.append(element('span',state,urgent?'coral':''));
     const entry=element('div',undefined,'project-entry');
     const remove=element('button','×','remove-project');
     remove.setAttribute('aria-label','Remove '+p.title+' from list');
     remove.title='Remove from list. Files stay on disk.';
     remove.onclick=()=>send('remove:'+p.key);
     row.append(heading,info);
+    if(p.scanning||p.transcription?.active){
+      const {done=0,total}=p.scanning?{}:p.transcription,line=element('span',undefined,'progress'),bar=element('span');
+      line.setAttribute('aria-hidden','true');
+      line.classList.toggle('open',total===undefined);
+      if(total!==undefined)bar.style.transform='scaleX('+(total?done/total:0)+')';
+      line.append(bar);
+      row.append(line);
+    }
     row.onclick=()=>send('project:'+p.key);
     const meta=element('div',undefined,'project-meta');
     if(p.temporary)meta.append(element('small','View progress'));
@@ -1315,12 +1366,7 @@ window.accept=(event,payload)=>{
   if(event==='detail')receiveDetail(payload);
   if(event==='google'){google=payload;showGoogle()}
   if(event==='playback')receivePlayback(payload);
-  if(event==='transcription'){
-    const button=byId('transcribe');
-    button.hidden=!payload.available;
-    button.textContent=payload.active?transcribing(payload)+' · Stop':'Transcribe in background';
-    button.onclick=()=>send(payload.active?'stopTranscribing':'transcribe');
-  }
+  if(event==='transcription'&&current)showState(payload);
   if(event==='aaf')receiveExport(payload);
   if(event==='data'){busy(false);render(payload)}
   if(event==='driveError'){

@@ -36,6 +36,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var runningKeys=[[String]:String]()
     var updates=[[String]:[String:Any]]()
     var failures=Set<[String]>()
+    var stalled=Set<[String]>()  // transcriptions that ended without a result
     var audioPaths=[String:String]()
     var player:(id:String,audio:AVAudioPlayer)?
     var partners=[String:AVAudioPlayer]()  // other tracks of the same recording, they follow the player
@@ -43,7 +44,6 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var playerTimer:Timer?
     var signIn:Process?
     var transcriptions=[[String]:[String:Any]]()
-    var newProject:[String]?
     func cancel(_ paths:[String]){
         if let process=jobs.removeValue(forKey:paths),process.isRunning {process.terminate()}
         runningKeys[paths]=nil
@@ -124,9 +124,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         let episodes=rows.filter{ !($0["code"] as? String ?? "").isEmpty }.count
         let checks=rows.filter{ ($0["status"] as? String ?? "").hasPrefix("Check ") }.count
         let previous=recent.first{ ($0["paths"] as? [String])==paths }
+        let seconds=(snapshot["timeline"] as? [[String:Any]] ?? []).reduce(0){ $0+($1["seconds"] as? Int ?? 0) }
         let info:[String:Any]=["key":previous?["key"] as? String ?? UUID().uuidString,"paths":paths,
                               "title":snapshot["title"] as? String ?? "Project","stamp":snapshot["stamp"] as? String ?? "",
-                              "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1]
+                              "episodes":episodes,"checks":checks,"tracks":snapshot["tracks"] as? Int ?? 0,"indexed":paths.count==1,"missing":previous?["missing"] as? Int ?? 0,"seconds":seconds]
         if let key=info["key"] as? String {
             do {try snapshots.save(snapshot,key:key)}
             catch {snapshots.discard(key)}
@@ -147,7 +148,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             if let paths=item["paths"] as? [String] {
                 publicItem["scanning"]=runningKeys[paths] != nil
                 publicItem["failed"]=failures.contains(paths)
-                publicItem["transcribing"]=transcribing.contains(paths) ? transcriptions[paths] ?? ["done":0,"total":0] : nil
+                if transcribing.contains(paths) || transcriptions[paths] != nil {publicItem["transcription"]=transcription(paths)}
             }
             return publicItem
         })
@@ -159,6 +160,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             showProjects()
             showGoogle()
             checkTranscriptions()
+            transcribeOpen()
             Timer.scheduledTimer(withTimeInterval:20,repeats:true){ [weak self] _ in self?.checkTranscriptions() }
             let args = CommandLine.arguments
             if args.contains("--projects") || (!recent.isEmpty && !args.contains("--welcome")) {
@@ -245,9 +247,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             }
         case "scan":
             if let first=locations["docs"] ?? locations["audio"] {
-                let paths=[locations["docs"] ?? first,locations["audio"] ?? first]
-                newProject=paths  // its transcription starts by itself once the recordings are found
-                run(paths)
+                run([locations["docs"] ?? first,locations["audio"] ?? first])
             }
             else { emit("folderNeeded",true) }
         case "transcribe":
@@ -262,7 +262,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         case "refresh":
             if let last=prefs.stringArray(forKey:"last"){ run(last) }
         case "cancel","reset","background":
-            if action=="cancel",let paths=foreground {cancel(paths);newProject=nil}
+            if action=="cancel",let paths=foreground {cancel(paths)}
             foreground=nil
             if action=="reset" { locations.removeAll(); backdrop(false) }
             else { emit("cancelled",true) }
@@ -330,6 +330,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         get { prefs.array(forKey:"transcribing") as? [[String]] ?? [] }
         set { prefs.set(newValue,forKey:"transcribing") }
     }
+    var stopped:[[String]] {  // by the user, so nothing starts these again by itself
+        get { prefs.array(forKey:"stopped") as? [[String]] ?? [] }
+        set { prefs.set(newValue,forKey:"stopped") }
+    }
     func canTranscribe(_ paths:[String]) -> Bool {
         paths.count==2 && !paths[0].hasPrefix("drive:") && prefs.string(forKey:"archive") != nil
     }
@@ -350,17 +354,43 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             DispatchQueue.main.async { done(p.processIdentifier != 0 && p.terminationStatus==0,result,text) }
         }
     }
+    // The view never gets a path, so only these values pass.
+    func transcription(_ paths:[String]) -> [String:Any] {
+        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed"].contains($0.key) }
+        state["available"]=canTranscribe(paths)
+        state["active"]=transcribing.contains(paths)
+        state["failed"]=stalled.contains(paths)
+        state["stopped"]=stopped.contains(paths)
+        let entry=recent.first{ ($0["paths"] as? [String])==paths }
+        state["missing"]=entry?["missing"]
+        state["seconds"]=entry?["seconds"]
+        return state
+    }
     func transcribe(_ paths:[String]){
         background([],paths) { started,_,text in
             guard started else{
-                self.emit("error",text.split(separator:"\n").last.map(String.init) ?? "Could not start.")
+                self.stalled.insert(paths)
+                self.transcriptions[paths]=["problem":text.split(separator:"\n").last.map(String.init) ?? ""]
+                self.showProjects()
+                self.showTranscription()
                 return
             }
+            self.stalled.remove(paths)
+            self.stopped.removeAll{ $0==paths }
             if !self.transcribing.contains(paths) {self.transcribing.append(paths)}
             self.checkTranscriptions()
         }
     }
+    // Every project without transcripts starts by itself. One that was stopped or failed waits for the user.
+    func transcribeOpen(){
+        for item in recent {
+            guard let paths=item["paths"] as? [String],item["tracks"] as? Int ?? 0 > 0,canTranscribe(paths),
+                  !transcribing.contains(paths),!stopped.contains(paths),!stalled.contains(paths) else{continue}
+            transcribe(paths)
+        }
+    }
     func stopTranscribing(_ paths:[String]){
+        if !stopped.contains(paths) {stopped.append(paths)}
         transcribing.removeAll{ $0==paths }
         background(["--stop"],paths) { _,_,_ in }
         showProjects()
@@ -373,8 +403,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 self.transcriptions[paths]=state
                 if state["active"] as? Bool != true {
                     self.transcribing.removeAll{ $0==paths }
-                    if state["indexed"] as? Bool==true,let cache=state["cache"] as? String {self.finished(paths,[cache])}
-                    else {self.failures.insert(paths)}
+                    if state["indexed"] as? Bool==true,let cache=state["cache"] as? String {self.finished(paths,[cache],state)}
+                    else {self.stalled.insert(paths)}
                 }
                 self.showProjects()
                 self.showTranscription()
@@ -382,23 +412,25 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         }
     }
     // The folder preview turns into the indexed project under the same title.
-    func finished(_ paths:[String],_ index:[String]){
+    func finished(_ paths:[String],_ index:[String],_ state:[String:Any]){
+        let missing=max(0,(state["total"] as? Int ?? 0)-(state["done"] as? Int ?? 0))
+        transcriptions[index]=["ready":true]  // until the open preview is replaced by the result
         prefs.set(recent.filter{ ($0["paths"] as? [String]) != index }.map { item -> [String:Any] in
             guard item["paths"] as? [String]==paths else{return item}
             if let key=item["key"] as? String {snapshots.discard(key)}
-            return item.merging(["paths":index,"indexed":true]){ $1 }
+            return item.merging(["paths":index,"indexed":true,"missing":missing]){ $1 }
         },forKey:"recent")
         if prefs.stringArray(forKey:"last")==paths {prefs.set(index,forKey:"last")}
     }
     func showTranscription(){
         guard let last=prefs.stringArray(forKey:"last") else{return}
-        var state:[String:Any]=["available":canTranscribe(last)]
-        if transcribing.contains(last) {
-            state["active"]=true
-            state["done"]=transcriptions[last]?["done"] ?? 0
-            state["total"]=transcriptions[last]?["total"] ?? 0
+        emit("transcription",transcription(last))
+        guard canTranscribe(last),!transcribing.contains(last),transcriptions[last]==nil else{return}
+        background(["--status"],last) { ok,state,_ in  // stopped before the app was opened
+            guard ok,let state=state,!self.transcribing.contains(last) else{return}
+            self.transcriptions[last]=state
+            if self.prefs.stringArray(forKey:"last")==last {self.emit("transcription",self.transcription(last))}
         }
-        emit("transcription",state)
     }
     // Waveform, facts and transcript of one recording. Read on request and never saved.
     func detail(_ id:String,_ paths:[String]){
@@ -567,12 +599,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                 // A background catalog refresh can finish after the entry was removed.
                 if catalogOnly && self.projects.catalogArchive != paths.first { return }
                 self.remember(paths,snapshot)
-                if self.newProject==paths {
-                    self.newProject=nil
-                    if self.canTranscribe(paths),snapshot["tracks"] as? Int ?? 0 > 0 {self.transcribe(paths)}
-                }
+                self.transcribeOpen()
                 guard active else{return}
                 self.prefs.set(paths,forKey:"last")
+                if paths.count==1 {self.transcriptions[paths]=nil}
                 self.backdrop(true)
                 self.emit("data",snapshot)
                 self.showTranscription()
