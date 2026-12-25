@@ -1,7 +1,7 @@
 'use strict';
 const byId=id=>document.getElementById(id);
 const send=action=>window.webkit?.messageHandlers.av.postMessage(action);
-const start=byId('start'), board=byId('board'), plot=byId('plot');
+const root=document.documentElement, start=byId('start'), board=byId('board'), plot=byId('plot');
 let current, view='time', messageTimer;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 // Every length and position reads HH:MM:SS.
@@ -1176,6 +1176,8 @@ function toggleDrawer(open,focus=true){
   drawer.toggleAttribute('inert',!open);
   byId('archive').setAttribute('aria-expanded',String(open));
   byId('photo').classList.toggle('show',open);
+  // The window frame above the page: dark over the full list, cream over the start page.
+  send(open&&hasProjects()&&root.classList.contains('night')?'ink':'cream');
   if(focus){
     if(open)(byId('projects').querySelector('button')||byId('close')).focus({preventScroll:true});
     else byId('archive').focus({preventScroll:true});
@@ -1423,7 +1425,7 @@ for(const id of ['time','types'])byId(id).onclick=()=>{
   else if(id==='time'&&ranges.length){ranges=[];showTimeline()}
 };
 // The app keeps the choice and sets the class before the page shows.
-const root=document.documentElement,shades=document.querySelectorAll('.shade');
+const shades=document.querySelectorAll('.shade');
 function showShade(){for(const button of shades)button.setAttribute('aria-pressed',root.classList.contains('night'))}
 for(const button of shades)button.onclick=()=>{
   send(root.classList.toggle('night')?'night':'day');
