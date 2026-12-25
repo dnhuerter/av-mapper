@@ -250,7 +250,7 @@ function strands(data,dates){
     const y=base+sign*h;
     const label=r.items?r.items.length+' recordings ↗':(r.code||'')+(r.kind && r.kind!=='Other'?(r.code?' · ':'')+r.kind:'')||'Track '+(ordered.indexOf(r)+1);
     const pic=svg('svg',{viewBox:'0 0 222 '+H,'aria-hidden':'true',preserveAspectRatio:'none'});
-    pic.append(svg('path',{d:'M0 17V'+(H-15),stroke:'#c2bfb5','stroke-width':.85}));
+    pic.append(svg('path',{d:'M0 17V'+(H-15),style:'stroke:var(--line)','stroke-width':.85}));
 
     pic.append(svg('text',{x:14,y:30,class:'day'},(r.title||day(r.date)).toUpperCase()));
     if(item.classList.contains('latest'))pic.append(svg('text',{x:203,y:30,class:'day','text-anchor':'end'},'LATEST'));
@@ -1422,4 +1422,12 @@ for(const id of ['time','types'])byId(id).onclick=()=>{
   if(id!==view)showPlot(id);
   else if(id==='time'&&ranges.length){ranges=[];showTimeline()}
 };
+// The app keeps the choice and sets the class before the page shows.
+const root=document.documentElement,shades=document.querySelectorAll('.shade');
+function showShade(){for(const button of shades)button.setAttribute('aria-pressed',root.classList.contains('night'))}
+for(const button of shades)button.onclick=()=>{
+  send(root.classList.toggle('night')?'night':'day');
+  showShade();
+};
+showShade();
 send('init');
