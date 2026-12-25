@@ -86,7 +86,12 @@ assert(await page.locator('#driveError').isHidden());
 const photo=await page.locator('#photo').boundingBox();
 await page.mouse.click(photo.x+photo.width*.75,photo.y+photo.height*.33);
 await page.locator('#drawer').waitFor({state:'visible'});
-await page.locator('#close').click();
+assert(await page.locator('#close').isHidden());
+assert(await page.locator('#docs').isHidden());
+await page.keyboard.press('Escape');
+assert(await page.locator('#drawer').isVisible());
+await page.locator('#addProject button').click();
+await page.locator('#drawer').waitFor({state:'hidden'});
 await page.locator('#docs').focus();await page.keyboard.press('Enter');
 assert(await page.locator('#docs small').textContent());
 await page.evaluate(()=>{
@@ -150,7 +155,7 @@ assert(await page.locator('#projectUndo').isVisible());
 await shot('undo');
 const undo=await page.locator('#projectUndo').boundingBox();
 assert(undo.x>=0&&undo.x+undo.width<=width,'undo fits');
-if(width>670)assert(Math.abs(undo.x-hint.x)<1&&undo.x+undo.width<=width/2,'shared hint placement');
+assert(Math.abs(undo.x+undo.width/2-width/2)<1,'undo centred');
 assert(await page.evaluate(()=>getComputedStyle(document.querySelector('#undoRemove i')).fontFamily.includes('Italic')));
 await page.locator('#undoRemove').click();
 assert(await page.locator('#projectUndo').isHidden());
@@ -159,7 +164,20 @@ assert(await page.locator('.project').nth(2).getByText('Daybreak').isVisible());
 await drawer.evaluate(d=>d.scrollTop=d.scrollHeight);
 const end=await page.locator('.project-entry').last().boundingBox();
 assert(end.y>=0&&end.y+end.height<=height+1,'last project reachable');
-await page.keyboard.press('Escape');await page.locator('#archive').click();
+await drawer.evaluate(d=>d.scrollTop=d.scrollHeight);await shot('add');
+await newProject.click();assert(await page.locator('.intro').isVisible());
+await page.locator('#startHome').click();assert(await drawer.isVisible());
+const all=await page.evaluate(()=>{
+  const kept=[...document.querySelector('#projectList').childNodes],seen=[];
+  for(const n of [1,0]){
+    window.accept('projects',[{key:'1',title:'Harbour',episodes:1,checks:0,tracks:3,stamp:'25 Dec 2026 · 09:28',indexed:true}].slice(0,n));
+    seen.push(getComputedStyle(document.querySelector('.left')).visibility);
+  }
+  document.querySelector('#projectList').replaceChildren(...kept);
+  return seen;
+});
+assert.deepEqual(all,['hidden','visible'],'one project is enough, none brings the welcome back');
+await drawer.evaluate(d=>d.scrollTop=0);
 await page.locator('.project').first().click();await shot('board');
 await page.evaluate(()=>{
   const p=(title,more)=>({key:title,title,episodes:9,checks:0,tracks:23,stamp:'25 Dec 2026 · 09:28',indexed:false,...more});
@@ -412,8 +430,8 @@ await page.locator('#reset').click();await page.waitForTimeout(250);assert(await
 assert(await page.locator('#drawer').isVisible());
 await page.locator('.project').first().click();await page.waitForTimeout(250);
 await page.locator('#home').click();await page.waitForTimeout(250);
-assert(await page.locator('#drawer').isHidden());
-assert(await page.locator('#archive').isVisible());
+assert(await page.locator('#drawer').isVisible());
+assert(await page.locator('.left .intro').isHidden());
 assert.deepEqual(errors,[]); console.log('passed',width);await page.close();
 }
 }finally{await browser.close()}
