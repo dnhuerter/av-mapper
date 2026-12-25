@@ -4,12 +4,12 @@ const send=action=>window.webkit?.messageHandlers.av.postMessage(action);
 const start=byId('start'), board=byId('board'), plot=byId('plot');
 let current, view='time', messageTimer;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-const fmt=seconds=>{
-  const mins=Math.round(seconds/60);
-  if(!seconds)return '–';
-  if(!mins)return '<1 min';
-  return mins>=60?Math.floor(mins/60)+' h '+String(mins%60).padStart(2,'0')+' min':mins+' min';
+// Every length and position reads HH:MM:SS.
+const clock=s=>{
+  s=Math.max(0,Math.floor(s));
+  return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
 };
+const fmt=seconds=>seconds?clock(seconds):'–';
 function day(s){
   if(!s)return '–';
   const date=s instanceof Date?s:new Date(s.slice(0,10)+'T12:00:00');
@@ -325,11 +325,6 @@ function showPlot(which){
 const episode=byId('episode'), listing=byId('listing');
 let details=new Map(), exporting=false, waiting, opened, returnTarget, slide;
 
-const clock=s=>{
-  s=Math.max(0,Math.floor(s));
-  const h=Math.floor(s/3600),rest=[Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
-  return h?h+':'+rest:rest;
-};
 const icons={
   audio:'M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14M22 10v4',
   video:'M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5',

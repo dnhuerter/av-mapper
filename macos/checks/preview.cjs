@@ -229,7 +229,7 @@ assert.notEqual(await page.getByRole('slider').getAttribute('aria-valuenow'),'40
 await page.getByRole('button',{name:/Click for the next one/}).click();
 assert.equal(await page.getByRole('slider').getAttribute('aria-valuenow'),'400');
 assert.equal(await page.locator('#transcript [aria-current] .off').textContent(),'Let me take that again.');
-await page.getByRole('button',{name:/^06:40 – said/}).focus();
+await page.getByRole('button',{name:/^00:06:40 – said/}).focus();
 assert.match(await page.locator('#offScript').textContent(),/not in the script: “Let me take that again/);
 await page.keyboard.press('Enter');
 assert.equal(await page.locator('#transcript [aria-current]').getByText('Let me take that again.').count(),1);
@@ -332,7 +332,7 @@ assert.equal(await page.locator('#episodeTitle').textContent(),'On the coast');
 await page.keyboard.press('Escape');
 await moments.nth(4).click();
 assert.equal(await active.textContent(),'Take 1.wav');
-assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 · 30:00','Take 2 · 20:50']);
+assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 · 00:30:00','Take 2 · 00:20:50']);
 await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
