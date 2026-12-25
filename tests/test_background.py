@@ -201,6 +201,28 @@ class BackgroundTest(unittest.TestCase):
         state = background.status(folder, folder)
         self.assertEqual((state["active"], state["total"], state["done"]), (True, 1, 0))
 
+    def test_documents_on_drive_with_recordings_on_the_mac(self):
+        """Waits while Drive is away, reads the recordings where they are and the documents from Drive."""
+        documents, seen = Path("drive:made-up-folder"), []
+        cache = background.FOLDERS / background.folder_key(self.project, documents)
+
+        def one(command, env=None, **_):
+            if command[0] != "launchctl":
+                seen.append(env)
+                cache.mkdir(parents=True, exist_ok=True)
+                ids = [f"file:{self.project / n}" for n in ("a.wav", "b.wav")]
+                (cache / "seen_recordings.json").write_text(json.dumps({"seen_ids": ids}))
+            return CompletedProcess([], 0)
+        with mock.patch.object(c, "get_drive_service"), mock.patch.object(c, "walk", side_effect=[OSError, []]), \
+                mock.patch.object(background.subprocess, "run", one):
+            background.run(self.project, documents)
+        background.time.sleep.assert_called_once_with(60)
+        env = seen[0]
+        self.assertEqual((env["AVMAPPER_LOCAL_ONLY"], env["AVMAPPER_DRIVE_DOCUMENTS"], env["AVMAPPER_SOURCES"], env["AVMAPPER_PROJECT_DIR"]),
+                         ("1", "made-up-folder", str(self.project), str(self.project)))
+        self.assertNotIn("AVMAPPER_TEMPORARY_COPIES", env)
+        self.assertEqual(background.status(self.project, documents)["total"], 2)
+
     def test_drive_folder_without_access_is_refused_at_the_start(self):
         folder = Path("drive:made-up-folder")
         with mock.patch.object(c, "WHISPER_VENV_PYTHON", self.project), mock.patch.object(c, "KEY_FILE", self.base / "none"), \

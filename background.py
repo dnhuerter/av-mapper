@@ -2,6 +2,7 @@
 
 python3 background.py <recordings> [documents]   (one folder is enough if both are in it)
 python3 background.py drive:<folder id>          a Google Drive folder with everything in it
+python3 background.py <recordings> drive:<folder id>       recordings on the Mac, documents on Drive
 python3 background.py --status <recordings> [documents]   how far it is, as JSON for the Mac app
 python3 background.py --stop <recordings> [documents]     stop here, a later start goes on from this point
 
@@ -35,8 +36,11 @@ PAUSE = 150  # seconds between runs; sources.SETTLE leaves out files that were s
 
 
 def settings(recordings: Path, documents: Path, cache: Path, edit: Path, name: str) -> dict:
-    """Environment for a check_new_recordings.py run on local folders only, with an index of its own."""
-    return {"AVMAPPER_LOCAL_ONLY": "1", "AVMAPPER_SOURCES": str(recordings), "AVMAPPER_PROJECT_DIR": str(documents),
+    """Environment for a check_new_recordings.py run on local folders only, with an index of its own.
+    Documents may be on Drive. Then the ones next to the recordings count as well."""
+    drive = drive_id(documents)
+    return {"AVMAPPER_LOCAL_ONLY": "1", "AVMAPPER_SOURCES": str(recordings), "AVMAPPER_DRIVE_DOCUMENTS": drive,
+            "AVMAPPER_PROJECT_DIR": str(recordings if drive else documents),
             "AVMAPPER_PROJECT_NAME": name, "AVMAPPER_CACHE_DIR": str(cache),
             "AVMAPPER_STATE_FILE": str(cache / "seen_recordings.json"),
             "AVMAPPER_FEEDBACK_STATE_FILE": str(cache / "feedback_state.json"),
@@ -92,11 +96,11 @@ def folder_key(recordings: Path, documents: Path) -> str:
 
 def start(recordings: Path, documents: Path) -> None:
     import check_new_recordings as c
-    drive = drive_id(recordings) if recordings == documents else ""
-    for folder in () if drive else (recordings, documents):
+    drive = drive_id(documents)
+    for folder in {recordings, documents} - ({documents} if drive else set()):
         if not folder.is_dir() or ";" in str(folder):  # ";" separates folders in AVMAPPER_SOURCES
             sys.exit(f"Not a usable folder: {folder}")
-    if any(own.resolve().is_relative_to(recordings) for own in (c.SCHNITT_DIR, EDITS)):
+    if not drive_id(recordings) and any(own.resolve().is_relative_to(recordings) for own in (c.SCHNITT_DIR, EDITS)):
         sys.exit("This folder contains avmapper's own editing folder. Choose the folder with the recordings in it.")
     if not c.WHISPER_VENV_PYTHON.exists():
         sys.exit("Transcription is not set up: .venv-whisper is missing (docs/setup.md, step 1)")
@@ -184,7 +188,7 @@ def run(recordings: Path, documents: Path) -> None:
     subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])  # no idle sleep on mains power, normal sleep on battery
     left, tries = None, 0
     while tries < TRIES:
-        while recordings_in(recordings, cache) is None:
+        while any(recordings_in(folder, cache) is None for folder in {recordings, documents}):
             time.sleep(60)
         with index_lock(FOLDERS):
             failed = subprocess.run([sys.executable, str(BASE / "check_new_recordings.py")], cwd=BASE, env=env).returncode

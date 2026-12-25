@@ -331,7 +331,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         set { prefs.set(newValue,forKey:"transcribing") }
     }
     func canTranscribe(_ paths:[String]) -> Bool {
-        paths.count==2 && (!paths[0].hasPrefix("drive:") || paths[0]==paths[1]) && prefs.string(forKey:"archive") != nil
+        paths.count==2 && prefs.string(forKey:"archive") != nil
     }
     func background(_ flags:[String],_ paths:[String],done:@escaping(Bool,[String:Any]?,String)->Void) {
         guard let archive=prefs.string(forKey:"archive") else{return}

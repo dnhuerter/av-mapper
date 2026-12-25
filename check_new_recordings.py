@@ -124,6 +124,7 @@ if SHARED_FOLDER_ID:
 LOCAL_ONLY = os.environ.get("AVMAPPER_LOCAL_ONLY") == "1"
 if LOCAL_ONLY:
     RECORDINGS_FOLDER_ID = SCRIPTS_FOLDER_ID = RECORDINGS_DIR = PROJECT_FOLDER_ID = ALLOWED_UPLOADER_EMAIL = PROJECT_TITLE = ""
+    PROJECT_FOLDER_ID = os.environ.get("AVMAPPER_DRIVE_DOCUMENTS", "")  # documents on Drive, recordings on the Mac
 
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]  # avmapper never changes anything in Drive
 AUDIO_EXTENSIONS = {".aac", ".m4a", ".mp3", ".ogg", ".opus", ".oga", ".wav", ".aiff", ".flac"}
@@ -1388,7 +1389,7 @@ def scan() -> None:
     state = load_seen_state()
     load_feedback_state()
     resend_mails()
-    service = None if LOCAL_ONLY else get_drive_service()
+    service = None if LOCAL_ONLY and not PROJECT_FOLDER_ID else get_drive_service()
     audio_items, scripts, mounted = gather_sources(service)
     seen_ids = set(state.get("seen_ids", []))
     script_texts = []
