@@ -472,8 +472,14 @@ function openEpisode(row,track,origin){
     byId('all').focus({preventScroll:true});
   }
   stopPlayback();
-  const muted=opened?.track&&track&&sameSession(opened.track,track)?opened.muted:new Set();
-  opened={row,track,time:0,playing:false,muted,together:false};
+  const before=opened;
+  opened={row,track,time:0,playing:false,muted:new Set(),together:false};
+  // Another track of the same recording shows the same stretch and moment, also when it started at another time.
+  if(before?.track&&track&&sameSession(before.track,track)){
+    const {tracks}=sessionAxis(before.track,detailOf(before.track));
+    const time=tracks[0].start+before.time-tracks.find(t=>t.track===track).start;
+    Object.assign(opened,{muted:before.muted,zoom:before.zoom,time:Math.max(0,Math.min(track.seconds||0,time))});
+  }
   episode.scrollTop=0;
   byId('all').lastChild.textContent=current.title;
   byId('episodeMeta').textContent=[row.code,day(track?.date||row.date)].filter(t=>t&&t!=='–').join(' · ');
