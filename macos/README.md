@@ -44,7 +44,7 @@ Click the waveform, a track, the script bar, a transcript paragraph or a red poi
 
 Waveform, facts and transcript are read when a recording is opened and are never saved in the summary. Waveforms are decoded locally with afconvert and need the original to be connected. Transcripts and sound values come from the takemap index, so a folder preview only shows the waveform and format.
 
-The app starts dark, in the colours of the project list. The half-filled circle at the top switches to light and back, and the app remembers the choice. The project list is always dark.
+Projects open dark, in the colours of the project list. The half-filled circle at the top switches them to light and back, and the app remembers the choice. The start page is always cream, the project list always dark.
 
 The left and right arrow keys step through the recordings, one take at a time. Click the project name at the top or press Escape to return. Click the takemap wordmark to go home or Switch project to open the project list.
 

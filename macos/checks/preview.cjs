@@ -52,12 +52,6 @@ async function shot(name){
  await page.screenshot({path:'checks/'+name+width+'.png',fullPage:true});
 }
 await shot('start');
-const colours=()=>page.evaluate(()=>['.left h1','#drawer'].map(s=>getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.body).backgroundColor));
-const day=await colours(),shade=page.locator('#start .shade');
-await shade.click();await shot('night');
-assert.equal(await shade.getAttribute('aria-pressed'),'true');
-assert.deepEqual(await colours(),['rgb(243, 240, 231)',day[1],'rgb(22, 22, 20)'],'dark page, unchanged project list');
-await shade.click();assert.deepEqual(await colours(),day,'back to light');
 assert.equal(await page.locator('#docs svg,#audio svg').count(),0);
 assert.equal(await page.locator('.left #archive').count(),0);
 const newProject=page.getByRole('button',{name:'New project',exact:true});
@@ -185,6 +179,12 @@ const all=await page.evaluate(()=>{
 assert.deepEqual(all,['hidden','visible'],'one project is enough, none brings the welcome back');
 await drawer.evaluate(d=>d.scrollTop=0);
 await page.locator('.project').first().click();await shot('board');
+const colours=()=>page.evaluate(()=>['#start','#drawer','#board'].map(s=>getComputedStyle(document.querySelector(s)).color));
+const day=await colours(),shade=page.locator('#overview .shade');
+await shade.click();await shot('night');
+assert.equal(await shade.getAttribute('aria-pressed'),'true');
+assert.deepEqual(await colours(),[day[0],day[1],'rgb(243, 240, 231)'],'dark project, start page and list as before');
+await shade.click();assert.deepEqual(await colours(),day,'back to light');
 await page.evaluate(()=>{
   const p=(title,more)=>({key:title,title,episodes:9,checks:0,tracks:23,stamp:'25 Dec 2026 · 09:28',indexed:false,...more});
   const run=(done,total)=>({transcription:{available:true,active:true,done,total}});

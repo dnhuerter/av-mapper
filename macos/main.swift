@@ -123,7 +123,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     var shown=(project:false,dark:false)
     func backdrop(_ project:Bool,dark:Bool=false){
         shown=(project,dark)
-        if dark || prefs.bool(forKey:"night") {
+        if dark || project && prefs.bool(forKey:"night") {
             window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
             window.appearance=NSAppearance(named:.darkAqua)
             return
@@ -272,6 +272,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
             backdrop(true,dark:true)
         case "red":
             backdrop(true)
+        case "cream":
+            backdrop(false)
         case "night","day":
             prefs.set(action=="night",forKey:"night")
             backdrop(shown.project,dark:shown.dark)
