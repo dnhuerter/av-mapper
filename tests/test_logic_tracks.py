@@ -1,7 +1,9 @@
 """Microphones recorded in Logic: the time sits behind the audio, without the pad byte that ffprobe expects."""
+import json
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos" / "core"))
 import detection  # noqa: E402
@@ -38,3 +40,15 @@ def test_opened_folder_bundles_microphones_but_not_takes(tmp_path, monkeypatch):
     assert session["Mic_1#02"] == session["Mic_2#02"] != session["Mic_1#04"] == session["Mic_2#04"] != ""
     assert session["Memo"] == session["Mic_1#04 copy"] == session["Mic_2#04 Kopie"] == ""  # a copy is no microphone
     assert sorted(r["count"] for r in data["rows"]) == [1, 6]  # both takes stay in one entry
+
+
+def test_file_never_closed_shows_the_length_that_is_there(tmp_path, monkeypatch):
+    logic_wav(tmp_path / "a.wav", "13:33:10", samples=48000 * 5)
+    answer = {"format": {"duration": "44389.717333"},  # Logic's placeholder until the file is closed
+              "streams": [{"codec_type": "audio", "codec_name": "pcm_s24le", "bit_rate": "1152000"}]}
+    monkeypatch.setattr(detection.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=json.dumps(answer)))
+    info = detection.probe(tmp_path / "a.wav")
+    assert (round(info["duration_s"]), info["unclosed"]) == (5, True)
+    answer["format"]["duration"] = "5.0"
+    info = detection.probe(tmp_path / "a.wav")
+    assert (info["duration_s"], info["unclosed"]) == (5.0, False)

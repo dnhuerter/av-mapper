@@ -52,6 +52,12 @@ class ChainTest(unittest.TestCase):
         reps = [rep("ZOOM0001_Tr1.WAV", "2026-12-01T10:00:00", 1800), rep("ZOOM0002_Tr1.WAV", "2026-12-01T10:40:00", 600)]
         self.assertEqual(len(chain_takes(group_sessions(reps), reps)), 2)  # 10 min break and a clean ending: two takes
 
+    def test_next_script_is_a_take_of_its_own(self):
+        reps = [dict(rep("a_1#02.wav", "2026-12-01T10:00:00", 1800, cut=True), script="One.gdoc"),
+                dict(rep("a_1#04.wav", "2026-12-01T10:30:10", 1800), script="Two.gdoc")]
+        self.assertEqual(len(chain_takes(group_sessions(reps), reps)), 2)
+        self.assertEqual(len(chain_takes(group_sessions(reps), [dict(r, script="One.gdoc") for r in reps])), 1)
+
     def test_no_clock_next_number_and_cut_off(self):
         reps = [rep("DR0000_0001.WAV", "2026-12-01", 900, device="tascam", cut=True),
                 rep("DR0000_0002.WAV", "2026-12-01", 300, device="tascam")]

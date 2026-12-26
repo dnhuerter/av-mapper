@@ -158,13 +158,19 @@ def probe(path: Path) -> dict:
         return {}
     fmt = data.get("format") or {}
     audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
+    seconds, unclosed = float(fmt["duration"]) if fmt.get("duration") else None, False
+    if seconds and (audio.get("codec_name") or "").startswith("pcm") and int(audio.get("bit_rate") or 0):
+        there = path.stat().st_size * 8 / int(audio["bit_rate"])  # never closed: the header holds a placeholder, 12 hours for a few seconds
+        if there < seconds * 0.99 - 1:
+            seconds, unclosed = there, True
     tags = {**own, **{k.lower(): v for k, v in (fmt.get("tags") or {}).items()}}
     return {
         "codec": audio.get("codec_name"),
         "sample_rate": int(audio["sample_rate"]) if audio.get("sample_rate") else None,
         "channels": audio.get("channels"),
         "bit_rate": int(fmt["bit_rate"]) if fmt.get("bit_rate") else None,
-        "duration_s": round(float(fmt["duration"]), 2) if fmt.get("duration") else None,
+        "duration_s": round(seconds, 2) if seconds is not None else None,
+        "unclosed": unclosed,
         "video": any(s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
                      for s in data.get("streams") or []),  # cover art in an M4A is no video
         "tags": tags,
@@ -340,6 +346,39 @@ def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -
             "reason": {"code": "file_name", "score": round(best_score, 2), "words": words}}
 
 
+# shortcut: measured on one project (12 matches with 425 to 1948 sequences, all others 19 or fewer), check on the next ones
+SPOKEN_MIN = 200
+
+
+def match_spoken(audio_name: str, segments: list[dict] | None, scripts: list[dict]) -> dict | None:
+    """The script that was read, by the sequences of five words the transcript shares with it. For names that say nothing.
+    scripts: with their "text". "also": a second script read in the same recording. None if nothing was clearly read."""
+    grams = lambda text: set(zip(*(re.findall(r"[^\W_]+", text.casefold())[i:] for i in range(5))))  # noqa: E731
+    heard, key = grams(" ".join(s.get("text") or "" for s in segments or [])), episode_key(audio_name)
+    if len(heard) < SPOKEN_MIN:
+        return None
+    fits = []
+    for s in scripts:
+        other = episode_key(s.get("name", ""))
+        if key and other and any(None not in (a, b) and a != b for a, b in zip(key, other)):
+            continue  # the name says a different show or episode
+        if len(hits := heard & grams(s.get("text") or "")) >= SPOKEN_MIN:
+            fits.append((hits, s))
+    if not fits:
+        return None
+
+    def most_read(fits: list) -> tuple:
+        top = max((hits for hits, _ in fits), key=len)  # versions of a script share its passages: take the one ready to record
+        return max((f for f in fits if len(f[0] & top) >= 0.95 * len(top)),
+                   key=lambda f: (script_rank(f[1].get("folder", "") + f[1]["name"]), len(f[0])))
+
+    found, best = most_read(fits)
+    # another version shares most of its words with the best one, a second script hardly any
+    rest = [(hits - found, s) for hits, s in fits if len(hits - found) >= max(SPOKEN_MIN, len(hits) / 2)]
+    return {"script": best, "stage": "C", "score": 1.0, "reason": {"code": "spoken", "sequences": len(found)},
+            "also": most_read(rest)[1]["name"] if rest else None}
+
+
 FIDELITY_MIN = 0.5  # transcript follows the script at least this much: content confirms the match
 
 
@@ -347,8 +386,9 @@ def confidence(rep: dict, planned: bool = False) -> tuple[str, list[str]]:
     """Stage A-D from independent signals. Name and folder count as one signal (same person names both).
     planned = a production plan entry matches date/people. A = plan and content agree, B = two signals,
     C = one signal, D = none or a tie between scripts."""
-    signals = [s for s, ok in (("name", bool(rep.get("script"))),
-                               ("content", (rep.get("script_fidelity") or 0) >= FIDELITY_MIN),
+    spoken = (rep.get("reason") or {}).get("code") == "spoken"
+    signals = [s for s, ok in (("name", bool(rep.get("script")) and not spoken),
+                               ("content", spoken or (rep.get("script_fidelity") or 0) >= FIDELITY_MIN),
                                ("plan", planned)) if ok]
     if (rep.get("reason") or {}).get("code") == "tie":
         return "D", signals
@@ -935,6 +975,9 @@ def _continues(a: list[dict], b: list[dict]) -> bool:
     # A reset recorder counter is not evidence that the next folder continues this take.
     if {r["file"].casefold() for r in a} & {r["file"].casefold() for r in b}:
         return False
+    read = [{r["script"] for r in part if r.get("script")} for part in (a, b)]
+    if all(read) and not read[0] & read[1]:
+        return False  # the next script right after the first is a take of its own
     cut = any(r.get("cut_off") for r in a)
     sa, sb = [s for s in map(_span, a) if s], [s for s in map(_span, b) if s]
     if sa and sb:
@@ -992,6 +1035,8 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
     lv = levels(audio_path)
     when, when_src = recorded_at(audio_path.name, info)
     match = match_script(audio_path.name, scripts)
+    if not match["script"]:
+        match = match_spoken(audio_path.name, segments, scripts) or match
     rep = {
         "file": audio_path.name,
         "source_type": kind,
@@ -1026,6 +1071,10 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "_path": str(audio_path),  # for the double-ender alignment
     }
     rep["tips"] = tips(rep)
+    if match.get("also"):
+        rep["tips"].append({"code": "second_script", "script": match["also"]})
+    if info.get("unclosed"):
+        rep["tips"].append({"code": "unclosed", "seconds": round(rep["duration_s"])})
     return rep
 
 
