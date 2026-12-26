@@ -393,24 +393,22 @@ button.file:hover{background:rgb(var(--tint)/.1)}
 .region{position:absolute;inset-block:0;border-radius:6px;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat,rgb(var(--tint)/.05)}
 .track.active .region{background-color:var(--raised);border:1px solid var(--ink)}
 .track.active .clip{color:var(--wave)}
-#episode #together{margin-right:auto;font-size:12px;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 9px}
-#episode #together:hover{border-color:var(--ink)}
-#episode.together #together{background:var(--red);border-color:var(--red);color:var(--paper)}
-/* Tracks recorded together sit in one frame, in red and filled while they play together. The shown one has the darker waveform. */
+/* Tracks recorded together sit in one frame. A click chooses all of them, the frame is red and filled while they play. The shown one has the darker waveform. */
 #lanes{padding:0 5px 5px;margin:0 -5px -5px;isolation:isolate}
 .partner{position:relative;overflow:visible}
-.partner::before{content:'';position:absolute;inset:0 -5px -5px;border:solid var(--ink);border-width:0 1px;background:var(--raised);pointer-events:none;z-index:-1}
+.partner::before{content:'';position:absolute;inset:0 -5px -5px;border:solid var(--line);border-width:0 1px;background:var(--raised);pointer-events:none;z-index:-1}
 .partner.group:not(.first)::before{top:-22px}
 .partner.first::before{border-top-width:1px;border-radius:9px 9px 0 0;top:-5px}
 .partner.last::before{border-bottom-width:1px;border-radius:0 0 9px 9px}
 .partner.last+.script{margin-top:12px}
 .track.partner .region{background-color:rgb(var(--tint)/.05);border:0}
-.together .partner::before{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,var(--paper));border-inline-width:2px}
-.together .partner.first::before{border-top-width:2px}
-.together .partner.last::before{border-bottom-width:2px}
+.together .partner::before{border-color:var(--ink)}
+.together.playing .partner::before{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,var(--paper));border-inline-width:2px}
+.together.playing .partner.first::before{border-top-width:2px}
+.together.playing .partner.last::before{border-bottom-width:2px}
 /* What the ear follows is below, so the waveform above steps back. */
 .together .part.active .envelope{opacity:.35}
-.alone .part.active{box-shadow:0 0 0 2px var(--red)}
+.alone.playing .part.active{box-shadow:0 0 0 2px var(--red)}
 .together .partner .clip{color:var(--wave)}
 .together .part.active{box-shadow:0 0 0 1px var(--line)}
 #episode .track-body i{position:absolute;top:14px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}

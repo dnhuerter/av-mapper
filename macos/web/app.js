@@ -649,7 +649,9 @@ function makeSeekable(part,track){
   part.onclick=e=>{
     const box=part.getBoundingClientRect();
     const [a,b]=opened.zoom||[0,track.seconds],own=opened.zoom?axisOf().start:0;
+    opened.together=false;
     seek(a+(e.clientX-box.left)/box.width*(b-a)-own);
+    drawListening();
   };
   part.onkeydown=e=>{
     const way={ArrowLeft:-1,ArrowRight:1}[e.key],[a,b]=opened.zoom||[0,Infinity];
@@ -680,7 +682,6 @@ function togglePlayback(){
   if(playing)return send('pause');
   moveTo(time);
   opened.follow={};
-  opened.together=false;
   startPlayer(time>=track.seconds-.5?0:time);
 }
 // The shown file alone, or all synced tracks of the recording, each with its start relative to the shown one.
@@ -692,19 +693,21 @@ function startPlayer(time){
 }
 const isTogether=t=>!t.other&&!!t.by;
 const sendMuted=()=>send('mute:'+(opened.together?[...opened.muted].join(','):''));
-// The space bar always plays the shown file. Hearing it among the other tracks has a button of its own.
-function playTogether(){
-  if(opened.playing&&opened.together)return send('pause');
+// A click on the tracks chooses all of them and plays them from there. Where the shown one has no sound, another takes over.
+function playTogether(time){
+  const {tracks}=sessionAxis(opened.track,detailOf(opened.track)),has=t=>t.start<=time&&time<t.end;
+  const lead=has(tracks[0])?tracks[0]:tracks.find(t=>isTogether(t)&&has(t))||tracks[0];
+  if(lead!==tracks[0])openEpisode(opened.row,lead.track);
   opened.together=true;
-  opened.follow={};
-  startPlayer(opened.time>=opened.track.seconds-.5?0:opened.time);
+  seek(time-lead.start);
+  if(!opened.playing)startPlayer(opened.time);
 }
-// The red frame shows what plays: the waveform above or all tracks that play together.
+// The frame shows what is chosen, the waveform above or all tracks that belong together. It is red while that plays.
 function drawListening(){
-  const button=byId('together'),on=!!button&&opened.together&&opened.playing;
+  const on=opened.together&&!!byId('lanes').querySelector('.partner');
   episode.classList.toggle('together',on);
-  episode.classList.toggle('alone',!!opened.playing&&!on);
-  if(button)button.textContent=on?'❚❚ Pause':'▶ Play together';
+  episode.classList.toggle('alone',!on);
+  episode.classList.toggle('playing',!!opened.playing);
 }
 function receivePlayback(info){
   if(info.id!==opened?.track?.id)return;
@@ -901,7 +904,7 @@ function drawTracks(){
   }
   for(let i=0;i<5;i++)scale.append(element('span',exact(from+(to-from)*i/4)));
   area.append(scale);
-  function lane(name,fill,cls='',other,sound){
+  function lane(name,fill,cls='',other,sound,together){
     const line=element('div',undefined,'track '+cls),body=element('div',undefined,'track-body');
     line.setAttribute('role','group');
     line.setAttribute('aria-label',name);
@@ -911,9 +914,19 @@ function drawTracks(){
     body.onclick=e=>{
       if(e.target.closest('button'))return;
       const box=body.getBoundingClientRect(),[a,b]=opened.zoom||[0,full],time=a+(e.clientX-box.left)/box.width*(b-a);
+      if(together)return playTogether(time);
       if(other)openEpisode(row,other.track);
       seek(time-(other||tracks[0]).start);
     };
+    if(together){
+      body.title='Click to hear all tracks together';
+      if(!area.querySelector('[role=button]')){
+        body.tabIndex=0;
+        body.setAttribute('role','button');
+        body.setAttribute('aria-label','Hear all tracks together');
+        body.onkeydown=e=>{if(e.key==='Enter'&&e.target===body)playTogether(own+opened.time)};
+      }
+    }
     if(sound){
       const mute=element('button','M','mute mono');
       mute.title='Mute this track';
@@ -935,13 +948,6 @@ function drawTracks(){
     return node;
   };
   const own=tracks[0].start,order=laneTracks(track),several=isTogether(tracks[0])&&tracks.filter(isTogether).length>1;
-  if(several&&info.playable){
-    const play=element('button',undefined,'mono');
-    play.id='together';
-    play.title='Hear this recording with the other tracks, from the same position';
-    play.onclick=playTogether;
-    head.querySelector('h3').after(play);
-  }
   let audio=false;
   for(const x of tracks.toSorted((a,b)=>order.indexOf(a.track)-order.indexOf(b.track))){
     const {track:t,start,end,other}=x,d=detailOf(t);
@@ -960,7 +966,7 @@ function drawTracks(){
       if(other||tracks.filter(t=>!t.other).length<2||!info.session)return;
       // A gated microphone is silent in every pause, so only stretches of 3 s without any signal count.
       for(const [a,b] of d.silent||[])missing(start+a,start+b,'No signal '+clock(start-base+a)+' to '+clock(start-base+b));
-    },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(audio&&t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id);
+    },(t===track?'active':'')+(several&&isTogether(x)?' partner':'')+(audio&&t.video?' group':''),other&&x,several&&isTogether(x)&&detailOf(t).playable&&t.id,several&&info.playable&&isTogether(x));
     audio=!t.video;
   }
   if(row.script){
