@@ -2,7 +2,7 @@
 
 **The production memory for big audio projects.** Before anyone opens the DAW, takemap turns a mountain of raw recordings into a searchable, edit-ready production map, without moving or changing a single original.
 
-Formerly avmapper. The repository, settings (`AVMAPPER_...`), folders and background jobs keep the old name for now, so existing setups go on running.
+Formerly avmapper. Settings (`AVMAPPER_...`), folders and background jobs keep the old name for now, so existing setups go on running.
 
 ![One recording in the Mac app: sound values and files on the left, waveform and parallel tracks in the middle, transcript with script match on the right](docs/mac-app.png)
 
