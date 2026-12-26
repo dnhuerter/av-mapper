@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import background  # noqa: E402
 import check_new_recordings as c  # noqa: E402
+import report_mail  # noqa: E402
 
 
 class BackgroundTest(unittest.TestCase):
@@ -109,6 +110,11 @@ class BackgroundTest(unittest.TestCase):
         title, text = background.notify_macos.call_args.args
         self.assertIn("is transcribed", title)
         self.assertIn("2 recordings could not be transcribed", text)
+
+    def test_mail_says_why_transcripts_are_missing_after_a_crash(self):
+        for lang, words in (("en", "sorting them stopped"), ("de", "beim Zuordnen gab es einen Fehler")):
+            self.assertIn(words, report_mail.folder_text("Show", 3, 3, 3, True, lang)[1])
+            self.assertNotIn(words, report_mail.folder_text("Show", 3, 2, 1, True, lang)[1])
 
     def test_new_recordings_start_a_finished_folder_again(self):
         self.runs(["a.wav"], ["a.wav"], ["a.wav"])  # b.wav is damaged

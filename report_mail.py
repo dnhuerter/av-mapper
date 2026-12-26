@@ -71,6 +71,8 @@ TEXT = {
         "folder_empty": "[takemap · {name}] No recordings found",
         "folder_count": "{done} of {total} recordings are transcribed.",
         "folder_again": "{n} are still open. Start the folder again and I go on from there.",
+        "folder_unsorted": "All {total} recordings are transcribed, but sorting them stopped with an error. That is why the app "
+                           "does not show the transcripts yet. They are saved, nothing has to be transcribed again.",
         "folder_access": "Either the folder is empty or macOS does not let Python read it.",
         "stopped_subject": "[takemap] Run stopped",
         "stopped": "takemap stopped its run because of this problem:\n\n{reason}\n\n"
@@ -184,6 +186,8 @@ TEXT = {
         "folder_empty": "[takemap · {name}] Keine Aufnahmen gefunden",
         "folder_count": "{done} von {total} Aufnahmen sind transkribiert.",
         "folder_again": "{n} sind noch offen. Starte den Ordner noch einmal, dann mache ich dort weiter.",
+        "folder_unsorted": "Alle {total} Aufnahmen sind transkribiert, aber beim Zuordnen gab es einen Fehler. Deshalb zeigt die App "
+                           "die Transkripte noch nicht. Sie sind gespeichert, nichts muss neu transkribiert werden.",
         "folder_access": "Entweder ist der Ordner leer, oder macOS lässt Python ihn nicht lesen.",
         "stopped_subject": "[takemap] Lauf angehalten",
         "stopped": "takemap hat den Lauf wegen dieses Problems angehalten:\n\n{reason}\n\n"
@@ -357,7 +361,9 @@ def stopped_text(reason: str, lang: str = LANG) -> tuple[str, str]:
 def folder_text(name: str, total: int, done: int, left: int, stopped: bool, lang: str = LANG) -> tuple[str, str]:
     """Subject and body when a background folder ends (background.py). done: with a transcript, left: not indexed."""
     t = TEXT[lang]
-    if left or stopped:
+    if (left or stopped) and total and done == total:
+        key, lines = "folder_open", [t["folder_unsorted"].format(total=total)]
+    elif left or stopped:
         key, lines = "folder_open", [t["folder_count"].format(done=done, total=total), t["folder_again"].format(n=left)]
     elif not total:
         key, lines = "folder_empty", [t["folder_access"]]
