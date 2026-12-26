@@ -29,16 +29,6 @@ NOISE_FLOOR_MOBILE = float(os.environ.get("AVMAPPER_NOISE_FLOOR_MOBILE", "-40"))
 MOBILE_MAX_S = float(os.environ.get("AVMAPPER_MOBILE_MAX_S", "120"))  # longer than this: heads-up for broadcast use
 
 
-def duration(path: Path) -> float:
-    """Seconds of audio from the Mac's own afinfo, which needs no setup and reads only the header. 0 if unknown."""
-    try:
-        out = subprocess.run(["/usr/bin/afinfo", str(path)], timeout=6, capture_output=True, env={"LC_ALL": "C"}).stdout
-        found = re.search(rb"estimated duration:\s*([\d.]+)", out)
-        return float(found[1]) if found else 0
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return 0
-
-
 def noise_limit(kind: str | None) -> float:
     return {"studio": NOISE_FLOOR_STUDIO, "messenger": NOISE_FLOOR_MOBILE, "voice_memo": NOISE_FLOOR_MOBILE}.get(
         kind or "", NOISE_FLOOR_OTHER)

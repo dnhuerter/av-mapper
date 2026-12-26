@@ -372,14 +372,14 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     }
     // The view never gets a path, so only these values pass.
     func transcription(_ paths:[String]) -> [String:Any] {
-        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed","since","seconds"].contains($0.key) }
+        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed","since"].contains($0.key) }
         state["available"]=canTranscribe(paths)
         state["active"]=transcribing.contains(paths) || starting.contains(paths)
         state["failed"]=stalled.contains(paths)
         state["stopped"]=stopped.contains(paths)
         let entry=recent.first{ ($0["paths"] as? [String])==paths }
         state["missing"]=entry?["missing"]
-        if state["seconds"] as? Double ?? 0 == 0 {state["seconds"]=entry?["seconds"]}  // the run also reads files that the list leaves out
+        state["seconds"]=entry?["seconds"]
         return state
     }
     func transcribe(_ paths:[String]){
