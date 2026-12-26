@@ -883,7 +883,8 @@ def group_sessions(reports: list[dict]) -> list[dict]:
 
 def sync_session(tracks: list[dict]) -> dict:
     """Where each track sits under the longest one: offset and clock drift, by sound (analyse_audio.py --align)
-    where it can, else by the devices' clocks. Same device as the reference = same clock, offset 0."""
+    where it can, else by the devices' clocks. Same device as the reference = same clock, offset 0.
+    A camera only helps to line up: if there is a sound recorder, its longest track is the reference in the end."""
     ref = max(tracks, key=lambda r: r.get("duration_s") or 0)
     out = {track_key(ref): {"offset_s": 0.0, "drift_ms_per_h": 0, "by": "reference"}}
     for r in tracks:
@@ -903,6 +904,17 @@ def sync_session(tracks: list[dict]) -> dict:
             out[track_key(r)] = {"offset_s": a["offset_s"], "drift_ms_per_h": a.get("drift_ms_per_h") or 0, "by": "sound"}
         elif _span(r) and _span(ref):
             out[track_key(r)] = {"offset_s": round(_span(r)[0] - _span(ref)[0], 2), "drift_ms_per_h": 0, "by": "clock"}
+    lead = max((r for r in tracks if r.get("source_type") != "camera" and track_key(r) in out),
+               key=lambda r: r.get("duration_s") or 0, default=ref)
+    if ref.get("source_type") != "camera" or lead is ref:
+        return out
+    at = dict(out[track_key(lead)])
+    for s in out.values():  # t[camera] = offset + t[track] * (1 + drift), solved for the lead
+        s["offset_s"] = round((s["offset_s"] - at["offset_s"]) / (1 + at["drift_ms_per_h"] / 3_600_000), 2)
+        s["drift_ms_per_h"] -= at["drift_ms_per_h"]
+        if at["by"] == "clock" or s["by"] != "clock":  # only as sure as the weaker of the two steps
+            s["by"] = at["by"]
+    out[track_key(lead)]["by"] = "reference"
     return out
 
 
