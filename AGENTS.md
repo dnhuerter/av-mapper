@@ -30,7 +30,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `background.py` | One project folder, local or on Drive, in the background: launchd job, retries, notification and mail when it is done |
 | `testrun.py` | Test drive and its report |
 | `benchmarks/spoken.py`, `benchmarks/speak.py` | Test recordings with known mistakes, read by a real run; the synthetic voices behind them. Development only |
-| `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell |
+| `macos/core/` | Read-only data for the Mac app. `macos/web/` displays it, `macos/*.swift` is the shell, `macos/icon.py` draws the app icon |
 
 ## Where new code goes
 
