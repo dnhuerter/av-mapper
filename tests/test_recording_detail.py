@@ -265,6 +265,18 @@ def session(tmp_path, monkeypatch):
     return cache, list(archive)
 
 
+def test_sound_sets_the_start_of_the_axis(tmp_path):
+    sync = {"a": {"offset_s": 0.0, "by": "reference"}, "b": {"offset_s": -60.0, "by": "sound"}}
+    archive = {}
+    for key, name in (("a", "ZOOM0001.wav"), ("b", "MVI_0042.mp4")):
+        (tmp_path / key).mkdir()
+        (tmp_path / key / "avmapper_report.json").write_text(json.dumps(
+            {"file": name, "original": name, "recording_id": key, "session": {"id": "s", "sync": sync}}))
+        archive[name] = {"episode_dir": str(tmp_path / key), "session": "s"}
+    assert [t["offset"] for t in recording.in_sync(archive, "ZOOM0001.wav")] == [0, -60]
+    assert [t["offset"] for t in recording.in_sync({"MVI_0042.mp4": archive["MVI_0042.mp4"]}, "MVI_0042.mp4")] == [0]
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_session_axis_dropout_and_aaf(tmp_path, monkeypatch):
     aaf2 = pytest.importorskip("aaf2")

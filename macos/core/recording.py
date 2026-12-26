@@ -117,7 +117,8 @@ def session_tracks(archive, path):
 
 def in_sync(archive, path):
     """Place of every track on the session's time axis, and how it got there: by sound, by the devices' clocks,
-    on the same device, or unknown (then it is shown at the start and marked)."""
+    on the same device, or unknown (then it is shown at the start and marked). The axis starts with the sound,
+    a camera that ran before has a negative place."""
     members, group = session_tracks(archive,path)
     sync = group.get('sync') or {}
     out = []
@@ -127,7 +128,8 @@ def in_sync(archive, path):
             out.append(dict(id=ident(p),offset=found.get('offset_s') or 0,by=found.get('by') or '',part=found.get('part')))
         else:  # no sync at all means one device with one clock, see detection.group_sessions
             out.append(dict(id=ident(p),offset=0,by='' if sync or not report else 'device'))
-    start = min(t['offset'] for t in out)
+    sound = {ident(p) for p,t,_ in members if Path(p).suffix.lower() not in VIDEO and t.get('source')!='camera'}
+    start = min(t['offset'] for t in out if t['id'] in sound or not sound)
     return [dict(t,offset=round(t['offset']-start,2)) for t in out]
 
 

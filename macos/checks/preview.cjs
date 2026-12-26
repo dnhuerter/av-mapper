@@ -379,9 +379,9 @@ assert.deepEqual(await page.locator('#heads .state').allTextContents(),['Take 1 
 await page.locator('#lanes .track-body').nth(1).click();
 assert.equal(await active.textContent(),'Take 2.wav');
 
-// The space bar plays the shown file alone. Play together adds the synced tracks of its session, M mutes one there.
+// The space bar plays what is framed: the shown file, or after a click on the tracks all synced ones. M mutes one there.
 const sent=await page.evaluate(()=>{
-  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],frames=[],alone=[];
+  const [a,b]=opened.row.recordings,post=window.webkit.messageHandlers.av.postMessage,messages=[],states=[];
   a.session=b.session='s';
   openEpisode(opened.row,a);
   details.set(a.id,{...detailOf(a),playable:true,session:[{id:a.id,offset:0,by:'reference'},{id:b.id,offset:2.5,by:'sound'}]});
@@ -390,18 +390,21 @@ const sent=await page.evaluate(()=>{
   window.webkit.messageHandlers.av.postMessage=m=>{
     messages.push(m);
     if(/^(play|pause)/.test(m))accept('playback',{id:a.id,playing:m!=='pause',time:10});
-    frames.push(episode.classList.contains('together'));
-    alone.push(episode.classList.contains('alone'));
   };
   moveTo(10);
   const boxes=[...document.querySelectorAll('#lanes .region')].map(r=>[r.style.left,r.style.width].map(parseFloat));
-  const button=document.querySelector('#together'),mute=document.querySelectorAll('#lanes .mute')[1];
+  const lane=document.querySelector('#lanes .partner .track-body'),mute=document.querySelectorAll('#lanes .mute')[1];
+  const state=()=>states.push(['alone','together','playing'].filter(c=>episode.classList.contains(c)).join(' '));
+  const click=node=>{const box=node.getBoundingClientRect();node.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:box.left+box.width/2}));state()};
   mute.click();
-  togglePlayback();togglePlayback();
-  opened.time=10;button.click();
+  state();
+  togglePlayback();state();togglePlayback();state();
+  click(lane);
   mute.click();
-  button.click();
-  opened.time=10;togglePlayback();togglePlayback();
+  togglePlayback();state();togglePlayback();state();
+  click(document.querySelector('.part.active'));
+  togglePlayback();state();
+  const button=lane.getAttribute('aria-label'),sentBefore=messages.length;
   // Another track of the recording keeps zoom, stretch and moment: 20 s here are 17.5 s in the one that started 2.5 s later.
   details.get(b.id).session=detailOf(a).session;
   const show=()=>[opened.track.id,opened.time,opened.zoom,document.querySelector('#lanes .scale').textContent,byId('lanes').style.getPropertyValue('--now')];
@@ -412,11 +415,18 @@ const sent=await page.evaluate(()=>{
   zoomTo(null);
   detailOf(a).session[1].by='';
   drawTracks();
-  const unsynced=!!document.querySelector('#together');
+  const unsynced=!!document.querySelector('#lanes [role=button]');
+  detailOf(a).session[1].by='sound';
+  details.get(b.id).session=detailOf(a).session;
+  openEpisode(opened.row,b);
+  playTogether(1202.5+100);
+  const over=messages.at(-1);
+  togglePlayback();
+  messages.length=sentBefore;
   window.webkit.messageHandlers.av.postMessage=post;
   a.session=b.session=undefined;
   details.delete(a.id);details.delete(b.id);
-  return {switched,a:a.id,b:b.id,unsynced,frames,alone,boxes,messages};
+  return {switched,a:a.id,b:b.id,unsynced,states,button,over,boxes,messages};
 });
 assert.equal(sent.unsynced,false);
 const [first,second,again]=sent.switched;
@@ -443,10 +453,31 @@ const three=await page.evaluate(()=>{
   return {lanes,play:messages.at(-1)};
 });
 assert.deepEqual(three,{lanes:['a','b','c'],play:'play:a:10:b@5:c@-3'});
-assert.deepEqual(sent.alone,[false,false,true,false,false,false,false,false,false,true,false]);
-const alone='play:'+sent.a+':10';
-assert.deepEqual(sent.messages,['mute:','mute:',alone,'pause','mute:'+sent.b,alone+':'+sent.b+'@2.5','mute:','pause','mute:',alone,'pause']);
-assert.deepEqual(sent.frames,[false,false,false,false,false,true,true,false,false,false,false]);
+// Sound leads: a camera hangs below, also when it is listed first, and does not stretch the axis on either side.
+const camera=await page.evaluate(()=>{
+  const was=[ordered,opened],track=(id,seconds,video)=>({id,name:id,session:'s',seconds,video,row:0,date:'2026-01-16',code:''});
+  const [film,a,b]=ordered=[track('film',300,true),track('a',100),track('b',80)];
+  const session=[{id:'a',offset:0,by:'reference'},{id:'b',offset:5,by:'sound'},{id:'film',offset:-60,by:'sound'}];
+  opened={...opened,track:film,time:0,zoom:null};
+  const {base,length,full,tracks}=sessionAxis(a,{session});
+  details.set('film',{session});
+  const seen={lanes:laneTracks(a).map(t=>t.id),axis:[base,length,full],early:inside(-50,20),before:trackState(tracks.find(t=>t.track===film),{session},base,length)};
+  details.delete('film');
+  [ordered,opened]=was;
+  return seen;
+});
+assert.deepEqual(camera.lanes,['a','b','film']);
+assert.deepEqual(camera.axis,[0,100,100]);
+assert.equal(camera.early,-50,'the opened camera can be zoomed before the sound starts');
+assert.match(camera.before,/−00:01:00–00:04:00/);
+const [single,joint]=['play:'+sent.a+':10','play:'+sent.a+':10:'+sent.b+'@2.5'];
+// Muted, space on and off, a click on the tracks, unmuted, space off and on again, a click on the waveform, space off.
+assert.deepEqual(sent.messages.map(m=>m.replace(/^(play:[^:]*:)[\d.]+/,'$110')),
+  ['mute:','mute:',single,'pause','mute:'+sent.b,joint,'mute:','pause','mute:',joint,'mute:',single,'pause']);
+assert.deepEqual(sent.states,['alone','alone playing','alone','together playing','together','together playing','alone playing','alone']);
+assert.equal(sent.button,'Hear all tracks together');
+// Past the end of the shown track the other one takes over.
+assert.equal(sent.over,'play:'+sent.a+':1302.5:'+sent.b+'@2.5');
 assert.equal(await page.locator('#all b').textContent(),'North & South');
 await page.locator('#all').click();
 assert(await page.locator('#listing').isVisible());
