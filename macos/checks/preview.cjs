@@ -188,7 +188,7 @@ await shade.click();assert.deepEqual(await colours(),day,'back to light');
 await page.evaluate(()=>{
   const p=(title,more)=>({key:title,title,episodes:9,checks:0,tracks:23,stamp:'25 Dec 2026 · 09:28',indexed:false,...more});
   const run=(done,total)=>({transcription:{available:true,active:true,done,total}});
-  window.moving=[p('Harbour',run(9,36)),p('Island',run(36,36)),p('Ferry',run()),p('Coast',run(0,0)),p('Drive',run(0,8)),p('Long',{transcription:{available:true,active:true,done:0,total:23,seconds:230000,since:575}}),p('Lighthouse',{transcription:{available:true,done:9,total:36}}),p('Storm',{indexed:true,checks:2})];
+  window.moving=[p('Harbour',run(9,36)),p('Island',run(36,36)),p('Ferry',run()),p('Coast',run(0,0)),p('Drive',run(0,8)),p('Long',{transcription:{available:true,active:true,done:0,total:23,seconds:230000,since:575}}),p('Sound',{transcription:{available:true,active:true,done:14,total:14,step:{name:'sound',done:5,total:14,seconds:100000,heard:40000,speed:10,since:0}}}),p('Sorted',{transcription:{available:true,active:true,done:14,total:14,step:{name:'sorting',total:14}}}),p('Lighthouse',{transcription:{available:true,done:9,total:36}}),p('Storm',{indexed:true,checks:2})];
 });
 const moved=await page.evaluate(()=>{
   const kept=[...document.querySelector('#projectList').childNodes];
@@ -197,8 +197,8 @@ const moved=await page.evaluate(()=>{
   document.querySelector('#projectList').replaceChildren(...kept);
   return seen;
 });
-assert.deepEqual(moved.map(t=>t.split(' | ')[1]),['scaleX(0.25)','scaleX(1)','','scaleX(0)','','scaleX(0.02)','none','none']);
-assert(moved[0].includes('Transcribing 9 of 36')&&moved[5].includes('~2%')&&moved[6].includes('Stopped at 9 of 36')&&moved[7].includes('2 to review'),moved.join());
+assert.deepEqual(moved.map(t=>t.split(' | ')[1]),['scaleX(0.25)','scaleX(1)','','scaleX(0)','','scaleX(0.02)','scaleX(0.4)','','none','none']);
+assert(moved[0].includes('Transcribing 9 of 36')&&moved[5].includes('~2%')&&moved[6].includes('Checking the sound 5 of 14 · ~40% · about 1.5 h left')&&moved[7].includes('Sorting 14 recordings · last step')&&moved[8].includes('Stopped at 9 of 36')&&moved[9].includes('2 to review'),moved.join());
 assert(await page.locator('#transcribe').isHidden());
 assert(await page.locator('#basis').isHidden());
 assert.equal(await page.locator('#rows details').count(),0);

@@ -60,10 +60,10 @@ def volume_uuid(mount: Path) -> str:
 def transcribe_first(items: list[dict], tried: set[str], transcripts: Path, key, transcribe) -> None:
     """The words of all local recordings. The same file twice in a project takes them from its copy."""
     saved = {i["path"]: transcripts / f"{key(i['id'])}.segments.json" for i in items if i.get("path")}
-    for item in items:
-        path = item.get("path")
-        if not path or item["id"] in tried:
-            continue
+    todo = [item for item in items if item.get("path") and item["id"] not in tried]
+    for number, item in enumerate(todo, 1):
+        path = item["path"]
+        print(f"Transcript {number}/{len(todo)}: {path.name}", flush=True)  # background.step() reads these lines
         try:
             twin = None if saved[path].exists() else next(
                 (p for p, file in saved.items() if file.exists() and p.stat().st_size == path.stat().st_size
