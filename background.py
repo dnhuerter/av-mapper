@@ -184,11 +184,45 @@ def pace(cache: Path, items: list[dict]) -> dict:
     files = (cache / "transcripts" / "by-id" / f"{recording_key(i['id'])}.segments.json" for i in items)
     read = sorted((f.stat().st_mtime, segments[-1]["end"] if (segments := read_json(f, [], list)) else 0)
                   for f in files if f.exists())
-    speeds = [length / (now - before) for (before, _), (now, length) in zip(read, read[1:]) if length and now > before]
     plist = AGENTS / f"com.avmapper.folder.{cache.name}.plist"
     steps = [when for when, _ in read[-1:]] + ([plist.stat().st_mtime] if plist.exists() else [])
-    return {"heard": sum(length for _, length in read), "since": max(0, time.time() - max(steps)) if steps else 0,
-            **({"speed": median(speeds[-9:])} if speeds else {})}
+    return {"since": max(0, time.time() - max(steps)) if steps else 0, **tempo(read)}
+
+
+def tempo(read: list[tuple[float, float]]) -> dict:
+    """From when each recording was finished and how long it is."""
+    speeds = [length / (now - before) for (before, _), (now, length) in zip(read, read[1:]) if length and now > before]
+    return {"heard": sum(length for _, length in read), **({"speed": median(speeds[-9:])} if speeds else {})}
+
+
+STEP = re.compile(r"^(Transcript|Document|Recording|Sorting) (\d+)(?:/(\d+))?", re.M)
+
+
+def step(cache: Path, items: list[dict]) -> dict:
+    """What the run does after the transcripts, by the last such line in its log. Empty while it transcribes."""
+    from check_new_recordings import recording_key
+    log = cache / "run.log"
+    if not log.exists():
+        return {}
+    with log.open("rb") as f:
+        f.seek(max(0, log.stat().st_size - 100_000))
+        lines = STEP.findall(f.read().decode("utf-8", errors="replace"))
+    name, number, of = lines[-1] if lines else ("Transcript", 0, 0)
+    if name == "Transcript":
+        return {}
+    if name == "Sorting":
+        return {"name": "sorting", "total": int(number)}
+    now = {"done": int(number) - 1, "total": int(of)}
+    if name == "Document":
+        return {"name": "documents", **now}
+    keys = [recording_key(i["id"]) for i in items]
+    lengths = {k: s[-1]["end"] for k in keys if (s := read_json(cache / "transcripts" / "by-id" / f"{k}.segments.json", [], list))}
+    saved = {k: f.stat().st_mtime for k in keys if (f := cache / "pending_analysis" / f"{k}.json").exists()}
+    # Time left only for sound that is new. A run that starts over reads its saved results again, at another speed.
+    known = tempo(sorted((when, lengths.get(k, 0)) for k, when in saved.items())) if len(saved) <= int(number) else {}
+    if "speed" in known:
+        now.update(known, seconds=sum(lengths.values()), since=max(0, time.time() - max(saved.values())))
+    return {"name": "sound", **now}
 
 
 def status(recordings: Path, documents: Path) -> dict:
@@ -198,7 +232,9 @@ def status(recordings: Path, documents: Path) -> dict:
     else:
         items = recordings_in(recordings, FOLDERS / key) or []  # unplugged: total 0
     return {"active": (AGENTS / f"com.avmapper.folder.{key}.plist").exists(), "total": len(items),
-            "done": transcribed(FOLDERS / key, items), "cache": str(FOLDERS / key), **pace(FOLDERS / key, items),
+            "done": (done := transcribed(FOLDERS / key, items)), "cache": str(FOLDERS / key), **pace(FOLDERS / key, items),
+            # from Drive, each recording is transcribed and checked in one go
+            "step": step(FOLDERS / key, items) if done == len(items) or not drive_id(recordings) else {},
             "indexed": (FOLDERS / key / "archive_index.json").exists()}
 
 

@@ -1198,6 +1198,14 @@ function timeLeft(state){
     'about '+(hours<3?Math.round(hours*2)/2:Math.round(hours))+' h left';
   return text+(speed?'':', first guess');
 }
+// After the transcripts. How long it takes is only known once a few recordings are measured, so there is no first guess.
+function stepOf(step){
+  const {name,done,total,speed}=step,count=done+' of '+total;
+  if(name==='sorting')return ['Sorting '+total+(total===1?' recording':' recordings')+' · last step','Everything is read. I’m sorting '+(total===1?'the recording':'the '+total+' recordings')+' now, the last step.','stopTranscribing','Stop'];
+  if(name==='documents')return ['Reading documents '+count,'The transcripts are done. Reading documents '+count+', then I check the sound.','stopTranscribing','Stop'];
+  const percent=speed?'~'+Math.round(audioDone(step).share*100)+'%':'',left=speed?timeLeft(step):'';
+  return [['Checking the sound '+count,percent,left].filter(Boolean).join(' · '),'The transcripts are done. Checking the sound '+count+(percent&&' ('+percent+')')+(left&&', '+left)+', then I sort the recordings.','stopTranscribing','Stop'];
+}
 // Each moment between the file search and the finished project: a word for the list, a sentence for the project and
 // the one thing to do next. No total means the first look is still running, 0 that the folder cannot be reached.
 function stateOf(state){
@@ -1205,15 +1213,18 @@ function stateOf(state){
   const count=done+' of '+total,without=missing+(missing===1?' recording has':' recordings have')+' no transcript.';
   if(ready)return ['Ready','Transcripts are ready. '+(missing?without:'The recordings are sorted.'),'refresh','Show results'];
   if(indexed)return missing?[missing+' without transcript',without]:['Ready',''];
+  const read=total>0&&done===total;
   if(active){
     if(total===undefined)return ['Starting…','The transcription is starting.','stopTranscribing','Stop'];
     if(!total)return ['Waiting for the folder','Waiting for the folder with the recordings. Is the drive connected?','stopTranscribing','Stop'];
     const left=timeLeft(state),{share}=audioDone(state),percent=share===undefined?'':'~'+Math.round(share*100)+'%';
+    if(state.step?.name)return stepOf(state.step);
     if(done<total)return [['Transcribing '+count,percent,left].filter(Boolean).join(' · '),'Transcribing '+count+(percent&&' ('+percent+')')+(left&&', '+left)+'. Until then, the list is based on file names.','stopTranscribing','Stop'];
     return ['Sorting recordings…','Everything is transcribed. I’m sorting the recordings now.','stopTranscribing','Stop'];
   }
   const next=available?['transcribe',failed?'Try again':'Continue']:[];
   if(problem!==undefined)return ['Transcription not started',('The transcription could not start. '+problem).trim(),...next];
+  if(failed&&read)return ['Stopped after the transcripts','Everything is transcribed, but a problem stopped the steps after it. Finished transcripts are kept.',...next];
   if(failed)return ['Transcription stopped','A problem stopped the transcription'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
   if(done||stopped)return ['Stopped'+(total?' at '+count:''),'Stopped'+(total?' at '+count:'')+'. Finished transcripts are kept.',...next];
   return ['Not transcribed yet','Based on file names. '+(available?'Transcripts are next.':'No transcripts yet.')];
@@ -1254,9 +1265,10 @@ function listProjects(projects){
     remove.onclick=()=>send('remove:'+p.key);
     row.append(heading,info);
     if(p.scanning||p.transcription?.active){
-      const {done=0,total}=p.scanning?{}:p.transcription,line=element('span',undefined,'progress'),bar=element('span');
+      const state=p.scanning?{}:p.transcription.step?.name?p.transcription.step:p.transcription;
+      const {done=0,total}=state,line=element('span',undefined,'progress'),bar=element('span');
       line.setAttribute('aria-hidden','true');
-      const share=!total?total:done<total?audioDone(p.transcription).share??(done?done/total:undefined):1;
+      const share=!total?total:state.name==='sorting'?undefined:done<total?(state.name&&!state.speed?done/total:audioDone(state).share??(done?done/total:undefined)):1;
       line.classList.toggle('open',share===undefined);
       if(share!==undefined)bar.style.transform='scaleX('+(total?Math.max(.01,share):0)+')';
       line.append(bar);

@@ -79,6 +79,34 @@ class BackgroundTest(unittest.TestCase):
         with mock.patch.object(background.time, "time", return_value=40030):
             self.assertEqual(background.pace(self.cache, items), {"heard": 3200, "speed": 8, "since": 30})
 
+    def test_step_after_the_transcripts(self):
+        """The app only said "Sorting recordings" for hours, without a number."""
+        items = [{"id": f"file:{n}"} for n in range(4)]
+        for folder in ("transcripts/by-id", "pending_analysis"):
+            (self.cache / folder).mkdir(parents=True)
+        for item in items:
+            (self.cache / f"transcripts/by-id/{c.recording_key(item['id'])}.segments.json").write_text(
+                json.dumps([{"start": 0, "end": 800, "text": "Hello."}]))
+        log = self.cache / "run.log"
+
+        def step(line):
+            with log.open("a") as f:
+                f.write(line + "\nWarning: anything\n")
+            with mock.patch.object(background.time, "time", return_value=1130):
+                return background.step(self.cache, items)
+        self.assertEqual(background.step(self.cache, items), {})
+        self.assertEqual(step("Document 3/9: Plan"), {"name": "documents", "done": 2, "total": 9})
+        self.assertEqual(step("Recording 1/4: a.wav"), {"name": "sound", "done": 0, "total": 4})
+        for item, finished in zip(items, (1000, 1100)):
+            f = self.cache / f"pending_analysis/{c.recording_key(item['id'])}.json"
+            f.write_text("{}")
+            background.os.utime(f, (finished, finished))
+        self.assertEqual(step("Recording 3/4: c.wav"), {"name": "sound", "done": 2, "total": 4, "heard": 1600, "seconds": 3200,
+                                                        "speed": 8, "since": 30})
+        self.assertEqual(step("Recording 1/4: a.wav"), {"name": "sound", "done": 0, "total": 4})  # started over
+        self.assertEqual(step("Sorting 4 recordings"), {"name": "sorting", "total": 4})
+        self.assertEqual(step("Transcript 1/1: new.wav"), {})
+
     def test_gives_up_when_it_gets_no_further_and_says_so(self):
         title, text = self.runs(["a.wav"], ["a.wav"], ["a.wav"])
         self.assertIn("Not finished", title)

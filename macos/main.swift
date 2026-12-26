@@ -372,7 +372,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     }
     // The view never gets a path, so only these values pass.
     func transcription(_ paths:[String]) -> [String:Any] {
-        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed","since"].contains($0.key) }
+        var state=(transcriptions[paths] ?? [:]).filter { ["done","total","ready","problem","heard","speed","since","step"].contains($0.key) }
         state["available"]=canTranscribe(paths)
         state["active"]=transcribing.contains(paths) || starting.contains(paths)
         state["failed"]=stalled.contains(paths)

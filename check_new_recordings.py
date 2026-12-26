@@ -1067,8 +1067,7 @@ def process_new(service, new_items: list[dict], scripts: list[dict], seen_ids: s
         if not report.get("recorded_at") and item.get("createdTime"):  # no date in the file or its name: the upload day
             report["recorded_at"], report["time_source"] = local_time(item["createdTime"]), "upload"
         matched_script = report.pop("_script")
-        local_script: Path | None = None
-        script_text: str | None = None
+        local_script = script_text = None
 
         if matched_script and matched_script.get("id"):
             try:
@@ -1417,6 +1416,7 @@ def scan() -> None:
         save_seen_state(state)
         return
 
+    print(f"Sorting {len(processed)} recordings", flush=True)
     sessions, library, daw_name = assign_sessions(service, processed, project, plan, archive, is_initial_run)
     review_scripts(script_texts, archive, processed)
     write_index(processed, sessions, archive, planned, daw_name)
