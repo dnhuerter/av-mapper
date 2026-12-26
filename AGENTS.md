@@ -18,7 +18,7 @@ Read this before changing code. Update it in the same pull request when a module
 | `editorial.py` | Script coverage and the check for a missing ending |
 | `workspace.py` | The editor's own show folder, read only: what is in the edit, mastered or music |
 | `releases.py` | Podcast feed, release rhythm and deadlines |
-| `questions.py` | Questions to the user and what avmapper learns from the answers |
+| `questions.py` | Questions to the user and what takemap learns from the answers |
 | `search.py`, `recall_delivery.py` | Recall: search and mail replies; sending each reply safely |
 | `report_mail.py` | All mail wording and layout, English and German |
 | `timeline.py`, `projectmap.py` | Timeline and charts; project map |

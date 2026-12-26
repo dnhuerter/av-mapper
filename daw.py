@@ -146,7 +146,7 @@ def fcpxml(title: str, tracks: list[dict], rate: int = 48000) -> str:
     return "\n".join([
         '<?xml version="1.0" encoding="UTF-8"?>', "<!DOCTYPE fcpxml>", '<fcpxml version="1.9">', "  <resources>",
         '    <format id="r0" name="FFVideoFormat1080p25" frameDuration="1/25s" width="1920" height="1080"/>', *assets,
-        "  </resources>", '  <library>', '    <event name="avmapper">', f"    <project name={quoteattr(title)}>",
+        "  </resources>", '  <library>', '    <event name="takemap">', f"    <project name={quoteattr(title)}>",
         f'      <sequence format="r0" duration="{tm(total)}" tcStart="0s" audioLayout="stereo" audioRate="48k">',
         "        <spine>", f'        <gap name="Gap" offset="0s" start="0s" duration="{tm(total)}">', *clips,
         *[f'          <marker start="{tm(m["start"])}" duration="{tm(m["end"] - m["start"]) if "end" in m else f"1/{rate}s"}" value={quoteattr(m["text"])}/>'
@@ -219,7 +219,7 @@ def dawproject(path: Path, title: str, tracks: list[dict], rate: int = 48000) ->
         lanes.append(f'      <Lanes track="{tid}" id="{nid()}"><Clips id="{nid()}">\n' + "\n".join(clips) + "\n      </Clips></Lanes>")
     xml = "\n".join([
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<Project version="1.0">',
-        '  <Application name="avmapper" version="1.0"/>', "  <Structure>", *struct,
+        '  <Application name="takemap" version="1.0"/>', "  <Structure>", *struct,
         f'    <Track contentType="audio" loaded="true" id="{nid()}" name="Master"><Channel audioChannels="2" role="master" id="{master}"/></Track>',
         "  </Structure>", f'  <Arrangement id="{nid()}">', f'    <Lanes timeUnit="seconds" id="{nid()}">', *lanes,
         "    </Lanes>", *_dp_markers(tracks, nid), "  </Arrangement>", "</Project>", ""])

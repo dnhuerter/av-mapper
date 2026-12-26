@@ -1,4 +1,4 @@
-"""Project map: one picture that links everything avmapper knows about a production.
+"""Project map: one picture that links everything takemap knows about a production.
 
 graph(archive, project, today) -> {"nodes": [...], "edges": [[a, b], ...], "gaps": [...]}
   episode <- recording session -> people, places, script; script copies -> their owners;
@@ -137,7 +137,7 @@ def html(archive: dict, project: dict | None = None) -> str:
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>avmapper project map</title>
+<title>takemap project map</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1d1c1a);--card:light-dark(#f0eee6,#262522);--ink:light-dark(#141413,#efece4);
 --mute:light-dark(#6b675e,#a29d92);--rule:light-dark(#e3dfd4,#38362f);--grid:light-dark(#14141312,#efece412);
@@ -155,7 +155,7 @@ svg .head{fill:var(--mute);font:12px ui-monospace,Menlo,monospace}g.n{cursor:poi
 ul{list-style:none;padding:0;margin:0}li{border-top:1px solid var(--rule);padding:10px 0}li b{font-weight:600}
 .k{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
 </style></head><body><main>
-<p class="mono">avmapper · project map · /*STAMP*/ · <a href="timeline.html">timeline</a></p><h1 id="head"></h1>
+<p class="mono">takemap · project map · /*STAMP*/ · <a href="timeline.html">timeline</a></p><h1 id="head"></h1>
 <div class="wrap"><svg id="map" role="img" aria-label="Map of episodes, recordings, scripts, people and places"></svg></div>
 <p class="mute">Click a point to see everything it is linked to, click again to see all. Dashed rust: not linked to any episode yet.</p>
 <h2 id="gh"></h2><ul id="gaps"></ul>

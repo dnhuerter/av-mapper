@@ -8,7 +8,9 @@ UUID, so the index knows a drive even while it is unplugged, and the update mail
 """
 from __future__ import annotations
 
+import filecmp
 import plistlib
+import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +19,7 @@ from problems import warn
 
 VOLUMES = Path("/Volumes")
 SETTLE = timedelta(minutes=2)  # still syncing or copying if changed more recently: pick it up next run
+PACKAGES = {".logicx", ".photoslibrary"}  # folders that look like one file on the Mac
 MISSING_AFTER = timedelta(days=1)  # unplugging for a session is normal; a day away is worth a heads-up
 
 
@@ -54,11 +57,34 @@ def volume_uuid(mount: Path) -> str:
         return f"name:{mount.name}"
 
 
+def transcribe_first(items: list[dict], tried: set[str], transcripts: Path, key, transcribe) -> None:
+    """The words of all local recordings. The same file twice in a project takes them from its copy."""
+    saved = {i["path"]: transcripts / f"{key(i['id'])}.segments.json" for i in items if i.get("path")}
+    for item in items:
+        path = item.get("path")
+        if not path or item["id"] in tried:
+            continue
+        try:
+            twin = None if saved[path].exists() else next(
+                (p for p, file in saved.items() if file.exists() and p.stat().st_size == path.stat().st_size
+                 and filecmp.cmp(p, path, shallow=False)), None)
+            if twin:
+                print(f"{path.name}: same file as another recording, transcript taken from there", flush=True)
+                shutil.copyfile(saved[twin], saved[path])
+        except OSError as exc:  # e.g. unplugged: handled like any other
+            warn(f"{path.name} not compared with its copies", exc)
+        transcribe(path, key(item["id"]))
+
+
+def _packed(path: Path) -> bool:
+    return any(p.suffix.lower() in PACKAGES for p in path.parents)
+
+
 def scan(folders: list[str], extensions: set[str], now: datetime | None = None) -> tuple[list[dict], dict]:
     """Audio files in the folders as items shaped like Drive files (id, name, createdTime) plus their local path.
     A folder may be /Volumes itself: then every mounted external drive is read. Returns (items, mounted drives)."""
     now = now or datetime.now(timezone.utc)
-    items, drives = [], {}
+    items, drives, sizes = [], {}, {}
     roots = []
     for f in folders:
         p = Path(f).expanduser()
@@ -84,6 +110,10 @@ def scan(folders: list[str], extensions: set[str], now: datetime | None = None) 
             if drive:  # on a drive the id survives renaming it, so nothing is analysed twice
                 item.update(id=f"vol:{drive['id']}:{path.relative_to(mount)}", drive=drive)
             items.append(item)
+            sizes[item["id"]] = st.st_size
+    # Logic copies recordings into its project: the same file twice. Audio that lies only in there is kept.
+    outside = {(i["name"], sizes[i["id"]]) for i in items if not _packed(i["path"])}
+    items = [i for i in items if not _packed(i["path"]) or (i["name"], sizes[i["id"]]) not in outside]
     return items, {d["id"]: d for d in drives.values()}
 
 

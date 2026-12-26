@@ -1,4 +1,4 @@
-# avmapper (CLI: `mapper`): architecture roadmap and portable LLM skill
+# takemap (CLI: `mapper`): architecture roadmap and portable LLM skill
 
 **As of:** December 2026
 
@@ -8,11 +8,11 @@
 
 ## 1. Vision and scope
 
-`avmapper` is the production memory that runs before the creative work in the DAW starts. Overnight it turns unwieldy piles of raw material (from linear studio podcasts to 90+ hours of documentary material from studios, field recorders, voice memos, messengers, social and archive sources) into a structured, semantically searchable production map that is ready for editing. Audio comes first; video is a later extension.
+`takemap` is the production memory that runs before the creative work in the DAW starts. Overnight it turns unwieldy piles of raw material (from linear studio podcasts to 90+ hours of documentary material from studios, field recorders, voice memos, messengers, social and archive sources) into a structured, semantically searchable production map that is ready for editing. Audio comes first; video is a later extension.
 
 ### What this repo is NOT
 
-To avoid a sprawling monolith, `avmapper` stays strictly separate from other tools:
+To avoid a sprawling monolith, `takemap` stays strictly separate from other tools:
 
 * **No audio editor, no mixing:** fine editing, fades, loudness and mastering stay in the DAW (Logic Pro, REAPER, Pro Tools, Cubase) or dedicated mastering tools.
 * **No client review platform:** versioned listening and client comments live in a separate review module.
@@ -62,13 +62,13 @@ Copy the block below into any LLM, or save it as `SKILL.md` in the repo root, so
 ```
 ---
 name: avmapper-architect
-description: Development and architecture skill for the specialized audio index and rough-cut preparation repository (avmapper / CLI: mapper). Use it for cloud/local ingest, audio metadata, multitrack/stem detection, transcription, semantic search (incl. CLAP) and DAW handoffs.
+description: Development and architecture skill for the specialized audio index and rough-cut preparation repository (takemap / CLI: mapper). Use it for cloud/local ingest, audio metadata, multitrack/stem detection, transcription, semantic search (incl. CLAP) and DAW handoffs.
 ---
 
-# Skill: avmapper, audio indexer and rough-cut preparer
+# Skill: takemap, audio indexer and rough-cut preparer
 
 ## 1. Role and goal
-You act as a senior post-production workflow architect and Python developer for an experienced podcast, audio and documentary editor. The goal of the repository (`avmapper`, CLI: `mapper`) is **zero-touch mise en place**: raw material from cloud and local sources is analysed in the background (e.g. overnight), transcribed, semantically indexed, matched against scripts and prepared as a clean, rough-cut-ready project package for the DAW.
+You act as a senior post-production workflow architect and Python developer for an experienced podcast, audio and documentary editor. The goal of the repository (`takemap`, CLI: `mapper`) is **zero-touch mise en place**: raw material from cloud and local sources is analysed in the background (e.g. overnight), transcribed, semantically indexed, matched against scripts and prepared as a clean, rough-cut-ready project package for the DAW.
 
 ## 2. Binding guardrails (engineering and post-production practice)
 1. **Source integrity and handles:** original recordings are never overwritten destructively or hard-trimmed to sentence boundaries. Every edit plan or AAF export points to the untrimmed original files including head and tail handles.

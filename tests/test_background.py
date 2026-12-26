@@ -45,6 +45,7 @@ class BackgroundTest(unittest.TestCase):
             if command[0] == "launchctl":
                 return CompletedProcess([], 0)
             self.assertEqual((env["AVMAPPER_SHARE_AAF"], env["AVMAPPER_CACHE_DIR"]), ("0", str(self.cache)))
+            self.assertEqual(env["PYTHONUNBUFFERED"], "1")
             names = todo.pop(0)
             if names is None:
                 return CompletedProcess([], 1)
@@ -62,7 +63,7 @@ class BackgroundTest(unittest.TestCase):
 
     def test_goes_on_until_the_whole_folder_is_done(self):
         title, text = self.runs([], None, ["a.wav"], ["a.wav", "b.wav"])
-        self.assertEqual((title, text), ("[avmapper · Project] Your project is transcribed", "2 of 2 recordings are transcribed."))
+        self.assertEqual((title, text), ("[takemap · Project] Your project is transcribed", "2 of 2 recordings are transcribed."))
         c.send_email.assert_called_once_with(title, text + "\n")
         background.notify_macos.assert_called_once()
 

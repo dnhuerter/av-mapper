@@ -53,6 +53,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
     }
     var base: URL { Bundle.main.resourceURL! }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        prefs.register(defaults:["night":true])  // dark until someone chooses light
         let args = CommandLine.arguments
         if let n = args.firstIndex(of:"--connect"), n+1 < args.count {
             let path = URL(fileURLWithPath:args[n+1],isDirectory:true)
@@ -67,8 +68,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         }
         let menu = NSMenu(), appItem = NSMenuItem(), main = NSMenu()
         menu.addItem(appItem); menu.setSubmenu(main,for:appItem)
-        main.addItem(withTitle:"Hide avmapper", action:#selector(NSApplication.hide(_:)), keyEquivalent:"h")
-        main.addItem(withTitle:"Quit avmapper", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+        main.addItem(withTitle:"Hide takemap", action:#selector(NSApplication.hide(_:)), keyEquivalent:"h")
+        main.addItem(withTitle:"Quit takemap", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         let editItem = NSMenuItem(), edit = NSMenu(title:"Edit")
         menu.addItem(editItem)
         menu.setSubmenu(edit,for:editItem)
@@ -80,13 +81,17 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name:"av")
+        if prefs.bool(forKey:"night") {
+            config.userContentController.addUserScript(WKUserScript(source:"document.documentElement.classList.add('night')",
+                                                                    injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         view = WKWebView(frame:.zero,configuration:config)
         view.navigationDelegate = self
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width:1360,height:840)
         let size = NSSize(width:min(1230, screen.width-60),height:min(790,screen.height-62))
         window = NSWindow(contentRect:NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
-        window.title="avmapper"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(red:0.956,green:0.944,blue:0.91,alpha:1)
+        window.title="takemap"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
+        backdrop(false)
         window.minSize=NSSize(width:710,height:590)
         window.contentView=view
         // WebKit's own gesture events get lost when a redraw replaces the element under the pointer.
@@ -115,7 +120,14 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         view.callAsyncJavaScript("window.accept(eventName, payload)", arguments:["eventName":event,"payload":value],
                                  in:nil, in:.page, completionHandler:nil)
     }
-    func backdrop(_ project:Bool){
+    var shown=(project:false,dark:false)
+    func backdrop(_ project:Bool,dark:Bool=false){
+        shown=(project,dark)
+        if dark || prefs.bool(forKey:"night") {
+            window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
+            window.appearance=NSAppearance(named:.darkAqua)
+            return
+        }
         window.backgroundColor = project ? NSColor(srgbRed:230/255,green:225/255,blue:211/255,alpha:1) : NSColor(srgbRed:243/255,green:240/255,blue:231/255,alpha:1)
         window.appearance=NSAppearance(named:.aqua)
     }
@@ -244,6 +256,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
                     backdrop(true)
                     emit("data",saved)
                     showTranscription()
+                    if snapshots.outdated(saved) {run(paths)}
                 } else {run(paths)}
             }
         case "scan":
@@ -256,10 +269,12 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNav
         case "stopTranscribing":
             if let last=prefs.stringArray(forKey:"last"),transcribing.contains(last) || starting.contains(last) { stopTranscribing(last) }
         case "ink":
-            window.backgroundColor = NSColor(srgbRed:22/255,green:22/255,blue:20/255,alpha:1)
-            window.appearance=NSAppearance(named:.darkAqua)
+            backdrop(true,dark:true)
         case "red":
             backdrop(true)
+        case "night","day":
+            prefs.set(action=="night",forKey:"night")
+            backdrop(shown.project,dark:shown.dark)
         case "refresh":
             if let last=prefs.stringArray(forKey:"last"){ run(last) }
         case "cancel","reset","background":

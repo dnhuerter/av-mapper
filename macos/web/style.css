@@ -2,7 +2,10 @@
 @font-face{font-family:Heavy;src:url(b.ttf)}
 @font-face{font-family:Italic;src:url(italic.ttf)}
 @font-face{font-family:Mono;src:url(mono.ttf)}
-:root{--ink:#161614;--red:#be2616;--sand:#e6e1d3;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--soft:#625f58;--snap:cubic-bezier(.16,.85,.23,1)}
+:root{--snap:cubic-bezier(.16,.85,.23,1)}
+/* Dark mode turns the page into the colours of the project list. That list and Material are dark either way and keep theirs. */
+:root,.night :is(#photo,body.dark){--ink:#161614;--red:#be2616;--sand:#e6e1d3;--paper:#f3f0e7;--line:#c3bfb5;--thin:#f3f0e74d;--raised:#fbf9f3;--soft:#625f58;--tint:22 22 20;--wave:#57544c;--rest:#a5a196;--gap:#e8e5dc}
+:root.night,.night .dark #episode{--ink:#f3f0e7;--red:#ff644b;--sand:#161614;--paper:#161614;--line:#67655f;--thin:#494944;--raised:#ffffff14;--soft:#b7b6ac;--tint:243 240 231;--wave:#b7b6ac;--rest:#858176;--gap:#494944}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,p,h1{margin:0}
@@ -33,7 +36,7 @@ small:empty{display:none}
 .choose .mono{color:var(--red)}
 .choose:hover{color:var(--red)}
 
-#helper,#googleLine,footer{font-size:clamp(13px,1.1vw,17px);margin-top:15px;color:#625f58}
+#helper,#googleLine,footer{font-size:clamp(13px,1.1vw,17px);margin-top:15px;color:var(--soft)}
 .actions{display:flex;align-items:center;gap:clamp(14px,1.8vw,34px)}
 #scan,#addProject button{border-radius:8px;background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:2.7vw;padding:15px 20px;min-height:54px;font-size:clamp(17px,1.6vw,24px);white-space:nowrap;transition:background .13s}
 #scan:hover,#addProject button:hover{background:var(--red)}
@@ -106,6 +109,8 @@ button:enabled:hover .card-label>span:last-child{transform:translate(3px,-3px)}
 #mode{margin-right:auto}
 #reset span{padding-left:6px}
 #refresh{font-size:24px;line-height:1}
+.shade svg{display:block;width:17px;fill:none;stroke:currentColor;stroke-width:1.6}
+.shade path{fill:currentColor;stroke:none}
 #board header button:hover{opacity:.7}
 #all b{font-weight:inherit;text-decoration:underline;text-decoration-color:var(--soft);text-underline-offset:4px}
 .headline{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:20px 0}
@@ -137,7 +142,7 @@ nav button[aria-pressed=true],nav button:hover{opacity:1;border-color:currentCol
 .row span{padding-right:10px;overflow-wrap:anywhere}
 .heading{font:11px Mono;letter-spacing:.02em;opacity:.84;padding:9px 0;border-top:0}
 button.row{text-align:left}
-button.row:hover,summary:hover{background:#1616140a}
+button.row:hover,summary:hover{background:rgb(var(--tint)/.04)}
 summary{border-top:1px solid var(--thin);padding:13px 0;letter-spacing:-.017em;font-size:clamp(15px,1.32vw,21px);cursor:pointer}
 .dark button.row:hover{background:#ffffff14}
 button.row span:last-child{opacity:.5;transition:opacity .12s,transform .15s var(--snap)}
@@ -147,7 +152,7 @@ button.row span:last-child{text-align:right;padding:0;line-height:1}
 button.row :is(span:first-child,span:nth-child(3),span:nth-child(4)){font:clamp(11px,.95vw,15px) Mono;opacity:.86}
 
 .moment{letter-spacing:normal;transition:background-color .12s}
-.moment:hover{background-color:#16161409}
+.moment:hover{background-color:rgb(var(--tint)/.035)}
 .moment:focus-visible{outline-offset:-3px}
 @media(max-width:670px){
   .heading span:first-child{font-size:9px}
@@ -177,8 +182,8 @@ h1{letter-spacing:-.06em}
 @media(min-width:671px) and (max-width:900px){.choose{font-size:clamp(16px,2.4vw,20px)}}
 #plot.timeline{background:var(--paper);color:var(--ink);margin:0 -4.1vw;border-block:1px solid var(--line);display:block;min-height:0}
 #plot.timeline p{padding:60px 4.1vw}
-.rail{display:flex;position:relative;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-color:#99978e #e5e2d9;scrollbar-width:thin;padding:0 2.2vw;scroll-padding:2.2vw;mask:linear-gradient(90deg,transparent,#000 2.2vw)}
-.rail:focus-visible{outline:2px solid #222;outline-offset:-3px}
+.rail{display:flex;position:relative;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-color:#99978e var(--gap);scrollbar-width:thin;padding:0 2.2vw;scroll-padding:2.2vw;mask:linear-gradient(90deg,transparent,#000 2.2vw)}
+.rail:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
 .rail::-webkit-scrollbar{height:6px}
 .rail::-webkit-scrollbar-thumb{background:#aaa79d;border-radius:4px}
 .rail::before{content:'';flex:0 0 max(0px,calc(50% + 111px - var(--tracks-width)))}
@@ -187,9 +192,9 @@ h1{letter-spacing:-.06em}
 .both .today{--axis:158px}
 .today::before{content:'';position:absolute;left:0;right:2vw;top:calc(var(--axis) - 1px);border-top:1.5px solid var(--ink)}
 .today::after{content:'';position:absolute;right:2vw;top:var(--axis);width:8px;height:8px;border-radius:50%;background:var(--red);transform:translate(50%,-50%)}
-.today small{position:absolute;top:17px;right:2vw;color:#63615a}
+.today small{position:absolute;top:17px;right:2vw;color:var(--soft)}
 #plot .moment svg{width:100%;height:230px;display:block;overflow:visible}
-#plot .moment .day,#plot .moment .length{font:12px Mono;fill:#63615a}
+#plot .moment .day,#plot .moment .length{font:12px Mono;fill:var(--soft)}
 #plot .moment .take{font:18px Sans;letter-spacing:-.03em}
 #plot .moment.latest,#plot .latest .day,#plot .latest .length{color:var(--red);fill:var(--red)}
 #plot .moment .thread{stroke-width:1.55}
@@ -227,7 +232,7 @@ nav:has(#types[hidden]) #time{display:none}
 .range-nav{display:flex;align-items:center;justify-content:space-between;padding:10px 4.1vw;border-bottom:1px solid var(--line);gap:10px}
 .range-nav button{color:var(--red);text-align:left}
 .range-nav button:hover{text-decoration:underline;text-underline-offset:4px}
-.range-nav span{text-align:right;color:#625f58}
+.range-nav span{text-align:right;color:var(--soft)}
 #photo{background:var(--ink)}
 #photo img{transition:opacity 170ms ease-out}
 #photo.show img{opacity:.055}
@@ -340,8 +345,8 @@ body:has(#board.single){overflow:hidden}
 .file .detail{font-variant-numeric:tabular-nums;margin-left:auto;color:var(--soft);white-space:nowrap}
 #episode b{font-weight:400;color:var(--ink)}
 .file svg{width:16px;flex-shrink:0;fill:none;stroke:var(--soft);stroke-width:1.5;stroke-linecap:round}
-.file{background:#1616140d}
-button.file:hover{background:#1616141a}
+.file{background:rgb(var(--tint)/.05)}
+button.file:hover{background:rgb(var(--tint)/.1)}
 .file[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink)}
 #stage{display:flex;flex-direction:column;gap:16px}
 #story{font-size:14px;line-height:1.5;letter-spacing:-.01em;text-wrap:pretty}
@@ -356,14 +361,14 @@ button.file:hover{background:#1616141a}
 .take-tab+.take-tab{box-shadow:inset 1px 0 var(--line)}
 .take-tab:hover{color:var(--ink)}
 .take-tab:first-child{color:var(--ink);font-family:Heavy,sans-serif}
-.lane{flex:1;min-height:0;border:1px solid transparent;border-radius:8px;background:#1616140d}
-.part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:#a5a196}
+.lane{flex:1;min-height:0;border:1px solid transparent;border-radius:8px;background:rgb(var(--tint)/.05)}
+.part{position:relative;display:flex;flex-direction:column;cursor:pointer;color:var(--rest)}
 .envelope{flex:1 1 0;height:0;min-height:0;width:100%;display:block;margin:8px 0}
 .envelope.wide{width:300%;margin-left:-100%;transform:translateX(calc(var(--shift)*100%/3))}
 .slide{position:absolute;inset:0;transform:translateX(calc(var(--shift)*100%))}
 .slide .wide{transform:none}
 .envelope path{fill:currentColor}
-.active .envelope{color:#57544c}
+.active .envelope{color:var(--wave)}
 .part.active{overflow:hidden}
 .part .quiet{margin:auto!important;padding:8px!important;text-align:center;font-size:13px}
 .part-name{height:28px;line-height:28px;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
@@ -373,7 +378,7 @@ button.file:hover{background:#1616141a}
 .cursor::after{content:attr(data-time);position:absolute;top:9px;left:7px;background:var(--red);color:var(--paper);border-radius:4px;padding:2px 7px;font:12px Mono;white-space:nowrap}
 .cursor.left::after{left:auto;right:7px}
 .scale{display:flex;justify-content:space-between;color:var(--soft);font-size:11px!important;margin:0 0 6px;line-height:1.4!important}
-.track{height:48px;display:flex;flex-direction:column;border-radius:6px;background:#1616140d;overflow:hidden}
+.track{height:48px;display:flex;flex-direction:column;border-radius:6px;background:rgb(var(--tint)/.05);overflow:hidden}
 .track+.track{margin-top:5px}
 .track+.track.group{margin-top:27px}
 .track-head{display:none;flex-shrink:0;padding:4px 9px 0;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -382,12 +387,29 @@ button.file:hover{background:#1616141a}
 .track-body::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--now)*100%);width:1px;background:var(--red);pointer-events:none}
 .clip{position:absolute;inset:0}
 .clip .envelope{height:100%;margin-block:0}
-.track.active{background:var(--raised);border:1px solid var(--ink)}
-.track.active .clip{color:#57544c}
-#episode #together{margin-right:auto;font-size:12px;color:var(--soft)}
-#episode #together:hover{color:var(--ink)}
-.together .track.partner{background:var(--raised);border:1px solid var(--ink)}
-.together .partner .clip{color:#57544c}
+.track:not(.script){background:none}
+.track:not(.script) .track-body{background:none}
+.region{position:absolute;inset-block:0;border-radius:6px;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat,rgb(var(--tint)/.05)}
+.track.active .region{background-color:var(--raised);border:1px solid var(--ink)}
+.track.active .clip{color:var(--wave)}
+#episode #together{margin-right:auto;font-size:12px;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 9px}
+#episode #together:hover{border-color:var(--ink)}
+#episode.together #together{background:var(--red);border-color:var(--red);color:var(--paper)}
+/* Tracks recorded together sit in one frame, in red and filled while they play together. The shown one has the darker waveform. */
+#lanes{padding:0 5px 5px;margin:0 -5px -5px;isolation:isolate}
+.partner{position:relative;overflow:visible}
+.partner::before{content:'';position:absolute;inset:0 -5px -5px;border:solid var(--ink);border-width:0 1px;background:var(--raised);pointer-events:none;z-index:-1}
+.partner.group:not(.first)::before{top:-22px}
+.partner.first::before{border-top-width:1px;border-radius:9px 9px 0 0;top:-5px}
+.partner.last::before{border-bottom-width:1px;border-radius:0 0 9px 9px}
+.track.partner .region{background-color:rgb(var(--tint)/.05);border:0}
+.together .partner::before{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,var(--paper));border-inline-width:2px}
+.together .partner.first::before{border-top-width:2px}
+.together .partner.last::before{border-bottom-width:2px}
+/* What the ear follows is below, so the waveform above steps back. */
+.together .part.active .envelope{opacity:.35}
+.alone .part.active{box-shadow:0 0 0 2px var(--red)}
+.together .partner .clip{color:var(--wave)}
 .together .part.active{box-shadow:0 0 0 1px var(--line)}
 #episode .track-body i{position:absolute;top:14px;height:1.5px;min-width:1px;padding:0;background:var(--ink)}
 .node{position:absolute;top:0;height:100%;width:14px!important;margin-left:-7px;display:grid;place-items:center}
@@ -401,13 +423,13 @@ button.file:hover{background:#1616141a}
 .off-note:hover{color:var(--ink)}
 .off-note{display:block;text-align:left;letter-spacing:0;font-size:13px;color:var(--soft);margin-top:7px!important;min-height:2.8em}
 .take-tab.reset{flex:none;margin-left:auto;color:var(--ink)}
-.missing{position:absolute;inset-block:0;color:var(--red);background:repeating-linear-gradient(135deg,#be261640 0 1px,transparent 1px 6px),#e8e5dc;border-inline:1px solid #be261659}
+.missing{position:absolute;inset-block:0;color:var(--red);background:repeating-linear-gradient(135deg,#be261640 0 1px,transparent 1px 6px),var(--gap);border-inline:1px solid #be261659}
 #aaf{background:var(--ink);color:var(--paper);border-radius:6px;padding:5px 11px;font-size:13px;letter-spacing:0;transition:background .13s}
 #aaf:hover{background:var(--red)}
 #transcript{display:flex;flex-direction:column}
 .script-name{font-size:13px;text-align:left;letter-spacing:0}
 button.script-name:hover{color:var(--red)!important}
-.lane-note{position:relative;display:inline-block;line-height:28px;padding:0 10px;font-size:13px;background:#e8e5dc}
+.lane-note{position:relative;display:inline-block;line-height:28px;padding:0 10px;font-size:13px;background:var(--gap)}
 .voices{display:flex;flex-wrap:wrap;gap:6px;padding:8px;margin-top:8px;border:1px solid var(--line);border-radius:5px}
 .voices span{border:1px solid var(--line);border-radius:2em;padding:2px 10px;font-size:13px}
 .voices span:first-child{background:var(--ink);border-color:var(--ink);color:var(--paper)}
@@ -419,7 +441,7 @@ button.script-name:hover{color:var(--red)!important}
 .line .off{display:inline;color:var(--red)}
 .line-head{font-size:12px}
 .line-head .time{display:inline;font:12px Mono;color:var(--soft);margin-left:4px}
-.line:hover{background:#16161409}
+.line:hover{background:rgb(var(--tint)/.035)}
 .line[aria-current]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
 #crumb{display:flex;gap:20px;min-width:0;white-space:nowrap}
 #all{position:relative;display:flex;gap:4px;min-width:0}

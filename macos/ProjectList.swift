@@ -50,10 +50,19 @@ final class ProjectList {
 /// Private local summaries only. No raw audio, source paths or transcripts.
 struct ProjectSnapshots {
     let directory: URL
-    init(directory: URL = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+    // Changes with every app build, also while the version number stays the same.
+    let build: String
+    init(build: String = appBuild(), directory: URL = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
         .appendingPathComponent("local.avmapper.projectview/summaries-v1",isDirectory:true)) {
         self.directory=directory
+        self.build=build
     }
+    static func appBuild() -> String {
+        let made = Bundle.main.executableURL.flatMap { try? FileManager.default.attributesOfItem(atPath:$0.path)[.modificationDate] as? Date }
+        return made.map { String($0.timeIntervalSince1970) } ?? ""
+    }
+    /// A summary from another build can lack what this one shows, such as tracks that belong together.
+    func outdated(_ snapshot:[String:Any]) -> Bool { snapshot["build"] as? String != build }
     private func url(_ key:String) -> URL? {
         guard let id=UUID(uuidString:key) else {return nil}
         return directory.appendingPathComponent(id.uuidString+".json")
@@ -61,7 +70,8 @@ struct ProjectSnapshots {
     func save(_ snapshot:[String:Any], key:String) throws {
         guard let file=url(key) else {return}
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        try JSONSerialization.data(withJSONObject:snapshot).write(to:file,options:.atomic)
+        let stamped=snapshot.merging(["build":build]){ $1 }
+        try JSONSerialization.data(withJSONObject:stamped).write(to:file,options:.atomic)
     }
     func load(_ key:String) -> [String:Any]? {
         guard let file=url(key),let data=try? Data(contentsOf:file),
