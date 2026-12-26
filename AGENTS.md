@@ -7,7 +7,7 @@ Read this before changing code. Update it in the same pull request when a module
 | Module | Owns |
 |---|---|
 | `check_new_recordings.py` | The nightly run: `scan()` calls the steps in order. Also still holds Drive access, the transcript cache, feedback sync and mail sending. **It must not grow.** |
-| `detection.py` | What a recording is: names and episode codes, device, source, time, content, quality, voices, sessions, script match, confidence |
+| `detection.py` | What a recording is: names and episode codes, device, source, time, content, quality, voices, sessions, script match by name or spoken text, confidence |
 | `analyse_audio.py` | Audio models. Runs as a separate process in `.venv-analysis`; nothing imports it |
 | `transcribe_audio.py` | Whisper. Runs as a separate process in `.venv-whisper`; nothing imports it |
 | `workers.py` | Keeps those two processes up for a whole run: start, question and answer, crash, timeout |

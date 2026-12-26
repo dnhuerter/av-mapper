@@ -689,9 +689,9 @@ def load_project_index(service, script_texts: list | None = None, scripts: list 
         if source and scripts is not None and (source.get("mimeType") == "application/vnd.google-apps.document"
                                                or Path(name).suffix.lower() in SCRIPT_EXTENSIONS):
             if source["id"] in known:
-                known[source["id"]]["folder"] = source["folder"]
+                known[source["id"]].update(folder=source["folder"], text=text)
             else:
-                candidate = dict(source, project_only=True)
+                candidate = dict(source, project_only=True, text=text)
                 scripts.append(candidate)
                 known[source["id"]] = candidate
     cache = CACHE_DIR / "project_index.json"
@@ -962,7 +962,7 @@ def load_context(service, scripts: list[dict], audio_items: list[dict],
     plan = project.get("plan") or []
     if PROJECT_DIR:  # scripts in a local project folder (e.g. on an external drive) count like the Drive ones
         scripts += [{"name": Path(d["name"]).name, "folder": str(Path(d["name"]).parent) + "/",
-                     "path": Path(PROJECT_DIR) / d["name"]}
+                     "path": Path(PROJECT_DIR) / d["name"], "text": dict(script_texts or []).get(d["name"])}
                     for d in project.get("documents") or [] if d["kind"] == "script" and (Path(PROJECT_DIR) / d["name"]).is_file()]
     # release rhythm from the show's public feed: planned recordings and deadlines on the timeline page
     planned = [] if SHARED_FOLDER_ID or LOCAL_ONLY else releases.events(releases.plan(CACHE_DIR))

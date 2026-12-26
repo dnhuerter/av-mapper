@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_new_recordings as scan  # noqa: E402
-from detection import match_script, parse_name  # noqa: E402
+from detection import confidence, match_script, match_spoken, parse_name  # noqa: E402
 from report_mail import mail_text  # noqa: E402
 
 
@@ -53,6 +53,21 @@ class ScriptLinkTest(unittest.TestCase):
 
     def test_project_fallback_requires_the_same_code(self):
         self.assertIsNone(match_script("Night.wav", [{"name": "Night.txt", "project_only": True}])["script"])
+
+    def test_script_is_found_by_what_is_said(self):
+        text = lambda word, n=300: " ".join(f"{word}{i}" for i in range(n))  # noqa: E731
+        scripts = [{"name": "Show – Harbour – Script.gdoc", "project_only": True, "text": text("harbour")},
+                   {"name": "Show – Harbour – recording ready.gdoc", "project_only": True, "text": text("harbour") + " ready"},
+                   {"name": "Show – Lighthouse.gdoc", "project_only": True, "text": text("light")},
+                   {"name": "SHOW S01 E09.gdoc", "project_only": True, "text": text("other")}]
+        said = lambda *words: [{"text": w} for w in words]  # noqa: E731
+        found = match_spoken("SHOW Aufnahme 5.3. AB_1#02.wav", said("hello", text("harbour")), scripts)
+        self.assertEqual((found["script"]["name"], found["also"]), (scripts[1]["name"], None))  # versions are one script
+        both = match_spoken("a.wav", said(text("harbour", 295), text("light")), scripts)
+        self.assertEqual((both["script"]["name"], both["also"]), (scripts[2]["name"], scripts[1]["name"]))  # most read wins
+        self.assertIsNone(match_spoken("a.wav", said(text("harbour", 100)), scripts))  # a short quote proves nothing
+        self.assertIsNone(match_spoken("SHOW_S01_E03.wav", said(text("other")), scripts))  # the name says another episode
+        self.assertEqual(confidence({"script": "x", "reason": found["reason"]}), ("C", ["content"]))
 
     def test_drive_project_scripts_and_ready_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
