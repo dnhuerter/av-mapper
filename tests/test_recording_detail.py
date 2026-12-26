@@ -217,6 +217,18 @@ def test_location_and_device_lines():
     assert recording.device({"source": "remote", "source_app": "zoom"}, {}) == "Zoom call"
 
 
+def test_list_names_sessions_by_script_and_checks_only_what_was_recorded():
+    import snapshot
+    track = {"session": "s", "recorded_at": "2026-03-05T10:00:00", "duration_s": 60}
+    tracks = {"/r/Control#04.wav": track, "/r/Voice#04.wav": dict(track, script="The Harbour.gdoc"),
+              "/r/Control#05.wav": dict(track, session="t")}
+    reviews = {"S1E2": {"status": "ambiguous"}}
+    rows = snapshot.summary("P", tracks, ["SHOW S1E2 Sea.gdoc"], {}, reviews, 0, True)["rows"]
+    assert [(r["name"], r["status"], r["count"]) for r in rows[1:]] == [
+        ("The Harbour", "2 recordings", 2), ("Control#05", "1 recording", 1)]
+    assert rows[0]["status"] == "Documents only"  # nothing recorded yet, so no version to check
+
+
 def test_plans_name_the_episodes_they_date():
     import snapshot
     project = {"documents": [{"name": "Plan.csv", "kind": "plan"}], "plan": [{"date": "2026-11-10"}]}

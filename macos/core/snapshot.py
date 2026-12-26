@@ -69,6 +69,8 @@ def pretty(name):
     return title.strip(' ._:-') or 'Untitled'
 
 def status(review, state, entries, files):
+    if not entries and state not in ('mastered','in edit'):
+        return 'Documents only'  # no recording yet, so no version or ending to check
     if review.get('gap'):
         return 'Check takes'
     if review.get('longer_version') or review.get('status')=='ambiguous':
@@ -79,8 +81,6 @@ def status(review, state, entries, files):
         return 'Mastered'
     if state=='in edit':
         return 'In edit'
-    if not entries:
-        return 'Documents only'
     if review.get('status')=='insufficient':
         return 'Short take'
     if any(t.get('script') for t in entries):
@@ -175,7 +175,7 @@ def summary(title, tracks, names, states, reviews, when, indexed, links=(), plan
         if state=='mastered' and note and label_status!='Mastered':
             note='A master is available. '+note
         if not k:
-            label=entry['name']
+            label=pretty(doc) if doc and entry['kind']=='session' else entry['name']
             note=entry['note']
             label_status=str(len(tg))+(' recording' if len(tg)==1 else ' recordings')
         elif not indexed and label_status=='Check match':
